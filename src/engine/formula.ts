@@ -7,17 +7,19 @@
  * or a comma), or bare otherwise, e.g. "(Field A + Field B) * .8". A leading "=" is optional.
  *
  * Language: numbers (12, 0.8, .8), "text", + - * /, brackets, a leading minus; comparisons > < >= <= = != (or <>);
- * IF(condition, then, else), AND(…), OR(…), NOT(…). Blank fields count as 0 in arithmetic; the result is blank while
+ * IF(condition, then, else) — nestable — and IFS(condition 1, value 1, condition 2, value 2, …, otherwise) for cases;
+ * AND(…), OR(…), NOT(…). Blank fields count as 0 in arithmetic; the result is blank while
  * every referenced field is blank (nothing judged before data is in), or on a division by 0.
  */
 
 type Op = '+' | '-' | '*' | '/'
+type Fn = 'IF' | 'IFS' | 'AND' | 'OR' | 'NOT'
 type Cmp = '>' | '<' | '>=' | '<=' | '=' | '!='
 type Tok =
   | { t: 'num'; v: number }
   | { t: 'str'; v: string }
   | { t: 'ref'; v: string }
-  | { t: 'fn'; v: 'IF' | 'AND' | 'OR' | 'NOT' }
+  | { t: 'fn'; v: Fn }
   | { t: 'op'; v: Op }
   | { t: 'cmp'; v: Cmp }
   | { t: '(' } | { t: ')' } | { t: ',' }
@@ -28,12 +30,11 @@ export type FormulaNode =
   | { k: 'neg'; a: FormulaNode }
   | { k: 'bin'; op: Op; a: FormulaNode; b: FormulaNode }
   | { k: 'cmp'; op: Cmp; a: FormulaNode; b: FormulaNode }
-  | { k: 'fn'; name: 'IF' | 'AND' | 'OR' | 'NOT'; args: FormulaNode[] }
+  | { k: 'fn'; name: Fn; args: FormulaNode[] }
 
 export interface FormulaField { key: string; label: string }
 
 const OPS = '+-*/'
-const FNS = ['IF', 'AND', 'OR', 'NOT'] as const
 /** Characters that end a bare field name in the typed form. */
 const STOP = '+-*/()[],<>=!"'
 
@@ -60,10 +61,10 @@ function symbolAt(src: string, i: number): { tok: Tok; len: number } | null {
   return null
 }
 
-/** A function name (IF / AND / OR / NOT) at i, directly followed by "(". */
+/** A function name (IF / IFS / AND / OR / NOT) at i, directly followed by "(". */
 function fnAt(src: string, i: number): { tok: Tok; len: number } | null {
-  const m = /^(IF|AND|OR|NOT)\s*\(/i.exec(src.slice(i))
-  return m ? { tok: { t: 'fn', v: m[1].toUpperCase() as (typeof FNS)[number] }, len: m[1].length } : null
+  const m = /^(IFS|IF|AND|OR|NOT)\s*\(/i.exec(src.slice(i))
+  return m ? { tok: { t: 'fn', v: m[1].toUpperCase() as Fn }, len: m[1].length } : null
 }
 
 /** Tokens of the stored form ({key} references only). */
@@ -126,11 +127,13 @@ function parseTokens(toks: Tok[]): FormulaNode {
     }
     if (x.t === 'fn') {
       expect('(', `${x.v} needs ( after it.`)
+      if (peek()?.t === ')') throw new Error(x.v === 'IFS' ? 'IFS needs a condition and its value: IFS(condition 1, value 1, condition 2, value 2, …, otherwise).' : x.v === 'IF' ? 'IF needs three parts: IF(condition, then, else).' : `${x.v}( ) needs at least one condition.`)
       const args: FormulaNode[] = [expr()]
       while (peek()?.t === ',') { p++; args.push(expr()) }
       expect(')', `${x.v}( has no closing ).`)
       if (x.v === 'IF' && args.length !== 3) throw new Error('IF needs three parts: IF(condition, then, else).')
       if (x.v === 'NOT' && args.length !== 1) throw new Error('NOT needs one condition: NOT(condition).')
+      if (x.v === 'IFS' && args.length < 2) throw new Error('IFS needs a condition and its value: IFS(condition 1, value 1, condition 2, value 2, …, otherwise).')
       return { k: 'fn', name: x.v, args }
     }
     if (x.t === ')') throw new Error('A ) has no opening (.')
@@ -210,6 +213,15 @@ export function evalFormula(expr: string, get: (key: string) => unknown, decimal
           if (typeof c === 'number' && Number.isNaN(c)) return NaN
           return ev(truthy(c) ? n.args[1] : n.args[2])
         }
+        if (n.name === 'IFS') {
+          // Pairs (condition, value), the first that holds wins; an odd last argument is the "otherwise" value.
+          for (let i = 0; i + 1 < n.args.length; i += 2) {
+            const c = ev(n.args[i])
+            if (typeof c === 'number' && Number.isNaN(c)) return NaN
+            if (truthy(c)) return ev(n.args[i + 1])
+          }
+          return n.args.length % 2 === 1 ? ev(n.args[n.args.length - 1]) : undefined
+        }
         if (n.name === 'NOT') return !truthy(ev(n.args[0]))
         const vs = n.args.map((a) => truthy(ev(a)))
         return n.name === 'AND' ? vs.every(Boolean) : vs.some(Boolean)
@@ -234,6 +246,7 @@ export function formulaTexts(expr: string): string[] {
   const walk = (n: FormulaNode, result: boolean): void => {
     if (n.k === 'str') { if (result && !out.includes(n.v)) out.push(n.v); return }
     if (n.k === 'fn' && n.name === 'IF') { walk(n.args[0], false); walk(n.args[1], result); walk(n.args[2], result); return }
+    if (n.k === 'fn' && n.name === 'IFS') { n.args.forEach((a, i) => walk(a, result && (i % 2 === 1 || (i === n.args.length - 1 && n.args.length % 2 === 1)))); return }
     if (n.k === 'fn') { n.args.forEach((a) => walk(a, false)); return }
     if (n.k === 'bin' || n.k === 'cmp') { walk(n.a, false); walk(n.b, false); return }
     if (n.k === 'neg') walk(n.a, false)
@@ -282,7 +295,7 @@ export function compileFormula(typed: string, fields: FormulaField[]): { expr?: 
     }
   } catch (e) { return { error: (e as Error).message } }
   if (unknown.length) return { error: `No field named ${unknown.map((u) => `“${u}”`).join(', ')}. Put names that hold + - * / < > = , or brackets in [ ].` }
-  const expr = parts.join(' ').replace(/\( /g, '(').replace(/ \)/g, ')').replace(/ ,/g, ',').replace(/(IF|AND|OR|NOT) \(/g, '$1(')
+  const expr = parts.join(' ').replace(/\( /g, '(').replace(/ \)/g, ')').replace(/ ,/g, ',').replace(/(IFS|IF|AND|OR|NOT) \(/g, '$1(')
   try { parseStoredFormula(expr) } catch (e) { return { error: (e as Error).message } }
   return { expr }
 }
@@ -290,4 +303,29 @@ export function compileFormula(typed: string, fields: FormulaField[]): { expr?: 
 /** The stored form shown with the fields' names, e.g. "IF([Field A] + [Field B] > [Field C], "NG", "OK")". */
 export function displayFormula(expr: string, fields: FormulaField[]): string {
   return expr.replace(/\{([^}]+)\}/g, (_, k: string) => `[${fields.find((f) => f.key === k.trim())?.label || k.trim()}]`)
+}
+
+/** One condition of a case (Builder): a field (or a formula when `formula`), a comparison and a value. */
+export type CaseCond = { left: string; formula: boolean; op: string; right: string }
+export type CaseRow = { conds: CaseCond[]; value: string }
+
+/** A value as the formula needs it: a number or [Field] as typed; any other text in quotes. */
+export function caseValue(v: string): string {
+  const t = v.trim()
+  if (t === '') return '""'
+  if (Number.isFinite(Number(t)) || /^\[[^\]]+\]$/.test(t) || /^".*"$/.test(t)) return t
+  return `"${t.replace(/"/g, '')}"`
+}
+/** The IFS formula for the cases ("" when no case is complete). */
+export function casesFormula(cases: CaseRow[], otherwise: string): string {
+  const side = (c: CaseCond) => (c.formula ? c.left.trim() : `[${c.left}]`)
+  const done = cases.filter((k) => k.value.trim() !== '' && k.conds.some((c) => c.left.trim() !== ''))
+  if (!done.length) return ''
+  const cond = (k: CaseRow) => {
+    const parts = k.conds.filter((c) => c.left.trim() !== '').map((c) => `${side(c)} ${c.op} ${caseValue(c.right)}`)
+    return parts.length === 1 ? parts[0] : `AND(${parts.join(', ')})`
+  }
+  const args = done.flatMap((k) => [cond(k), caseValue(k.value)])
+  if (otherwise.trim() !== '') args.push(caseValue(otherwise))
+  return `= IFS(${args.join(', ')})`
 }

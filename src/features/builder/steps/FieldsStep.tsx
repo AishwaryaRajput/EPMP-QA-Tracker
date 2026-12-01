@@ -16,7 +16,8 @@ import { Fragment, useState } from 'react'
 import type { BuilderDraft, DerivedRows, ValidationRule, FieldDefinition, FieldType, FieldSource, KpiRole, TableColumn } from '../../../domain'
 import { useQAStore } from '../../../store/qaStore'
 import { findCalcCycle, rowsFromCount } from '../../../engine'
-import { compileFormula, displayFormula, formulaTexts } from '../../../engine/formula'
+import { casesFormula, compileFormula, displayFormula, formulaTexts } from '../../../engine/formula'
+import type { CaseCond, CaseRow } from '../../../engine/formula'
 import type { PersonaId } from '../../../store/personaStore'
 import { PERSONAS } from '../../../store/personaStore'
 import { Button } from '../../../components'
@@ -678,7 +679,7 @@ function FormulaEditor({ field, onUpdate, allFields }: { field: FieldDefinition;
     setError(null)
     // A formula giving texts (e.g. IF(…, "NG", "OK")) fills a dropdown with those choices (dashboards count them).
     const texts = formulaTexts(r.expr)
-    const asChoice = texts.length > 0 && !['dropdown', 'text'].includes(field.type)
+    const asChoice = texts.length > 0 && field.type !== 'dropdown'
     onUpdate({
       calc: next, countRows: undefined, sumRows: undefined,
       ...(asChoice ? { type: 'dropdown' as FieldType } : {}),
@@ -697,7 +698,7 @@ function FormulaEditor({ field, onUpdate, allFields }: { field: FieldDefinition;
         className={`${inputCls} font-mono ${error ? 'border-[#fca5a5]' : ''}`} />
       {error ? <p className="mt-1 text-[10.5px] text-[var(--color-destructive)]" role="alert">{error}</p>
         : current ? <p className="mt-1 text-[10.5px] text-emerald-700">Reads {[...new Set(current.expr.match(/\{[^}]+\}/g) ?? [])].length} field(s); updates itself as they change.{formulaTexts(current.expr).length ? ` Gives ${formulaTexts(current.expr).map((t) => `“${t}”`).join(' / ')}.` : ''}</p>
-        : <p className="mt-1 text-[10.5px] text-[var(--color-muted)]">Field names in [ ], numbers, "text", + − × ÷, brackets, comparisons (&gt; &lt; &gt;= &lt;= = !=) and IF(condition, then, else), AND( ), OR( ). Blank fields count as 0.</p>}
+        : <p className="mt-1 text-[10.5px] text-[var(--color-muted)]">Field names in [ ], numbers, "text", + − × ÷, brackets, comparisons (&gt; &lt; &gt;= &lt;= = !=) and IF(condition, then, else) (nestable), IFS(condition 1, value 1, condition 2, value 2, …, otherwise), AND( ), OR( ). Blank fields count as 0.</p>}
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
         <span className="text-[10px] text-[var(--color-muted)]">Insert:</span>
         {usable.length === 0 ? <span className="text-[10px] italic text-[var(--color-muted)]">add fields first</span>
@@ -716,56 +717,73 @@ function FormulaEditor({ field, onUpdate, allFields }: { field: FieldDefinition;
 }
 
 /**
- * "If <left> <comparison> <right> then <value> else <value>": writes the IF formula for the formula box, e.g.
- * IF([Field A] + [Field B] > [Field C], "NG", "OK"). Either side may itself be a formula; a value may be a number.
+ * Cases: "If <conditions> then <value>", case after case, and an "Otherwise" value — the first case that holds wins.
+ * Each case joins its conditions with AND (e.g. Col A = X and Col B = Z → Case 1). Writes the IFS formula for the
+ * formula box, e.g. IFS(AND([Col A] = "X", [Col B] = "Z"), "Case 1", AND([Col A] = "Y", [Col B] = "W"), "Case 2", "Other").
  */
+const CASE_OPS: [string, string][] = [['=', 'is'], ['!=', 'is not'], ['>', '>'], ['>=', '≥'], ['<', '<'], ['<=', '≤']]
+const newCond = (): CaseCond => ({ left: '', formula: false, op: '=', right: '' })
+
 function ConditionBuilder({ fields, onUse }: { fields: FieldDefinition[]; onUse: (formula: string) => void }) {
   const [open, setOpen] = useState(false)
-  const [left, setLeft] = useState('')
-  const [op, setOp] = useState('>')
-  const [right, setRight] = useState('')
-  const [then, setThen] = useState('NG')
-  const [els, setEls] = useState('OK')
+  const [cases, setCases] = useState<CaseRow[]>([{ conds: [newCond()], value: 'Case 1' }])
+  const [otherwise, setOtherwise] = useState('')
   const sel = 'rounded border border-[var(--color-border)] bg-white px-1.5 py-1 text-xs'
-  const val = (v: string) => (v.trim() !== '' && Number.isFinite(Number(v)) ? v.trim() : `"${v.replace(/"/g, '')}"`)
-  const formula = `= IF(${left.trim()} ${op} ${right.trim()}, ${val(then)}, ${val(els)})`
-  const ready = left.trim() !== '' && right.trim() !== '' && then.trim() !== ''
-  const pick = (set: (fn: (s: string) => string) => void) => (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const v = e.target.value
-    if (v) set((s) => `${s.trim()}${s.trim() && !/[+\-*/(]$/.test(s.trim()) ? ' + ' : s.trim() ? ' ' : ''}[${v}]`)
-    e.target.value = ''
-  }
-  const picker = (set: (fn: (s: string) => string) => void, label: string) => (
-    <select value="" onChange={pick(set)} className={sel} aria-label={label}>
-      <option value="">+ field</option>
-      {fields.map((f) => <option key={f.key} value={f.label}>{f.label}</option>)}
-    </select>
-  )
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1.5 text-[10.5px] font-medium text-[var(--color-accent)] hover:underline" data-condition-open>+ Build a condition (If … then … else)</button>
+  const setCase = (i: number, k: CaseRow) => setCases((cs) => cs.map((x, j) => (j === i ? k : x)))
+  const setCond = (i: number, n: number, c: Partial<CaseCond>) => setCase(i, { ...cases[i], conds: cases[i].conds.map((x, m) => (m === n ? { ...x, ...c } : x)) })
+  const formula = casesFormula(cases, otherwise)
+  const optionsOf = (label: string) => fields.find((f) => f.label === label)?.options ?? []
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1.5 text-[10.5px] font-medium text-[var(--color-accent)] hover:underline" data-condition-open>+ Build conditions (if … then …, case by case)</button>
   return (
-    <div className="mt-2 space-y-1.5 rounded border border-dashed border-[var(--color-border)] bg-white p-2" data-condition-builder>
+    <div className="mt-2 space-y-2 rounded border border-dashed border-[var(--color-border)] bg-white p-2" data-condition-builder>
       <div className="flex items-center justify-between">
-        <span className="font-medium text-[var(--color-text)]">If … then … else</span>
+        <span className="font-medium text-[var(--color-text)]">Cases — the first that holds wins</span>
         <button type="button" onClick={() => setOpen(false)} className="text-[10.5px] text-[var(--color-muted)] hover:underline">Close</button>
       </div>
+      {cases.map((k, i) => (
+        <div key={i} className="space-y-1 rounded bg-[var(--color-surface)] p-1.5" data-case={i + 1}>
+          <div className="flex items-center justify-between">
+            <span className="text-[10.5px] font-semibold text-[var(--color-text)]">Case {i + 1}</span>
+            {cases.length > 1 && <button type="button" onClick={() => setCases((cs) => cs.filter((_, j) => j !== i))} className="text-[10.5px] text-[var(--color-destructive)] hover:underline">Remove</button>}
+          </div>
+          {k.conds.map((c, n) => {
+            const opts = c.formula ? [] : optionsOf(c.left)
+            const listId = `case-${i}-${n}-opts`
+            return (
+              <div key={n} className="flex flex-wrap items-center gap-1.5">
+                <span className="w-8 text-[var(--color-muted)]">{n === 0 ? 'If' : 'and'}</span>
+                {c.formula
+                  ? <input value={c.left} onChange={(e) => setCond(i, n, { left: e.target.value })} placeholder="[Field A] + [Field B]" aria-label={`Case ${i + 1} condition ${n + 1}: formula`} className={`${sel} w-44 font-mono`} />
+                  : (
+                    <select value={c.left} onChange={(e) => (e.target.value === '__formula' ? setCond(i, n, { formula: true, left: '' }) : setCond(i, n, { left: e.target.value, right: '' }))} className={sel} aria-label={`Case ${i + 1} condition ${n + 1}: field`}>
+                      <option value="">— field —</option>
+                      {fields.map((f) => <option key={f.key} value={f.label}>{f.label}</option>)}
+                      <option value="__formula">a formula…</option>
+                    </select>
+                  )}
+                <select value={c.op} onChange={(e) => setCond(i, n, { op: e.target.value })} className={sel} aria-label={`Case ${i + 1} condition ${n + 1}: comparison`}>
+                  {CASE_OPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+                <input value={c.right} onChange={(e) => setCond(i, n, { right: e.target.value })} list={opts.length ? listId : undefined} placeholder={opts.length ? opts.slice(0, 2).join(' / ') : 'value or [Field C]'} aria-label={`Case ${i + 1} condition ${n + 1}: value`} className={`${sel} w-36`} />
+                {opts.length > 0 && <datalist id={listId}>{opts.map((o) => <option key={o} value={o} />)}</datalist>}
+                {k.conds.length > 1 && <button type="button" onClick={() => setCase(i, { ...k, conds: k.conds.filter((_, m) => m !== n) })} aria-label="Remove condition" className="text-[var(--color-destructive)]"><FbIcon name="close" size={12} /></button>}
+              </div>
+            )
+          })}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => setCase(i, { ...k, conds: [...k.conds, newCond()] })} className="w-auto text-[10.5px] text-[var(--color-accent)] hover:underline">+ and</button>
+            <span className="ml-2 text-[var(--color-muted)]">then</span>
+            <input value={k.value} onChange={(e) => setCase(i, { ...k, value: e.target.value })} placeholder={`Case ${i + 1}`} aria-label={`Case ${i + 1}: value`} className={`${sel} w-32`} />
+          </div>
+        </div>
+      ))}
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-8 text-[var(--color-muted)]">If</span>
-        <input value={left} onChange={(e) => setLeft(e.target.value)} placeholder="[Field A] + [Field B]" aria-label="Left side" className={`${sel} w-52 font-mono`} />
-        {picker(setLeft, 'Add a field to the left side')}
-        <select value={op} onChange={(e) => setOp(e.target.value)} className={sel} aria-label="Comparison">
-          {[['>', 'is more than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'], ['=', 'equals'], ['!=', 'is not']].map(([v, l]) => <option key={v} value={v}>{v}  {l}</option>)}
-        </select>
-        <input value={right} onChange={(e) => setRight(e.target.value)} placeholder="[Field C] or 100" aria-label="Right side" className={`${sel} w-40 font-mono`} />
-        {picker(setRight, 'Add a field to the right side')}
+        <button type="button" onClick={() => setCases((cs) => [...cs, { conds: [newCond()], value: `Case ${cs.length + 1}` }])} className="text-[10.5px] font-medium text-[var(--color-accent)] hover:underline">+ Add case</button>
+        <span className="ml-3 text-[var(--color-muted)]">Otherwise</span>
+        <input value={otherwise} onChange={(e) => setOtherwise(e.target.value)} placeholder="(blank)" aria-label="Otherwise value" className={`${sel} w-32`} />
+        <Button variant="primary" size="sm" disabled={!formula} onClick={() => { onUse(formula); setOpen(false) }}>Use</Button>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-8 text-[var(--color-muted)]">then</span>
-        <input value={then} onChange={(e) => setThen(e.target.value)} aria-label="Then value" className={`${sel} w-24`} />
-        <span className="text-[var(--color-muted)]">else</span>
-        <input value={els} onChange={(e) => setEls(e.target.value)} aria-label="Else value" className={`${sel} w-24`} />
-        <Button variant="primary" size="sm" disabled={!ready} onClick={() => { onUse(formula); setOpen(false) }}>Use</Button>
-      </div>
-      <p className="font-mono text-[10.5px] text-[var(--color-muted)]">{ready ? formula : 'Fill both sides and the "then" value.'}</p>
+      <p className="break-all font-mono text-[10.5px] text-[var(--color-muted)]">{formula || 'Pick a field and a value for each case, and what it gives.'}</p>
     </div>
   )
 }

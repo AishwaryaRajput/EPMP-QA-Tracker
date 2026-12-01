@@ -903,6 +903,34 @@ t('formula conditions: IF(Field A + Field B > Field C, "NG", "OK"); comparisons,
   assert.equal(evaluateAll(def, { a: 1, b: 1, c: 700 }).values.status, 'OK')
 })
 
+t('formula cases: if Col A = X and Col B = Z → Case 1, if Col A = Y and Col B = W → Case 2 … otherwise; nested IF; the case builder writes IFS', async () => {
+  const { compileFormula, evalFormula, formulaTexts, casesFormula } = await import('../src/engine/formula')
+  const fs = [{ key: 'a', label: 'Col A' }, { key: 'b', label: 'Col B' }, { key: 'n', label: 'Qty' }]
+  const get = (v: Record<string, any>) => (k: string) => v[k]
+  // Written by the Builder's case builder.
+  const typed = casesFormula([
+    { conds: [{ left: 'Col A', formula: false, op: '=', right: 'X' }, { left: 'Col B', formula: false, op: '=', right: 'Z' }], value: 'Case 1' },
+    { conds: [{ left: 'Col A', formula: false, op: '=', right: 'Y' }, { left: 'Col B', formula: false, op: '=', right: 'W' }], value: 'Case 2' },
+    { conds: [{ left: '', formula: false, op: '=', right: '' }], value: 'unfinished case is left out' }
+  ], 'Other')
+  assert.equal(typed, '= IFS(AND([Col A] = "X", [Col B] = "Z"), "Case 1", AND([Col A] = "Y", [Col B] = "W"), "Case 2", "Other")')
+  const r = compileFormula(typed, fs)
+  assert.equal(r.error, undefined)
+  assert.deepEqual(formulaTexts(r.expr!), ['Case 1', 'Case 2', 'Other'])
+  assert.equal(evalFormula(r.expr!, get({ a: 'X', b: 'Z' })), 'Case 1')
+  assert.equal(evalFormula(r.expr!, get({ a: 'y', b: 'W' })), 'Case 2', 'text compares case-insensitively')
+  assert.equal(evalFormula(r.expr!, get({ a: 'X', b: 'W' })), 'Other')
+  assert.equal(evalFormula(r.expr!, get({})), undefined, 'nothing entered → blank')
+  // Without "otherwise": no case → blank. Numbers and a formula as a side.
+  const e = (t: string) => compileFormula(t, fs).expr!
+  assert.equal(evalFormula(e('= IFS([Col A] = "X", "One")'), get({ a: 'Q' })), undefined)
+  assert.equal(evalFormula(e(casesFormula([{ conds: [{ left: '[Qty] * 2', formula: true, op: '>=', right: '10' }], value: 'Big' }], 'Small')), get({ n: 5 })), 'Big')
+  // Nested IF works the same way.
+  const nested = e('= IF([Col A] = "X", IF([Col B] = "Z", "Case 1", "X only"), IF([Col A] = "Y", "Case 2", "Other"))')
+  assert.deepEqual(['X|Z', 'X|Q', 'Y|', 'Q|'].map((p) => { const [a, b] = p.split('|'); return evalFormula(nested, get({ a, b })) }), ['Case 1', 'X only', 'Case 2', 'Other'])
+  assert.match(compileFormula('= IFS()', fs).error!, /ends too early|IFS needs/)
+})
+
 t('v73 migration: OT status in rounds — the old loops become round-1 reason rows, an accepted loop\'s actual becomes revised OT target date 1', () => {
   const mk = (values: Record<string, any>, groupReviews?: any, fieldHistory?: any) => ({ id: 'p' + Math.random(), templateRowId: 'r', activityId: 'pp-9', partNo: 'X', validationState: 'Submitted', history: [], currentStepIndex: 0, updatedAt: '', updatedBy: 'Vendor', values, groupReviews, fieldHistory })
   const sys = mk({ ot_planned_date: '2026-12-10', non_ot_reason_system: [{ reason: 'Tool maturation delay', remark: 'b', action_plan: 'c' }], non_ot_target_date: '2026-11-25', actual_ot_date: '2026-11-24', ot_status: 'OT' }, { 'system-non-ot': { status: 'accepted', rounds: [] } })
