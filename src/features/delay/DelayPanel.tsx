@@ -7,7 +7,7 @@ import { FIXED_VENDOR_NAME, usePersonaStore } from '../../store/personaStore'
 import { getPicOn } from '../../engine'
 import { DEMO_TODAY, fmtDate } from '../scope'
 import { DelayReasonDialog } from './DelayReasonDialog'
-import { needsVendorReason, useDelayRows } from './delay'
+import { isBeyondMrd, needsVendorReason, useDelayRows } from './delay'
 import type { DelayItem, DelayRow, DelayState } from './delay'
 
 type Slice = 'needed' | 'review' | 'accepted'
@@ -61,9 +61,11 @@ export function DelayPanel({ showEmpty = false }: { showEmpty?: boolean }) {
 
   // The vendor gets the pop-up on arriving at My Work (once per browser session unless dismissed with “Not now”).
   useEffect(() => {
-    if (!isVendor || needed.length === 0) return
+    // Only going beyond MRD pops up on arrival (MRD is the deciding date); an ordinary delay waits on the list and the form.
+    const beyond = needed.filter((r) => isBeyondMrd(r.item))
+    if (!isVendor || beyond.length === 0) return
     if (sessionStorage.getItem('qa-delay-popup-dismissed') === '1') return
-    setDialogItems(needed.map((r) => r.item))
+    setDialogItems(beyond.map((r) => r.item))
     setDialog(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVendor, needed.length])

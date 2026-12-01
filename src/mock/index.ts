@@ -1,4 +1,4 @@
-import { makeTemplateRowId } from '../domain'
+import { makeTemplateRowId, makeTimelineRowId } from '../domain'
 import { MILESTONE_SUBTYPES, SUBTYPE_LABEL, subTypeMrdKey } from '../domain/timelineCatalog'
 import { deriveMilestones } from '../domain/wbsTree'
 import type {
@@ -65,27 +65,111 @@ const BASE_MODELS: ModelRecord[] = [
 export const SEED_MODELS: ModelRecord[] = BASE_MODELS
 
 /**
- * NP1 template rows: every PP activity (pp-1 … pp-16), placed in the PP window.
- * Offsets are calendar days from the PP milestone MRD of each part's model.
+ * NP1 template rows, timed as in the client's "Development time plan" (NP1, except Engine / TM): start by and complete
+ * by, in calendar days from the MRD of the activity's milestone (PP, MPP or Pilot/SOP). MRD is the deciding date: every
+ * plan ends before it (1 month = 30 days). IFM alone runs past it by design (complete by SOP + 3 months).
  */
-const PP_OFFSETS: Record<string, { startOffset: number; endOffset: number }> = {
-  'pp-1': { startOffset: -23, endOffset: -4 },
-  'pp-2': { startOffset: -23, endOffset: 1 },
-  'pp-3': { startOffset: -23, endOffset: 2 },
-  'pp-10': { startOffset: -23, endOffset: 7 }
+const M = 30
+export const PLAN_OFFSETS: Record<string, { startOffset: number; endOffset: number }> = {
+  // PP
+  'pp-1': { startOffset: -6 * M, endOffset: -5 * M }, // drawing received by vendor
+  'pp-2': { startOffset: -6 * M, endOffset: -4 * M }, // spec meeting initiated … signed / E-Doc approval
+  'pp-3': { startOffset: -6 * M, endOffset: -4 * M }, // SOR compliance: spec meeting + 1 month
+  'pp-4': { startOffset: -3 * M, endOffset: -1 * M }, // Tier-2 audit and status
+  'pp-5': { startOffset: -3 * M, endOffset: -1 * M },
+  'pp-6': { startOffset: -8 * M, endOffset: -7 * M }, // Mizenboshi: spec meeting − 2 months
+  'pp-7': { startOffset: -8 * M, endOffset: -6 * M }, // DMU data study
+  'pp-8': { startOffset: -4 * M, endOffset: -3 * M }, // SES NR study
+  'pp-9': { startOffset: -4 * M, endOffset: -2 * M }, // off tool condition
+  'pp-10': { startOffset: -2 * M, endOffset: -1 * M }, // part inspection (vendor)
+  'pp-11': { startOffset: -2 * M, endOffset: -20 }, // part inspection (MSIL)
+  'pp-12': { startOffset: -5 * M, endOffset: -20 }, // MISP: spec meeting … MRD − 20 days
+  'pp-13': { startOffset: -5 * M, endOffset: -1 * M }, // parts for MSIL lab testing
+  'pp-14': { startOffset: -2 * M, endOffset: -20 }, // BCF
+  'pp-15': { startOffset: -4 * M, endOffset: -20 }, // painted parts test
+  'pp-16': { startOffset: -45, endOffset: -20 }, // special part list observation closure
+  'pp-17': { startOffset: -8 * M, endOffset: -7 * M }, // process benchmarking
+  'pp-18': { startOffset: -4 * M, endOffset: -20 },
+  // MPP
+  'mpp-1': { startOffset: -2 * M, endOffset: -1 * M }, // off tool – off process
+  'mpp-2': { startOffset: -45, endOffset: -15 }, // PP Hinkai closure
+  'mpp-3': { startOffset: -2 * M, endOffset: -20 }, // SOR observation closure
+  'mpp-4': { startOffset: -3 * M, endOffset: -1 * M }, // lab testing (MPP)
+  'mpp-5': { startOffset: -2 * M, endOffset: -1 * M }, // process audit
+  'mpp-6': { startOffset: -1 * M, endOffset: -15 }, // process capability and MSA
+  'mpp-7': { startOffset: -2 * M, endOffset: -1 * M }, // homologation marking check
+  'mpp-8': { startOffset: -2 * M, endOffset: -1 * M },
+  'mpp-9': { startOffset: -2 * M, endOffset: -20 },
+  'mpp-10': { startOffset: -2 * M, endOffset: -1 * M }, // spare kit part development
+  'mpp-11': { startOffset: -45, endOffset: -20 },
+  'mpp-12': { startOffset: -2 * M, endOffset: -20 }, // SOR adherence (SOR observation closure)
+  // Pilot / SOP
+  'sop-1': { startOffset: -2 * M, endOffset: -1 * M },
+  'sop-2': { startOffset: -2 * M, endOffset: -1 * M },
+  'sop-3': { startOffset: -2 * M, endOffset: -20 },
+  'sop-4': { startOffset: -2 * M, endOffset: -20 },
+  'sop-5': { startOffset: -45, endOffset: -15 }, // MPP Hinkai closure
+  'sop-6': { startOffset: -2 * M, endOffset: -20 }, // BCF (Pilot)
+  'sop-7': { startOffset: -2 * M, endOffset: -1 * M }, // PPAP
+  'sop-8': { startOffset: -2 * M, endOffset: -1 * M },
+  'sop-9': { startOffset: -2 * M, endOffset: -1 * M },
+  'sop-10': { startOffset: -2 * M, endOffset: -1 * M }, // limit sample approval
+  'sop-11': { startOffset: -15, endOffset: 3 * M }, // IFM: Pilot MRD − 15 days … SOP + 3 months
+  'sop-12': { startOffset: -2 * M, endOffset: -1 * M },
+  'sop-13': { startOffset: -2 * M, endOffset: -1 * M },
+  'sop-14': { startOffset: -2 * M, endOffset: -1 * M },
+  'sop-15': { startOffset: -70, endOffset: -10 }, // PPVT: MPP MRD − 1 month … MPP MRD + 1 month
+  'sop-16': { startOffset: -70, endOffset: -10 },
+  'sop-17': { startOffset: -2 * M, endOffset: -1 * M } // are-you-ready confirmation
 }
-export const SEED_TEMPLATE_ROWS: TemplateRow[] = ALL_BLUEPRINTS.map((a) => {
-  // One row per activity under its milestone. For activities with a timeline template the part's technical category
-  // picks the planned date (e.g. Weld parts off Weld MRD); other parts fall back to the milestone date + offsets.
-  const ms = ACTIVITY_MILESTONE[a.id] ?? 'PP'
-  return {
-    id: makeTemplateRowId('NP1', a.id, ms),
+
+/**
+ * The activities this app is configured with (all their template rows): the 14 the client signed off. The rest of
+ * the activity library (ALL_BLUEPRINTS, incl. sop-9) stays in code for reference but is not seeded; an Admin can
+ * still build activities in the Builder.
+ */
+export const PROTOTYPE_ACTIVITY_IDS = ['pp-1', 'pp-2', 'pp-3', 'pp-4', 'pp-5', 'pp-6', 'pp-9', 'pp-11', 'pp-16', 'mpp-1', 'mpp-5', 'mpp-7', 'mpp-12', 'sop-15']
+const LIBRARY_TEMPLATE_ROWS: TemplateRow[] = ALL_BLUEPRINTS.flatMap((a) => {
+  // Activities with a timeline template get one row per (milestone × sub-type) the template targets (across all
+  // categories). Resolution uses each row's own sub-type MRD; getFilteredData only creates an instance for a part
+  // when its model has that sub-type's MRD. Other activities keep a single row under their milestone.
+  if (a.timelineTemplate && a.timelineTemplate.length > 0) {
+    const seen = new Set<string>()
+    const rows: TemplateRow[] = []
+    for (const entry of a.timelineTemplate) {
+      for (const off of entry.offsets) {
+        const key = `${off.milestoneId}-${off.subType}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        rows.push({
+          id: makeTimelineRowId('NP1', a.id, off.milestoneId, off.subType),
+          section: 'NP1',
+          activityId: a.id,
+          milestoneId: off.milestoneId,
+          subType: off.subType,
+          // Offsets here are placeholders; the sub-type MRD − X comes from the activity's timeline template.
+          startOffset: -off.minusDays,
+          endOffset: -(off.endMinusDays ?? 0)
+        })
+      }
+    }
+    return rows
+  }
+  return [{
+    id: makeTemplateRowId('NP1', a.id, ACTIVITY_MILESTONE[a.id] ?? 'PP'),
     section: 'NP1',
     activityId: a.id,
-    milestoneId: ms,
-    ...(PP_OFFSETS[a.id] ?? { startOffset: -23, endOffset: 3 })
-  }
+    milestoneId: ACTIVITY_MILESTONE[a.id] ?? 'PP',
+    ...(PLAN_OFFSETS[a.id] ?? { startOffset: -2 * M, endOffset: -1 * M })
+  }]
 })
+export const SEED_TEMPLATE_ROWS: TemplateRow[] = LIBRARY_TEMPLATE_ROWS.filter((r) => PROTOTYPE_ACTIVITY_IDS.includes(r.activityId))
+const CONFIGURED = ALL_BLUEPRINTS.filter((a) => SEED_TEMPLATE_ROWS.some((r) => r.activityId === a.id))
+/** Library activities / rows left out of the seed. */
+export const UNCONFIGURED = {
+  activityIds: ALL_BLUEPRINTS.filter((a) => !CONFIGURED.includes(a)).map((a) => a.id),
+  rowIds: LIBRARY_TEMPLATE_ROWS.filter((r) => !PROTOTYPE_ACTIVITY_IDS.includes(r.activityId)).map((r) => r.id)
+}
 /**
  * Governance seed: one archetype whose WBS template holds every existing QA activity (one QA object each, in trial
  * order). New QA objects added to it (or to new archetypes) show up in the Activity Builder.
@@ -107,7 +191,7 @@ export const SEED_ARCHETYPES: ProjectArchetype[] = [
         id: ms.id, name: ms.id, level: 'Milestone' as const, type: 'General' as const, dateRequired: ms.required,
         dateTypes: (MILESTONE_SUBTYPES[ms.id] ?? []).map((st) => ({ id: st, label: SUBTYPE_LABEL[st] ?? st })),
       },
-      ...ALL_BLUEPRINTS.map((a, i) => ({ a, i }))
+      ...CONFIGURED.map((a, i) => ({ a, i }))
         .filter(({ a }) => (ACTIVITY_MILESTONE[a.id] ?? 'PP') === ms.id)
         .map(({ a, i }) => ({
           id: `wbs-${i + 1}`, name: a.name, level: 'Activity' as const, parentId: ms.id, type: 'ActivityBuilder' as const, activityId: a.id,
@@ -133,12 +217,14 @@ export const SEED_PROJECTS: Project[] = BASE_MODELS.map((m, i) => ({
   initiatedAt: '2026-10-01T09:00:00.000Z',
 }))
 
-/** Seed activity definitions: the PP activity list only (see ./ppActivities), linked to the seed archetype. */
-export const SEED_ACTIVITIES: ActivityDefinition[] = ALL_BLUEPRINTS.map((a) => ({
+/** Seed activity definitions: the 14 configured activities (see ./ppActivities), linked to the seed archetype. */
+export const SEED_ACTIVITIES: ActivityDefinition[] = CONFIGURED.map((a) => ({
   ...a,
   archetypeId: SEED_ARCHETYPE_ID,
   wbsObjectId: SEED_ARCHETYPES[0].wbs.find((o) => o.activityId === a.id)!.id,
   defaultMilestoneId: ACTIVITY_MILESTONE[a.id] ?? 'PP',
+  // The planned window the Builder shows (Timeline step) for activities without technical categories.
+  ...(a.timelineTemplate?.length ? {} : { defaultWindow: PLAN_OFFSETS[a.id] ?? { startOffset: -2 * M, endOffset: -1 * M } }),
 }))
 /** Part master: empty. Parts are added by the Department Co-ordinator, a PIC or Admin. */
 export const MOCK_PART_LIST: PartRecord[] = []
@@ -166,14 +252,11 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * Mock Service Fetchers:
- * Simulates calling external integrations with a 500ms network delay.
- * Includes a 15% probability of a simulated "Integration not available" state.
+ * Simulates calling external integrations with a 500ms network delay. Every fetched attribute comes back filled
+ * (no simulated outages, no blank values), so fields pulled from a system are never left empty.
  */
 export async function fetchFromEnovia(partNo: string): Promise<{ success: boolean; data?: any; error?: string }> {
   await delay(500)
-  if (Math.random() < 0.15) {
-    return { success: false, error: 'ENOVIA integration service is currently not available.' }
-  }
 
   // Mock attributes, stable per part number (the part master lives in the store, so nothing is looked up here).
   const h = Array.from(partNo).reduce((n, c) => n + c.charCodeAt(0), 0)
@@ -187,8 +270,14 @@ export async function fetchFromEnovia(partNo: string): Promise<{ success: boolea
       lastUpdated: new Date().toISOString(),
       // Keys are matched to activity fields by name, ignoring underscores (see PartDetailDrawer).
       targetDateProprietary: day(9),
-      techMeetingStatus: yn(['Y', 'N', 'Y', '']),
-      processMeeting: yn(['N', 'Y', 'Y', '']),
+      techMeetingStatus: yn(['Y', 'N', 'Y', 'Y']),
+      processMeeting: yn(['N', 'Y', 'Y', 'Y']),
+      specMeetingNotApplicable: false,
+      dataUpdatePending: false,
+      auditPlannedDate: day(6),
+      auditActualDate: day(8),
+      auditCompletedPending: ['Completed', 'Pending'][h % 2],
+      auditStatus: ['OK', 'NG'][(h + 1) % 2],
       enoviaSpecMeetingStatus: ['Initiated', 'Pending', 'Approved'][h % 3],
       plannedStartDate: day(2),
       enoviaActualEndDate: day(16),
@@ -221,14 +310,6 @@ export function sapTier2Rows(partNo: string): Record<string, any>[] {
 }
 export async function fetchFromSap(partNo: string): Promise<{ success: boolean; data?: any; error?: string }> {
   await delay(500)
-  if (Math.random() < 0.15) {
-    return { success: false, error: 'SAP network socket timed out.' }
-  }
-
-  const part = MOCK_PART_LIST.find((p) => p.partNo === partNo)
-  if (!part) {
-    return { success: false, error: `Part ${partNo} not found in SAP inventory.` }
-  }
 
   // Mock attributes, stable per part number. Keys are matched to activity fields by name (see PartDetailDrawer).
   const h = Array.from(partNo).reduce((n, c) => n + c.charCodeAt(0), 0)
@@ -253,16 +334,26 @@ export async function fetchFromSap(partNo: string): Promise<{ success: boolean; 
       sheetMetalApplicability: h % 3 === 0 ? 'Y' : 'N',
       totalParameters: 10 + (h % 15),
       inspectionActualDate: day(10),
-      evidenceAttachment: h % 2 === 0 ? 'Y' : 'N'
+      inspectionCompleted: ['Y', 'N', 'Y'][h % 3],
+      evidenceAttachment: h % 2 === 0 ? 'Y' : 'N',
+      tier2SupplierCode: 7000 + (h % 900),
+      tier2SupplierName: `Tier-2 Supplier ${String.fromCharCode(65 + (h % 20))}`,
+      ifTier2StatusIsBlank: 'New (Unaudited)',
+      ppapStatus: ['Approved', 'Pending'][h % 2],
+      pendingAt: ['PIC', 'SIC', 'DPM', 'DDVM', 'DVM', 'DVM-SMC'][h % 6],
+      ifmCheckSheetStatus: ['Submitted by vendor', 'Approved by MSIL'][h % 2],
+      applicabilityAArAArF: 'Y',
+      uploadedInSapSmir: ['Y', 'N', 'Y'][h % 3],
+      ppvtMsilScopeVolume: 100 + (h % 400),
+      ppvtMsilScopeStatus: ['OK', 'NG'][h % 2],
+      ppvtMsilScopePlannedDateActualDate: `${day(5)} / ${day(12)}`,
+      specMeetingTimeliness: ['On time', 'Delayed'][h % 2]
     }
   }
 }
 
 export async function fetchFromEdoc(docNo: string): Promise<{ success: boolean; data?: any; error?: string }> {
   await delay(500)
-  if (Math.random() < 0.15) {
-    return { success: false, error: 'E-Doc repository is undergoing scheduled maintenance.' }
-  }
 
   if (!docNo || docNo.trim() === '') {
     return { success: false, error: 'E-Doc tracking number cannot be empty.' }
@@ -287,19 +378,12 @@ export async function fetchFromEdoc(docNo: string): Promise<{ success: boolean; 
 
 export async function fetchFromRegApp(partNo: string): Promise<{ success: boolean; data?: any; error?: string }> {
   await delay(500)
-  if (Math.random() < 0.15) {
-    return { success: false, error: 'Regulatory App API endpoint is offline.' }
-  }
-
-  const part = MOCK_PART_LIST.find((p) => p.partNo === partNo)
-  if (!part) {
-    return { success: false, error: `Part ${partNo} not found in Regulatory register.` }
-  }
 
   return {
     success: true,
     data: {
-      certNo: `REG-CERT-${part.partNo}-2026`,
+      uploadedInRegulatoryApp: 'Y',
+      certNo: `REG-CERT-${partNo}-2026`,
       status: 'Approved',
       validUntil: '2029-12-31',
       homologationRequired: true

@@ -1,12 +1,9 @@
-import { Icon as FbIcon } from '../components/Icon'
 import { Toaster, toast } from '../components/Toast'
 import { loadSharedConfig } from './governance/configFile'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { PersonaSwitcher } from '../components/PersonaSwitcher'
-import { Modal } from '../components/Modal'
 import { useTableAxisLock } from '../hooks/useIsMobile'
-import { Button } from '../components/Button'
 import { usePersonaStore } from '../store/personaStore'
 import type { PersonaId } from '../store/personaStore'
 import { DemoTour } from './home/DemoTour'
@@ -14,62 +11,8 @@ import { HeaderSearch } from './header/HeaderSearch'
 import { NotificationBell } from './header/NotificationBell'
 import { UpdateBanner, BUILD_ID } from './UpdateBanner'
 import { AiAssistant } from './assistant/AiAssistant'
-import { useQAStore } from '../store/qaStore'
 import epmpLogo from '../assets/epmp-logo.png'
 import epmpSub from '../assets/epmp-sub.png'
-
-/**
- * TEMPORARY authoring button: rebuilds sample parts (and their activity data) from the CURRENT activity
- * fields, so field changes can be reviewed on real-looking parts. Delete this component and its use below
- * (plus `loadSampleParts`/`unloadParts` in the store and src/mock/demoParts.ts) when it is no longer needed.
- */
-function SampleDataButton() {
-  const loadSampleParts = useQAStore((st) => st.loadSampleParts)
-  const unloadParts = useQAStore((st) => st.unloadParts)
-  // An in-app confirmation instead of window.confirm(): browsers and embedded viewers that block native
-  // dialogs return false from confirm() without showing anything, which made both buttons appear to do nothing.
-  const [ask, setAsk] = useState<null | 'load' | 'unload'>(null)
-  const cls =
-    'sample-btn flex-none whitespace-nowrap rounded-lg border-2 border-dashed border-[#b45309] bg-[#fde68a] px-3 py-2 text-xs font-bold text-[#78350f] shadow-sm hover:bg-[#fcd34d] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#b45309]'
-  const copy = {
-    load: { title: 'Load sample parts?', body: 'This replaces ALL current parts and activity data with sample parts built from the current activity fields.', ok: 'Load sample parts' },
-    unload: { title: 'Unload parts?', body: 'This removes ALL parts and their activity data. The activity list stays.', ok: 'Unload parts' }
-  }
-  return (
-    <div className="flex flex-none items-center gap-2">
-      <button type="button" onClick={() => setAsk('load')} className={cls} title="Temporary: rebuild sample parts from the current activity fields">
-        <FbIcon name="exclamation-circle" size={14} className="mr-1" />Load sample parts (temp)
-      </button>
-      <button type="button" onClick={() => setAsk('unload')} className={cls} title="Temporary: remove all parts and their activity data">
-        <FbIcon name="exclamation-circle" size={14} className="mr-1" />Unload parts (temp)
-      </button>
-      <Modal
-        open={ask !== null}
-        onClose={() => setAsk(null)}
-        title={ask ? copy[ask].title : ''}
-        size="sm"
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setAsk(null)}>Cancel</Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                if (ask === 'load') loadSampleParts()
-                if (ask === 'unload') unloadParts()
-                setAsk(null)
-              }}
-            >
-              {ask ? copy[ask].ok : ''}
-            </Button>
-          </div>
-        }
-      >
-        <p className="text-sm text-[var(--color-text)]">{ask ? copy[ask].body : ''}</p>
-      </Modal>
-    </div>
-  )
-}
 
 export interface AppOutletContext {
   startTour: () => void
@@ -274,11 +217,7 @@ export function AppLayout() {
               <span className="truncate">Prototype · mock data · no backend</span>
             </div>
           </div>
-          {/* Below lg the sample-data buttons take their own row so the bell and persona switcher stay on screen. */}
-          <div className="max-lg:order-last max-lg:w-full max-lg:[&>div]:flex-wrap lg:ml-auto">
-            <SampleDataButton />
-          </div>
-          <div className="ml-auto flex flex-none items-center gap-3 sm:gap-4 lg:ml-0" data-tour="persona-switcher">
+          <div className="ml-auto flex flex-none items-center gap-3 sm:gap-4" data-tour="persona-switcher">
             <NotificationBell />
             <PersonaSwitcher />
           </div>

@@ -1,5 +1,6 @@
 import type { ActivityDefinition, ActivityEntry, FieldDefinition, PartRecord } from '../domain'
-import { evaluateCalculatedFields, evaluateConditionalRules } from '../engine'
+import { evaluateRules, ruleContext } from '../engine'
+import type { ModelRecord, TemplateRow } from '../domain'
 import { formatValue } from './mywork/gridModel'
 import { fieldVisibleToPersona } from './scope'
 
@@ -33,15 +34,41 @@ export function listCellTexts(
   fields: FieldDefinition[],
   entry: ActivityEntry | undefined,
   part: PartRecord,
-  milestoneMrd: string | undefined
+  milestoneMrd: string | undefined,
+  row?: TemplateRow,
+  model?: ModelRecord
 ): string[] {
   if (!entry || entry.notApplicable) return fields.map(() => '—')
-  const local = { ...entry.values }
-  const calc = evaluateCalculatedFields(activity, local, part, milestoneMrd)
-  const values: Record<string, any> = { ...local }
-  for (const f of activity.fields) {
-    if (f.source === 'calculated' && calc[f.key] !== undefined) values[f.key] = calc[f.key]
-  }
-  const cond = evaluateConditionalRules(activity.fields, values)
-  return fields.map((f) => (cond[f.key]?.visible === false ? 'n/a' : formatValue(f, values[f.key])))
+  // Same shared helper as the forms. With a template row + model the planned dates are included; otherwise the MRD alone.
+  const rx = row ? ruleContext(activity, row, part, entry, model) : { ...ruleContext(activity, { milestoneId: '' }, part, entry, undefined), mrd: milestoneMrd }
+  const { values, states: cond } = evaluateRules(activity, { ...entry.values }, part, rx)
+  return fields.map((f) => {
+    if (cond[f.key]?.visible === false) return 'n/a'
+    const text = formatValue(f, values[f.key])
+    // C5: an overridden value shows both: the final value and the system value (details in listCellTitles).
+    return f.override && !isBlankVal(values[`${f.key}__override`]) ? `${text} (overridden; system: ${String(values[`${f.key}__system`] ?? '—')})` : text
+  })
 }
+const isBlankVal = (v: unknown) => v === undefined || v === null || v === ''
+
+/** Tooltip text per column: "System value: … · Override: …" for an overridden calculated field, else empty. */
+export function listCellTitles(
+  activity: ActivityDefinition,
+  fields: FieldDefinition[],
+  entry: ActivityEntry | undefined,
+  part: PartRecord,
+  milestoneMrd: string | undefined,
+  row?: TemplateRow,
+  model?: ModelRecord
+): string[] {
+  if (!entry || entry.notApplicable) return fields.map(() => '')
+  const rx = row ? ruleContext(activity, row, part, entry, model) : { ...ruleContext(activity, { milestoneId: '' }, part, entry, undefined), mrd: milestoneMrd }
+  const { values } = evaluateRules(activity, { ...entry.values }, part, rx)
+  return fields.map((f) =>
+    f.override && !isBlankVal(values[`${f.key}__override`])
+      ? `System value: ${String(values[`${f.key}__system`] ?? '—')} · Override (${f.override.role}): ${String(values[`${f.key}__override`])} · Final: ${String(values[f.key] ?? '—')}`
+      : ''
+  )
+}
+
+

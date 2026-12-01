@@ -330,7 +330,6 @@ h1, h2, h3, h4 { text-wrap: balance; }
   .page-sticky-head thead tr:first-child th { box-shadow: inset 0 -1px 0 var(--color-border); height: 44px; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box; }
   .page-sticky-head { --sticky-head-row1: 43px; }
   /* Temporary sample-data buttons: one row, compact (authoring aid, not product UI). */
-  .sample-btn { font-size: 12px !important; padding: 6px 10px; min-height: 36px; }
   /* Footer: one compact line so it doesn't eat screen height. */
   .app-footer { flex-wrap: nowrap; padding-bottom: 10px; }
   .app-footer > span { font-size: 11px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

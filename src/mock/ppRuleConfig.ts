@@ -1,0 +1,826 @@
+/**
+ * Rule configuration as DATA for activities that use the generic rule engine (src/engine/rules.ts):
+ *  - the calculations that used to be hard-coded `if (def.id === …)` branches in the engine (pp-1, pp-2, pp-10, pp-11, mpp-1),
+ *  - the E-Doc deviation trigger of sop-1 (formerly a hard-coded pop-up condition in the part drawer),
+ *  - pp-9 (OT status), built with the stage macro plus C1–C8 rules.
+ * Nothing here is logic: every entry is the same JSON the Activity Builder edits.
+ */
+import type { CalcSpec, ConditionNode, MasterList, RowReview, TableColumn, TestScenario } from '../domain'
+import { DELAY_REASON_CATEGORIES } from '../domain'
+import { AND, MRD, OFFSET, OR, TODAY, anyRow, blank, eq, filled, F, ge, gt, K, le, ne, val } from '../domain/ruleDsl'
+import { buildStage } from '../domain/stageMacro'
+import type { PpActivityConfig, PpFieldSpec } from './ppFieldConfig'
+
+// ── Master lists (managed in Governance → Master lists) ───────────────────────────────────────────────────────────
+/** OT status field sheet: reasons for a delay (slip past the vendor's own plan, still on or before MRD). */
+export const OT_DELAY_REASONS = [
+  'ECN case',
+  'Tool maker selection delay',
+  'Tool go-ahead delay (MSIL)',
+  'Tool go-ahead delay (Vendor)',
+  'Design finalization delay (Vendor internal)',
+  'Tool maturation delay',
+  'Others'
+]
+/** OT status field sheet: reasons for Non-OT (beyond MRD) — the delay reasons plus the system target-date case. */
+/** Homologation marking: reasons for delay (the vendor or PIC also writes a free-text remark). */
+export const HOMOLOG_DELAY_REASONS = ['Camera already planned but delay in implementation', 'SC approval pending', 'SC approved, vendor implementation pending']
+export const NON_OT_REASONS = [...OT_DELAY_REASONS.slice(0, -1), 'OT plan date > system defined target date', 'Others']
+export const SEED_MASTER_LISTS: MasterList[] = [
+  { id: 'delay-reasons', name: 'Delay reasons', items: OT_DELAY_REASONS },
+  { id: 'non-ot-reasons', name: 'Non-OT reasons', items: NON_OT_REASONS },
+  { id: 'delay-categories', name: 'Delay categories (delay pop-up)', items: [...DELAY_REASON_CATEGORIES] },
+  { id: 'homologation-delay-reasons', name: 'Homologation delay reasons', items: HOMOLOG_DELAY_REASONS }
+]
+
+/** Fields that hold a delay reason (Lessons → "top delay reason"). Config flag `isDelayReason` on the field, set here for the seeded sheet keys. */
+// Part inspection's inspection tables carry a delay reason per row (a missed target date): their `reason` column counts.
+export const DELAY_REASON_FIELD_KEYS = ['non_otop_reason', 'delay_reason', 'ot_delay_reason', 'otop_delay_reason', 'first_inspection', 'reinspection']
+/** Fields that feed the Lessons-learnt track record (FieldDefinition.insight), by seeded sheet key. */
+export const INSIGHT_FIELDS: Record<string, import('../domain').FieldInsight> = {
+  inspection_status: { kind: 'result', ngValue: 'NG' },
+  status: { kind: 'result', ngValue: 'NG' },
+  bcf_status: { kind: 'result', ngValue: 'NG' },
+  audit_status: { kind: 'result', ngValue: 'NG' },
+  ng_dropdown: { kind: 'ngCategory' },
+  ng_category: { kind: 'ngCategory' },
+  ng_rows: { kind: 'ngCategory', column: 'cat' },
+  otop_status: { kind: 'onTime', onValue: 'OTOP', missValue: 'Non-OTOP' }
+}
+/** Fields whose value (compared as text) marks the part as late / beyond MRD. Config flag `lateWhen`. */
+export const LATE_FIELD_VALUES: Record<string, string> = { actual_date_beyond_mrd: 'Y', correction_beyond_mrd: 'true' }
+
+// ── Calculations moved out of the engine (identical behaviour) ───────────────────────────────────────────────────────
+/** Field-level config merged onto the generated field list: activityId → field key → config. */
+export const FIELD_CONFIG_OVERLAY: Record<string, Record<string, Partial<PpFieldSpec>>> = {
+  // Target date – MSIL drawing = the milestone MRD; blank while the MRD is blank.
+  'pp-1': { target_date_msil_drawing: { calc: { rules: [{ when: filled(MRD), value: { kind: 'operand', operand: MRD } }] } } },
+  // Accuracy % = OK ÷ total × 100, one decimal; blank until total > 0 and OK is entered.
+  'pp-10': { accuracy: { calc: { rules: [], else: { kind: 'percent', part: 'ok_parameters', total: 'total_parameters', decimals: 1 } } } },
+  // A correction timeline later than the MRD is flagged.
+  'pp-11': { correction_beyond_mrd: { calc: { rules: [{ when: AND(filled(MRD), anyRow('ng_rows', gt(F('date'), MRD))), value: val(true) }], else: val(false) } } },
+}
+
+/** Activity-level rule config for generated activities (deviation trigger of sop-1, previously a hard-coded pop-up). */
+export const ACTIVITY_RULE_OVERLAY: Record<string, Pick<PpActivityConfig, 'deviation' | 'parameters' | 'groupReviews'>> = {
+  'sop-1': {
+    deviation: {
+      when: AND(filled(F('actual_otop_date')), filled(MRD), gt(F('actual_otop_date'), MRD)),
+      title: 'Deviation — Actual date beyond MRD',
+      message: 'The actual date is beyond the MRD. A deviation E-Doc is required: enter the E-Doc number and the deviation approval status.',
+      raisedField: 'deviation_raised_pop_up',
+      edocField: 'e_doc_number',
+      statusField: 'deviation_approval_status',
+      enteredBy: 'PIC',
+      fetchStatus: false,
+      manualStatus: true
+    }
+  }
+}
+
+// ── pp-9 · OT status (configuration only) ─────────────────────────────────────────────────────────────────────────────
+// Everything below is the same JSON the Activity Builder edits; the engine (src/engine/rules.ts) knows no OT field.
+const S1 = '1 · Tool Go-Ahead'
+const S2 = '2 · Tool Cutting'
+const S3 = '3 · Tool Assembly'
+const S4 = '4 · Tool Trial'
+const S5 = '5 · OT status'
+const S8 = '8 · Deviation'
+
+const cutting = buildStage({ prefix: 'tool_cutting', label: 'Tool Cutting', kind: 'range', section: S2 })
+const assembly = buildStage({ prefix: 'tool_assembly', label: 'Tool Assembly', kind: 'range', section: S3 })
+const trial = buildStage({ prefix: 'tool_trial', label: 'Tool Trial', kind: 'single', section: S4 })
+
+/** Stage-macro fields are FieldDefinitions; map them back to the config shape used by PP_FIELD_CONFIG. */
+/**
+ * A later date of a chain can't be entered until every step before it is done (client point 185, sanity rule): each
+ * actual after the first is read-only while any earlier step is missing its planned or its actual date.
+ */
+function gateChain(specs: PpFieldSpec[], chain: [actual: string, planned: string][]): PpFieldSpec[] {
+  return specs.map((s) => {
+    const i = chain.findIndex(([a]) => a === s.k)
+    if (i <= 0) return s
+    const prev = specs.find((x) => x.k === chain[i - 1][0])
+    const upTo = prev ? prev.l.replace(/\s*Actual\s*/i, ' ').replace(/\s+/g, ' ').trim() : 'the step before'
+    const message = `Enter every earlier date first (planned and actual), up to ${upTo}.`
+    return { ...s, frules: [...(s.frules ?? []), { when: EARLIER_OPEN(chain.slice(0, i)), action: 'makeReadOnly' as const, message }] }
+  })
+}
+/** Some step of these is missing its planned or its actual date. */
+const EARLIER_OPEN = (steps: [string, string][]) => OR(...steps.flatMap(([actual, planned]) => [blank(F(planned)), blank(F(actual))]))
+/** OT's actual dates in order (with their plans): tool cutting start → end → assembly start → end → tool trial (→ OT). */
+const OT_ACTUAL_CHAIN: [string, string][] = [
+  ['tool_cutting_actual_start_date', 'tool_cutting_planned_start_date'], ['tool_cutting_actual_end_date', 'tool_cutting_planned_end_date'],
+  ['tool_assembly_actual_start_date', 'tool_assembly_planned_start_date'], ['tool_assembly_actual_end_date', 'tool_assembly_planned_end_date'],
+  ['tool_trial_actual_date', 'tool_trial_planned_date']
+]
+/** Every date before OT (tool cutting, assembly, trial: planned and actual) is in. */
+const OT_STEPS_DONE = AND(...OT_ACTUAL_CHAIN.flatMap(([actual, planned]) => [filled(F(planned)), filled(F(actual))]))
+const toSpec = (f: ReturnType<typeof buildStage>['fields'][number]): PpFieldSpec => ({
+  k: f.key, l: f.label, t: f.type, o: f.options, by: f.enteredBy, src: f.source, val: f.validatedBy === 'PIC', req: f.mandatory,
+  vendor: f.visibleToVendor, frules: f.rules, calc: f.calc, notify: f.notifyOnChange, section: f.section
+})
+
+// The last date still counted as OT: MRD + the "ot_mrd_grace_days" setting (0 = on the MRD itself is OT).
+const OT_LIMIT = OFFSET(MRD, { param: 'ot_mrd_grace_days' })
+// The system-defined target date: MRD minus the "target_days" setting (default 14).
+const TARGET = OFFSET(MRD, { param: 'target_days', negate: true })
+const IS_NON_OT = eq(F('ot_status'), K('Non-OT'))
+// The latest Actual OT date is beyond MRD: Non-OT for good (deviation), no further revised OT target date.
+const LATE_ACTUAL = AND(filled(F('actual_ot_date')), gt(F('actual_ot_date'), OT_LIMIT))
+const count = (table: string, where?: ConditionNode): CalcSpec => ({ rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table }], ...(where ? { where } : {}) } })
+const fromField = (key: string): CalcSpec => ({ rules: [{ when: filled(F(key)), value: { kind: 'operand', operand: F(key) } }], else: val('') })
+/**
+ * Point-by-point closure (OT, OTOP; Part inspection has the same shape): each point (NG point / Non-OT reason) gets a
+ * plan and target date; at the next check it is carried into the next round with the same number, where the vendor
+ * gives a closure comment and judgment (Closed / Not closed); MSIL accepts (= closed) or rejects (= not closed) it with
+ * its ✓ / ✕ on the row. A point not closed takes a new plan and target date, which MSIL accepts, and is carried again;
+ * new points can be raised in any round. Every plan and target date is accepted by MSIL before the next check opens.
+ * `plan` / `date` = the plan columns.
+ */
+export const CLOSED_NOT = ['Closed', 'Not closed']
+export const CARRIED_ROW = filled(F('carried'))
+/** MSIL accepted the point's closure. */
+export const POINT_CLOSED = eq(F('pic_judgment'), K('Accept'))
+export const NEEDS_PLAN_ROW = OR(blank(F('carried')), eq(F('vendor_judgment'), K('Not closed')), eq(F('pic_judgment'), K('Reject')))
+/**
+ * Live closure (client, Nov 26): each carried point is judged against its own timeline and closed on its own — the
+ * vendor sends it to MSIL as soon as it is done (RowReview.sendEachRow); its status shows where it stands.
+ */
+export const POINT_STATUSES = ['Due', 'Due this week', 'Overdue', 'Awaiting MSIL', 'Not closed', 'Closed on time', 'Closed late']
+const VENDOR_CLOSED = eq(F('vendor_judgment'), K('Closed'))
+const CLOSED_LATE = AND(VENDOR_CLOSED, filled(F('closed_on')), filled(F('pt_due')), gt(F('closed_on'), F('pt_due')))
+/** The point's status chip (RowStatus): closed on time / late against its original timeline, else where it stands. */
+const pointStatusCalc: CalcSpec = {
+  rules: [
+    { when: AND(CARRIED_ROW, POINT_CLOSED, OR(blank(F('pt_first_due')), blank(F('closed_on')), le(F('closed_on'), F('pt_first_due')))), value: val('Closed on time') },
+    { when: AND(CARRIED_ROW, POINT_CLOSED), value: val('Closed late') },
+    { when: AND(CARRIED_ROW, OR(eq(F('pic_judgment'), K('Reject')), eq(F('vendor_judgment'), K('Not closed')))), value: val('Not closed') },
+    { when: AND(CARRIED_ROW, VENDOR_CLOSED, ge(F('_stage'), K(0))), value: val('Awaiting MSIL') },
+    { when: AND(CARRIED_ROW, filled(F('pt_due')), gt(TODAY, F('pt_due'))), value: val('Overdue') },
+    { when: AND(CARRIED_ROW, filled(F('pt_due')), le(F('pt_due'), OFFSET(TODAY, 7))), value: val('Due this week') },
+    { when: CARRIED_ROW, value: val('Due') }
+  ],
+  else: val('')
+}
+/** Carried into the next round: the original timeline (kept from the first round) and the timeline to meet now. */
+export const liveCopy = (plan: string) => [{ to: 'pt_first_due', from: ['pt_first_due', plan] }, { to: 'pt_due', from: [plan] }]
+/** The point table's status column, coloured and counted (round header, My Work). */
+export const POINT_ROW_STATUS = {
+  column: 'pt_status',
+  tones: { Due: 'neutral', 'Due this week': 'warning', Overdue: 'danger', 'Awaiting MSIL': 'accent', 'Not closed': 'warning', 'Closed on time': 'success', 'Closed late': 'danger' } as Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>,
+  onTime: 'Closed on time',
+  late: 'Closed late'
+}
+export const closureCols = (): TableColumn[] => [
+  { key: 'pt_status', label: 'Point status', type: 'dropdown', options: POINT_STATUSES, enteredBy: 'System', showRule: CARRIED_ROW, calc: pointStatusCalc },
+  { key: 'pt_first_due', label: 'Original timeline', type: 'date', enteredBy: 'System', showRule: CARRIED_ROW },
+  { key: 'pt_due', label: 'Revised timeline', type: 'date', enteredBy: 'System', showRule: AND(CARRIED_ROW, filled(F('pt_due')), ne(F('pt_due'), F('pt_first_due'))) },
+  { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: CARRIED_ROW, requiredRule: CARRIED_ROW },
+  { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: CLOSED_NOT, enteredBy: 'Vendor', showRule: CARRIED_ROW, requiredRule: CARRIED_ROW },
+  { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
+  { key: 'late_reason', label: 'Reason closed after timeline', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, CLOSED_LATE), requiredRule: AND(CARRIED_ROW, CLOSED_LATE) },
+  // Written by MSIL's ✓ / ✕ on a point the vendor reports closed (RowReviewStage.recordTo).
+  { key: 'pic_judgment', label: 'MSIL closure decision', type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: CARRIED_ROW }
+]
+/** MSIL's review of a point: its plan and target date, or (carried, vendor says closed) its closure. */
+export const pointStage = (): RowReview['stages'][number] => ({
+  role: 'PIC', decisionColumn: 'pic_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_remark'], commentColumn: 'pic_remark',
+  rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }],
+  recordTo: { column: 'pic_judgment', when: { column: 'vendor_judgment', equals: ['Closed'] } }
+})
+export const pointCols = (nextNoField: string): TableColumn[] => [
+  { key: 'point_no', label: '#', type: 'number', enteredBy: 'System', autoFill: { from: 'field', key: nextNoField } },
+  { key: 'carried', label: 'Carried from round', type: 'number', enteredBy: 'System', visibleTo: ['System'] }
+]
+/** A point holding its round up: not closed by MSIL, and its plan not yet given / accepted, or not yet judged. */
+export const unsettledRow = (plan: string, date: string) =>
+  AND(ne(F('pic_judgment'), K('Accept')), OR(ne(F('pic_decision'), K('Accept')), AND(NEEDS_PLAN_ROW, OR(blank(F(plan)), blank(F(date))))))
+/** The calculated round fields of a closure loop over `table` whose checks are the rows of `host`. */
+/**
+ * A point ready for the next round (client, Nov 28): not closed, and its new plan + timeline accepted by the PIC. The
+ * first ready point of a round opens the next round; points ready later join it (nextRow.carry.join).
+ */
+export const READY_ROW = (plan: string, date: string) => AND(ne(F('pic_judgment'), K('Accept')), eq(F('pic_decision'), K('Accept')), filled(F(plan)), filled(F(date)))
+/** Still being decided somewhere (any round): not closed and not ready for the next round. */
+const PENDING_ROW = (plan: string, date: string) => AND(ne(F('pic_judgment'), K('Accept')), OR(ne(F('pic_decision'), K('Accept')), blank(F(plan)), blank(F(date))))
+export function closureCalcs(o: { table: string; host: string; p: string; plan: string; date: string; round: ConditionNode; actual?: string }): PpFieldSpec[] {
+  const cnt = (where?: ConditionNode): CalcSpec => ({ rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: o.table }], ...(where ? { where } : {}) } })
+  const n = (k: string) => `${o.p}${k}`
+  return [
+    { k: n('host_rows'), l: 'Checks done', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: o.host }] } } },
+    { k: n('current_round'), l: 'Current round', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'math', op: '+', left: F(n('host_rows')), right: K(1) } } },
+    { k: n('new_points'), l: 'Points raised', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(blank(F('carried'))) },
+    { k: n('next_point_no'), l: 'Next point number', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'math', op: '+', left: F(n('new_points')), right: K(1) } } },
+    { k: n('round_points'), l: 'Points in the current round', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(o.round) },
+    { k: n('round_open'), l: 'Points of the current round not settled', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(o.round, unsettledRow(o.plan, o.date))) },
+    { k: n('round_unclosed'), l: 'Points of the current round not closed by MSIL', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(o.round, ne(F('pic_judgment'), K('Accept')))) },
+    { k: n('prev_round_open'), l: 'Points of the round just checked not settled', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(eq(F('round'), F(n('host_rows'))), unsettledRow(o.plan, o.date))) },
+    // Any round: a point of an earlier round can still be worked on after the next round opened.
+    { k: n('pic_waiting'), l: 'Plans the vendor still owes', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(NEEDS_PLAN_ROW, OR(blank(F(o.plan)), blank(F(o.date))))) },
+    { k: n('round_ready'), l: 'Points of the current round ready for the next (new timeline accepted)', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(o.round, READY_ROW(o.plan, o.date))) },
+    { k: n('prev_round_ready'), l: 'Points of the round just checked ready for the next', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(eq(F('round'), F(n('host_rows'))), READY_ROW(o.plan, o.date))) },
+    { k: n('pending_any'), l: 'Points still being decided (any round)', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(PENDING_ROW(o.plan, o.date)) },
+    ...(o.actual ? [{ k: n('host_missing'), l: 'Checks without their actual date', t: 'number' as const, by: 'System' as const, src: 'calculated' as const, hidden: true, calc: { rules: [], else: { kind: 'aggregate' as const, fn: 'count' as const, sources: [{ table: o.host }], where: blank(F(o.actual)) } } }] : []),
+    // From the point table alone (no dependency on the check rows, whose status uses it): open points of the latest round.
+    { k: n('latest_round'), l: 'Latest round with points', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'max', sources: [{ table: o.table, column: 'round' }] } } },
+    { k: n('latest_round_open'), l: 'Points of the latest round not accepted by MSIL', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(eq(F('round'), F(n('latest_round'))), ne(F('pic_judgment'), K('Accept')))) },
+    { k: n('closure_waiting'), l: 'Closures the vendor still owes', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(CARRIED_ROW, blank(F('vendor_judgment')))) }
+  ]
+}
+
+const CURRENT_ROUND = eq(F('round'), F('current_round'))
+/** Every reason of the current round accepted, the latest actual not beyond MRD, and that round's revised OT target date not there yet. */
+// Also after an actual beyond MRD: the OT stays Non-OT, but its reasons still go round until MSIL closes each one.
+// … and once the revised OT of this round is done (its actual date): one check at the end of each round.
+// A new timeline accepted for a reason opens the next round (client, Nov 28); reasons given one later join it.
+const REOT_DUE = AND(IS_NON_OT, gt(F('round_ready'), K(0)))
+/** Back to the vendor: a plan to give, a closure to give, or a Non-OT round with no open reason. */
+const VENDOR_NEEDED = OR(AND(IS_NON_OT, gt(F('pic_points_waiting'), K(0))), AND(IS_NON_OT, gt(F('closure_waiting'), K(0))), AND(IS_NON_OT, eq(F('ot_case_status'), K('Open')), eq(F('round_points'), K(0))), AND(IS_NON_OT, eq(F('pending_any'), K(0)), gt(F('host_missing'), K(0))))
+/** Revised OT target date row: the actual OT is after that date (or not done and the due date is past), still within MRD. */
+const REOT_LATE = AND(
+  filled(F('due_date')),
+  OR(gt(F('actual_date'), F('due_date')), AND(blank(F('actual_date')), gt(TODAY, F('due_date')))),
+  OR(blank(F('actual_date')), le(F('actual_date'), OT_LIMIT))
+)
+/** Row status: the system's (beyond MRD = Non-OT; before an actual, a plan beyond MRD = Non-OT) and the PIC's, who may turn the system's OT into Non-OT. */
+const STATUS_COLS: TableColumn[] = [
+  {
+    key: 'system_status', label: 'System', group: 'OT status', type: 'text', enteredBy: 'System',
+    calc: {
+      rules: [
+        { when: AND(filled(F('actual_date')), gt(F('actual_date'), OT_LIMIT)), value: val('Non-OT') },
+        { when: filled(F('actual_date')), value: val('OT') },
+        { when: AND(filled(F('planned_date')), gt(F('planned_date'), OT_LIMIT)), value: val('Non-OT') }
+      ],
+      else: val('')
+    }
+  },
+  // MSIL's judgment is required on an OT (client point 187): the dashboards show "Awaiting MSIL" until it is given.
+  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OT status', type: 'dropdown', options: ['OT', 'Non-OT'], enteredBy: 'PIC', showRule: eq(F('system_status'), K('OT')), requiredRule: eq(F('system_status'), K('OT')) }
+]
+/** A revised OT check: Non-OT while a reason of its round is not yet accepted by MSIL, whatever the date. */
+const REVISED_STATUS_COLS: TableColumn[] = [
+  { ...STATUS_COLS[0], calc: { ...STATUS_COLS[0].calc!, rules: [{ when: AND(gt(F('latest_round'), K(1)), gt(F('latest_round_open'), K(0))), value: val('Non-OT') }, ...STATUS_COLS[0].calc!.rules] } },
+  STATUS_COLS[1]
+]
+// Delay ≠ Non-OT: the vendor slipped past their own plan (or the plan is past the system target date) but is still
+// within MRD. Never shown together with Non-OT, so a delay and a deviation cannot both be asked for.
+// Round 1 only (a revised OT target date row asks for its own delay reason).
+const R1_ACTUAL = F('ot_check.actual_date')
+const needsDelayReason = AND(
+  ne(F('ot_status'), K('Non-OT')),
+  eq(F('reot_rows'), K(0)),
+  OR(
+    AND(gt(F('ot_planned_date'), TARGET), le(F('ot_planned_date'), OT_LIMIT), OR(blank(R1_ACTUAL), le(R1_ACTUAL, OT_LIMIT))),
+    AND(filled(R1_ACTUAL), gt(R1_ACTUAL, F('ot_planned_date')), le(R1_ACTUAL, OT_LIMIT))
+  )
+)
+const goAheadApplicable = eq(F('applicability_of_msil_tool_go_ahead'), K('Y'))
+/** Reason rows: a reason from a master list and a remark per row; the user adds as many rows as there are reasons. */
+const reasonRows = (listId: string, o: { reasonRequired: boolean; remarkBy?: 'PIC' | 'Vendor'; actionPlan?: boolean }): TableColumn[] => [
+  { key: 'reason', label: 'Reason', type: 'dropdown', optionsFrom: listId, required: o.reasonRequired },
+  { key: 'remark', label: 'Remark', type: 'longText', required: true, enteredBy: o.remarkBy },
+  // OT: the vendor's action plan for each reason.
+  ...(o.actionPlan ? [{ key: 'action_plan', label: 'Action plan', type: 'longText', required: true, enteredBy: 'Vendor' } as TableColumn] : [])
+]
+
+const PP9: PpFieldSpec[] = [
+  // Stage 1 · MSIL tool go-ahead: from ENOVIA. The date and the vendor's optional remark only when it applies.
+  { k: 'applicability_of_msil_tool_go_ahead', l: 'MSIL tool go-ahead applicability', t: 'yesNo', by: 'System', src: 'enovia', vendor: true, section: S1 },
+  { k: 'msil_tool_go_ahead_date', l: 'MSIL tool go-ahead date', t: 'date', by: 'System', src: 'enovia', vendor: true, section: S1, frules: [{ when: goAheadApplicable, action: 'show' }] },
+  { k: 'tool_go_ahead_remark', l: 'Tool go-ahead remark (Vendor)', t: 'longText', by: 'Vendor', val: true, section: S1, frules: [{ when: goAheadApplicable, action: 'show' }] },
+  ...gateChain([...cutting.fields, ...assembly.fields, ...trial.fields].map(toSpec), OT_ACTUAL_CHAIN),
+  // Stage 5 · OT in rounds. Round 1 is the OT check: the plan (ENOVIA), the vendor's Actual OT date, the OT status the
+  // system works out (beyond MRD = Non-OT) and the PIC's OT status (the PIC may turn the system's OT into Non-OT). Non-OT
+  // opens the round's reasons: one row per reason (who raised it and the round filled by the system), its remark, the
+  // vendor's action plan and target date, and the PIC's ✓ / ✕ on each row. Every reason of the round accepted → the
+  // A revised OT target date row (due on the round's latest target date) starts the next round, until the OT status is OT. An actual beyond
+  // MRD stays Non-OT: no further revised OT target date, the case closes with the E-Doc deviation.
+  { k: 'ot_planned_date', l: 'OT planned date', t: 'date', by: 'System', src: 'enovia', vendor: true, section: S5, notify: { roles: ['PIC'] }, hidden: true },
+  {
+    k: 'ot_check', l: 'OT check', t: 'table', by: 'Vendor', val: true, maxRows: 1, rowNoun: 'OT check', section: S5, vendor: true,
+    showUnderGroupsOf: 'non_ot_rows', groupOffset: 0,
+    cols: [
+      { key: 'planned_date', label: 'OT planned date', type: 'date', enteredBy: 'System', calc: fromField('ot_planned_date') },
+      // Not asked while the plan is beyond MRD (the system already says Non-OT; the vendor's target date comes first).
+      // Not open before the tool trial's actual date (client point 185).
+      { key: 'actual_date', label: 'Actual OT date', type: 'date', enteredBy: 'Vendor', requiredRule: AND(OR(blank(F('planned_date')), le(F('planned_date'), OT_LIMIT)), OT_STEPS_DONE), lockRule: EARLIER_OPEN(OT_ACTUAL_CHAIN), lockMessage: 'Enter the tool cutting, assembly and trial dates (planned and actual) first.' },
+      ...STATUS_COLS
+    ]
+  },
+  // Rounds (calculated, not shown): a Non-OT revised OT target date opens the next round; the current round's reasons, how many are not
+  // accepted yet, the PIC's reasons still waiting for the vendor's plan, and the latest target date of the round.
+  { k: 'reot_rows', l: 'Revised OT target date rows', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reot') },
+  { k: 'non_ot_found', l: 'Revised OT target dates with Non-OT', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reot', OR(eq(F('system_status'), K('Non-OT')), eq(F('pic_status'), K('Non-OT')))) },
+  // Round n + 1 starts with revised OT target date n; it holds the reasons carried from round n (closure) and new ones.
+  ...closureCalcs({ table: 'non_ot_rows', host: 'reot', p: '', plan: 'action_plan', date: 'target_date', round: CURRENT_ROUND, actual: 'actual_date' }).filter((s) => s.k !== 'host_rows' && s.k !== 'pic_waiting'),
+  { k: 'host_rows', l: 'Checks done', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reot') },
+  { k: 'pic_points_waiting', l: 'Plans the vendor still owes', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('non_ot_rows', AND(NEEDS_PLAN_ROW, OR(blank(F('action_plan')), blank(F('target_date'))))) },
+  { k: 'next_target', l: 'Next revised OT target date', t: 'date', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'max', sources: [{ table: 'non_ot_rows', column: 'target_date' }], where: AND(CURRENT_ROUND, ne(F('pic_judgment'), K('Accept'))) } } },
+  // The latest round's Actual OT date (kept under its old key for the delay, deviation and dashboards).
+  {
+    k: 'actual_ot_date', l: 'Actual OT date', t: 'date', by: 'System', src: 'calculated', hidden: true,
+    calc: { rules: [{ when: filled(F('reot.actual_date')), value: { kind: 'operand', operand: F('reot.actual_date') } }, { when: filled(F('ot_check.actual_date')), value: { kind: 'operand', operand: F('ot_check.actual_date') } }], else: val('') }
+  },
+  {
+    // The latest round decides: the system's Non-OT, else the PIC's status, else the system's; a revised OT target date not done yet is Non-OT.
+    k: 'ot_status', l: 'OT status', t: 'dropdown', o: ['OT', 'Non-OT'], by: 'System', src: 'calculated', vendor: true, list: true, hidden: true,
+    calc: {
+      rules: [
+        { when: eq(F('reot.system_status'), K('Non-OT')), value: val('Non-OT') },
+        // A reason MSIL has not closed yet keeps it Non-OT.
+        // … or a reason still being decided in any round, or a revised OT not done yet (needed to close its round).
+        { when: AND(filled(F('reot')), OR(gt(F('round_unclosed'), K(0)), gt(F('pending_any'), K(0)), gt(F('host_missing'), K(0)))), value: val('Non-OT') },
+        { when: filled(F('reot.pic_status')), value: { kind: 'operand', operand: F('reot.pic_status') } },
+        { when: filled(F('reot.system_status')), value: { kind: 'operand', operand: F('reot.system_status') } },
+        { when: filled(F('reot')), value: val('Non-OT') },
+        { when: eq(F('ot_check.system_status'), K('Non-OT')), value: val('Non-OT') },
+        { when: filled(F('ot_check.pic_status')), value: { kind: 'operand', operand: F('ot_check.pic_status') } },
+        { when: filled(F('ot_check.system_status')), value: { kind: 'operand', operand: F('ot_check.system_status') } }
+      ],
+      else: val('')
+    }
+  },
+  // For the dashboards (client point 187): MSIL's judgment — "Awaiting MSIL" while the vendor's OT is not yet judged
+  // (a Non-OT counts at once) — dated with the vendor's actual OT date.
+  {
+    k: 'ot_msil_status', l: 'OT status (MSIL)', t: 'dropdown', o: ['OT', 'Non-OT', 'Awaiting MSIL'], by: 'System', src: 'calculated', vendor: true, dash: true, list: true, hidden: true,
+    calc: {
+      rules: [
+        { when: eq(F('ot_status'), K('Non-OT')), value: val('Non-OT') },
+        { when: AND(filled(F('reot')), filled(F('reot.pic_status'))), value: { kind: 'operand', operand: F('reot.pic_status') } },
+        { when: AND(filled(F('reot')), eq(F('ot_status'), K('OT'))), value: val('Awaiting MSIL') },
+        { when: filled(F('ot_check.pic_status')), value: { kind: 'operand', operand: F('ot_check.pic_status') } },
+        { when: eq(F('ot_status'), K('OT')), value: val('Awaiting MSIL') }
+      ],
+      else: val('')
+    }
+  },
+  { k: 'ot_status_date', l: 'OT status date (vendor)', t: 'date', by: 'System', src: 'calculated', vendor: true, dash: true, list: true, hidden: true, calc: { rules: [], else: { kind: 'operand', operand: F('actual_ot_date') } } },
+  {
+    k: 'ot_case_status', l: 'OT case status', t: 'dropdown', o: ['Open', 'Closed'], by: 'System', src: 'calculated', vendor: true, dash: true, list: true, hidden: true,
+    calc: {
+      rules: [
+        { when: eq(F('ot_status'), K('OT')), value: val('Closed') },
+        { when: AND(IS_NON_OT, LATE_ACTUAL, gt(F('round_points'), K(0)), eq(F('round_open'), K(0)), gt(F('host_rows'), K(0)), eq(F('round_unclosed'), K(0)), eq(F('pending_any'), K(0)), eq(F('host_missing'), K(0)), OR(eq(F('deviation_raised'), K('Not applicable')), AND(eq(F('deviation_raised'), K('Yes')), filled(F('e_doc_number')), filled(F('deviation_approval_status'))))), value: val('Closed') },
+        { when: IS_NON_OT, value: val('Open') }
+      ],
+      else: val('')
+    }
+  },
+  {
+    k: 'ot_delay_reason', l: 'Delay reason, remark and action plan', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: S5, minRows: 1,
+    cols: reasonRows('delay-reasons', { reasonRequired: true, actionPlan: true }),
+    frules: [{ when: needsDelayReason, action: 'show' }, { when: needsDelayReason, action: 'makeMandatory' }]
+  },
+  {
+    k: 'non_ot_rows', l: 'Non-OT rounds', t: 'table', by: 'Vendor', val: true, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'Non-OT reason', groupRowsBy: 'round', section: S5, vendor: true,
+    cols: [
+      { key: 'round', label: 'Round', type: 'number', enteredBy: 'System', autoFill: { from: 'field', key: 'current_round' } },
+      ...pointCols('next_point_no'),
+      { key: 'raised_by', label: 'Raised by', type: 'text', enteredBy: 'System', autoFill: { from: 'author' } },
+      { key: 'reason', label: 'Non-OT reason', type: 'dropdown', optionsFrom: 'non-ot-reasons', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
+      { key: 'remark', label: 'Remark', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
+      ...closureCols(),
+      { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
+      { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
+      { key: 'pic_decision', label: 'PIC decision', type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'PIC', required: true },
+      { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
+    ],
+    rowStatus: POINT_ROW_STATUS,
+    rowReview: {
+      stages: [
+        pointStage()
+      ],
+      // Accepted reasons lead to the revised OT target date, not to approval; the PIC adds reasons at any time.
+      approveWhenClosed: false,
+      reviewerAddsRows: true,
+      sendEachRow: true,
+      // The vendor's plan and target date close the round at once; the PIC objects only if he disagrees.
+    },
+    frules: [{ when: OR(IS_NON_OT, filled(F('non_ot_rows'))), action: 'show' }, { when: IS_NON_OT, action: 'makeMandatory' }]
+  },
+  {
+    // Revised OT target date n opens round n + 1 (at the top of that round's card); it starts once every reason of round n is accepted,
+    // due on that round's latest target date. Missing the due date (still within MRD) asks for a delay reason.
+    k: 'reot', l: 'Revised OT target date', t: 'table', by: 'Vendor', val: true, maxRows: 1, lockEarlierRows: true, alwaysEditable: true, rowNoun: 'revised OT target date', section: S5, vendor: true,
+    groupTitles: { first: 'OT check', next: 'OT check' },
+    showUnderGroupsOf: 'non_ot_rows', groupOffset: 1,
+    // Starting revised OT target date n carries round n's open reasons into round n + 1 for their closure.
+    nextRow: { when: REOT_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'non_ot_rows', roundColumn: 'round', when: READY_ROW('action_plan', 'target_date'), keep: ['point_no', 'raised_by', 'reason', 'remark'], fromColumn: 'carried', copy: liveCopy('target_date'), join: true, hostTarget: { column: 'due_date', from: 'pt_due' } } },
+    // An earlier revised OT stays open until its actual date (and what else it asks) is in — needed to close that round.
+    earlierRowsOpenUntilDone: true,
+    cols: [
+      { key: 'due_date', label: 'Revised OT target date', type: 'date', enteredBy: 'System', autoFill: { from: 'field', key: 'next_target' } },
+      // Done on its target date: owed once that date has come.
+      { key: 'actual_date', label: 'Actual OT date', type: 'date', enteredBy: 'Vendor', requiredRule: AND(filled(F('due_date')), le(F('due_date'), TODAY)) },
+      ...REVISED_STATUS_COLS,
+      { key: 'reason', label: 'Delay reason', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: REOT_LATE, requiredRule: REOT_LATE },
+      { key: 'remark', label: 'Delay remark', type: 'longText', enteredBy: 'Vendor', showRule: REOT_LATE, requiredRule: REOT_LATE }
+    ],
+    frules: [{ when: filled(F('reot')), action: 'show' }]
+  },
+  // Stage 8 · Deviation (Non-OT beyond MRD): raised? (Yes / No = pending / Not applicable), then the E-Doc number
+  // (searchable) and its approval status. MSIL only: the vendor never sees them.
+  { k: 'deviation_raised', l: 'Deviation raised', t: 'dropdown', o: ['Yes', 'No', 'Not applicable'], by: 'PIC', section: S8 },
+  { k: 'e_doc_number', l: 'E-Doc number', t: 'text', by: 'PIC', section: S8, search: true },
+  { k: 'deviation_approval_status', l: 'Deviation approval status', t: 'dropdown', o: ['Approved', 'Pending', 'Rejected'], by: 'PIC', section: S8, dash: true }
+]
+
+export const PP9_CONFIG: PpActivityConfig = {
+  fields: PP9,
+  // A late tool step pushes the later ones, the OT date and the part's inspection (client points 182, 183).
+  cascade: {
+    steps: [
+      { label: 'Tool cutting start', planned: 'tool_cutting_planned_start_date', actual: 'tool_cutting_actual_start_date' },
+      { label: 'Tool cutting end', planned: 'tool_cutting_planned_end_date', actual: 'tool_cutting_actual_end_date' },
+      { label: 'Tool assembly start', planned: 'tool_assembly_planned_start_date', actual: 'tool_assembly_actual_start_date' },
+      { label: 'Tool assembly end', planned: 'tool_assembly_planned_end_date', actual: 'tool_assembly_actual_end_date' },
+      { label: 'Tool trial', planned: 'tool_trial_planned_date', actual: 'tool_trial_actual_date' },
+      { label: 'OT', planned: 'ot_planned_date', actual: 'actual_ot_date' }
+    ],
+    downstream: ['pp-11']
+  },
+  // OT status has its own Delay reason field, so the generic "Reason for delay" pop-up is off.
+  delayPopup: false,
+  parameters: [
+    // Time plan: off tool condition complete by PP MRD − 2 months.
+    { key: 'target_days', label: 'System target date = MRD minus this many days', value: 60 },
+    { key: 'ot_mrd_grace_days', label: 'Days after MRD still counted as OT (0 = an actual on the MRD is OT; −1 = it is Non-OT)', value: 0 }
+  ],
+  validationRules: [
+    ...cutting.validationRules,
+    ...assembly.validationRules,
+    ...trial.validationRules
+  ],
+  // Approve once the case is closed and MSIL has judged the vendor's OT (client point 187).
+  approveWhen: AND(ne(F('ot_case_status'), K('Open')), ne(F('ot_msil_status'), K('Awaiting MSIL'))),
+  approveHint: 'Approve appears once the OT case is closed and you have given the OT status (PIC) on the latest OT check.',
+  sendBackWhen: { when: VENDOR_NEEDED, comment: 'Non-OT: give the action plan and target date for each open Non-OT reason, or your closure comment and judgment for each carried one (add your own reasons too), then submit.' },
+  deviation: {
+    // Non-OT and a date beyond MRD (the latest actual, or a reason's target date). Never with a delay (that is within MRD).
+    when: AND(IS_NON_OT, OR(LATE_ACTUAL, anyRow('non_ot_rows', gt(F('target_date'), OT_LIMIT)))),
+    title: 'Deviation — Non-OT beyond MRD',
+    message: 'The OT status is Non-OT and the target or actual OT date is beyond the MRD. Enter the E-Doc number of the deviation and its approval status.',
+    raisedField: 'deviation_raised',
+    edocField: 'e_doc_number',
+    statusField: 'deviation_approval_status',
+    enteredBy: 'PIC',
+    // E-Doc number and approval status are both entered by the PIC (no E-Doc integration). No PIC → SIC → DPM chain for OT.
+    fetchStatus: false,
+    manualStatus: true,
+    approvalChain: false
+  },
+  testScenarios: [
+    {
+      id: 'ts-1', name: '1 · On-plan OT → closed, no rounds', mrd: '2026-12-01', today: '2026-11-30', input: { ot_planned_date: '2026-08-11', ot_check: [{ actual_date: '2026-08-06' }] },
+      expect: { values: { ot_status: 'OT', ot_case_status: 'Closed', 'ot_check.system_status': 'OT' }, deviation: false, hidden: ['ot_delay_reason', 'e_doc_number', 'non_ot_rows', 'reot'] }
+    },
+    {
+      id: 'ts-2', name: '2 · Delay within MRD (actual after plan, on or before MRD) — a delay, not Non-OT', mrd: '2026-12-01', today: '2026-11-30', input: { ot_planned_date: '2026-09-26', ot_check: [{ actual_date: '2026-10-11' }] },
+      expect: { values: { ot_status: 'OT' }, deviation: false, visible: ['ot_delay_reason'], mandatory: ['ot_delay_reason'], hidden: ['non_ot_rows', 'e_doc_number'] }
+    },
+    {
+      id: 'ts-3', name: '3 · Plan beyond MRD → system Non-OT: round 1 reasons required', mrd: '2026-12-01', today: '2026-11-30', input: { ot_planned_date: '2026-12-10' },
+      expect: { values: { ot_status: 'Non-OT', ot_case_status: 'Open', 'ot_check.system_status': 'Non-OT', current_round: 1 }, visible: ['non_ot_rows'], mandatory: ['non_ot_rows'], hidden: ['ot_delay_reason', 'reot'] }
+    },
+    {
+      id: 'ts-3b', name: '3b · …a target date beyond MRD → deviation; raised = Yes → E-Doc + status', mrd: '2026-12-01', today: '2026-11-30',
+      input: { ot_planned_date: '2026-12-10', non_ot_rows: [{ round: 1, raised_by: 'Vendor', reason: 'Tool maturation delay', remark: 'Second trial needed', action_plan: 'Trial 2', target_date: '2026-12-15' }], deviation_raised: 'Yes' },
+      expect: { values: { ot_status: 'Non-OT' }, deviation: true, visible: ['e_doc_number', 'deviation_approval_status'], mandatory: ['e_doc_number', 'deviation_approval_status'] }
+    },
+    {
+      id: 'ts-3c', name: '3c · Round 1 reasons all accepted → revised OT target date 1 = the latest target; actual within MRD → OT, closed', mrd: '2026-12-01', today: '2026-11-30',
+      input: {
+        ot_planned_date: '2026-12-10',
+        non_ot_rows: [
+          { round: 1, raised_by: 'Vendor', reason: 'Tool maker selection delay', remark: 'New tool maker', action_plan: 'Expedite', target_date: '2026-10-06', pic_decision: 'Accept' },
+          { round: 1, raised_by: 'Vendor', reason: 'Tool maturation delay', remark: 'Trial 2', action_plan: 'Re-trial', target_date: '2026-10-11', pic_decision: 'Accept' }
+        ],
+        reot: [{ due_date: '2026-10-11', actual_date: '2026-10-10' }]
+      },
+      expect: { values: { ot_status: 'OT', ot_case_status: 'Closed', 'reot.due_date': '2026-10-11', 'reot.system_status': 'OT' }, deviation: false, visible: ['reot'], hidden: ['e_doc_number'] }
+    },
+    {
+      id: 'ts-4', name: '4 · Actual beyond MRD → Non-OT + deviation, no delay reason', mrd: '2026-12-01', today: '2026-12-31', input: { ot_planned_date: '2026-09-26', ot_check: [{ actual_date: '2026-12-05' }] },
+      expect: { values: { ot_status: 'Non-OT', ot_case_status: 'Open' }, deviation: true, visible: ['deviation_raised', 'non_ot_rows'], mandatory: ['deviation_raised'], hidden: ['ot_delay_reason', 'e_doc_number'] }
+    },
+    {
+      id: 'ts-4b', name: '4b · …the reasons still go round: closed by MSIL in the next check, deviation entered → closed (still Non-OT)', mrd: '2026-12-01', today: '2026-12-31',
+      input: {
+        ot_planned_date: '2026-09-26', ot_check: [{ actual_date: '2026-12-05' }],
+        non_ot_rows: [
+          { round: 1, point_no: 1, raised_by: 'Vendor', reason: 'Tool maturation delay', remark: 'Late trial', action_plan: 'Process review', target_date: '2026-12-20', pic_decision: 'Accept' },
+          { round: 2, point_no: 1, carried: 1, raised_by: 'Vendor', reason: 'Tool maturation delay', remark: 'Late trial', vendor_closure: 'Process reviewed', vendor_judgment: 'Closed', pic_judgment: 'Accept', pic_decision: 'Accept' }
+        ],
+        reot: [{ due_date: '2026-12-20', actual_date: '2026-12-05' }],
+        deviation_raised: 'Yes', e_doc_number: 'ED-1', deviation_approval_status: 'Approved'
+      },
+      expect: { values: { ot_status: 'Non-OT', ot_case_status: 'Closed', actual_ot_date: '2026-12-05' }, visible: ['reot'] }
+    },
+    {
+      id: 'ts-5a', name: '5a · PIC turns OT into Non-OT → round 1 (PIC reason) → revised OT target date 1 within MRD, PIC OT → closed', mrd: '2026-12-01', today: '2026-11-30',
+      input: {
+        ot_planned_date: '2026-09-26', ot_check: [{ actual_date: '2026-09-24', pic_status: 'Non-OT' }],
+        non_ot_rows: [{ round: 1, raised_by: 'PIC', reason: 'Tool maturation delay', remark: 'Tool not ready at audit', action_plan: 'Re-trial on 27 Nov', target_date: '2026-10-14', pic_decision: 'Accept' }],
+        reot: [{ due_date: '2026-10-14', actual_date: '2026-10-12', pic_status: 'OT' }]
+      },
+      expect: { values: { ot_status: 'OT', ot_case_status: 'Closed', 'ot_check.system_status': 'OT', non_ot_found: 0 }, deviation: false }
+    },
+    {
+      id: 'ts-5b', name: '5b · …the PIC turns revised OT target date 1 Non-OT again → round 2 opens (reasons required)', mrd: '2026-12-01', today: '2026-11-30',
+      input: {
+        ot_planned_date: '2026-09-26', ot_check: [{ actual_date: '2026-09-24', pic_status: 'Non-OT' }],
+        non_ot_rows: [{ round: 1, raised_by: 'PIC', reason: 'Tool maturation delay', remark: 'Tool not ready', action_plan: 'Re-trial', target_date: '2026-10-14', pic_decision: 'Accept' }],
+        reot: [{ due_date: '2026-10-14', actual_date: '2026-10-13', pic_status: 'Non-OT' }]
+      },
+      expect: { values: { ot_status: 'Non-OT', ot_case_status: 'Open', current_round: 2, round_points: 0 }, mandatory: ['non_ot_rows'] }
+    },
+    {
+      id: 'ts-5c', name: '5c · Actual OT after the revised OT target date (within MRD) → delay reason on that row', mrd: '2026-12-01', today: '2026-11-30',
+      input: {
+        ot_planned_date: '2026-12-10',
+        non_ot_rows: [{ round: 1, raised_by: 'Vendor', reason: 'Tool maturation delay', remark: 'Trial 2', action_plan: 'Re-trial', target_date: '2026-10-06', pic_decision: 'Accept' }],
+        reot: [{ due_date: '2026-10-06', actual_date: '2026-10-12' }]
+      },
+      expect: { values: { ot_status: 'OT' }, deviation: false }
+    },
+    {
+      id: 'ts-6', name: '6 · Plan later than the system target date (MRD − 60) but within MRD → delay reason, status blank', mrd: '2026-12-01', today: '2026-11-01',
+      input: { ot_planned_date: '2026-10-11' },
+      expect: { values: { ot_status: '' }, deviation: false, visible: ['ot_delay_reason'], mandatory: ['ot_delay_reason'] }
+    },
+    {
+      id: 'ts-7', name: '7 · Tool Cutting end before start → the save is blocked (status follows the actual dates only)', mrd: '2026-12-01', today: '2026-11-30',
+      input: { tool_cutting_actual_start_date: '2026-08-26', tool_cutting_actual_end_date: '2026-08-21' },
+      expect: { values: { tool_cutting_status: 'Completed' }, blocked: ['tool_cutting_actual_end_date'] }
+    },
+    {
+      id: 'ts-8', name: '8 · Go-ahead not applicable → no go-ahead date or remark', mrd: '2026-12-01', today: '2026-11-30',
+      input: { applicability_of_msil_tool_go_ahead: 'N' },
+      expect: { hidden: ['msil_tool_go_ahead_date', 'tool_go_ahead_remark'] }
+    }
+  ] as TestScenario[]
+}
+
+// ── mpp-1 · OTOP status (same pattern as OT; configuration only) ──────────────────────────────────────────────────
+// OTOP = on time, off tool AND off process. Vendor: OTOP planned / actual start and end dates (not from ENOVIA) and,
+// last, the machine installation date. System: OTOP status — actual end beyond MRD = Non-OTOP, on or before = OTOP;
+// before an actual, a planned end beyond MRD = Non-OTOP. The PIC may change it either way (OTOP ↔ Non-OTOP, a
+// qualitative call) in the round's status cell. In rounds, as OT: Non-OTOP → reasons (Due to ECN, breakup, tool & process
+// breakup, detail, action plan, revised OTOP date) with the PIC's ✓ / ✕ per reason → a revised OTOP date round, until OTOP. Delay ≠ Non-OTOP: a plan past the
+// system target date (MRD − 14) or an actual past the plan, still within MRD → a delay reason (as OT). Non-OTOP beyond
+// MRD → deviation pop-up (raised?, E-Doc number, approval status — PIC only), as OT.
+const O1 = '1 · OTOP dates (Vendor)'
+const O2 = '2 · OTOP status'
+const O4 = '4 · Deviation (Non-OTOP beyond MRD) — MSIL only'
+const O5 = '5 · Machine installation'
+const otopDates = buildStage({ prefix: 'otop', label: 'OTOP', kind: 'range', section: O1 })
+const OTOP_PLAN = F('otop_planned_end_date')
+const OTOP_ACTUAL = F('otop_actual_end_date')
+const OTOP_LIMIT = OFFSET(MRD, { param: 'otop_mrd_grace_days' })
+const OTOP_TARGET = OFFSET(MRD, { param: 'target_days', negate: true })
+const isNonOtop = eq(F('otop_status'), K('Non-OTOP'))
+// The latest actual OTOP end: the latest revised round's, else the vendor's first actual end.
+const OTOP_LATEST = F('otop_latest_actual')
+const otopLateActual = AND(filled(OTOP_LATEST), gt(OTOP_LATEST, OTOP_LIMIT))
+// Delay (as OT, round 1 only): plan past the system target date, or actual past the plan — both still within MRD.
+const otopNeedsDelay = AND(
+  ne(F('otop_status'), K('Non-OTOP')),
+  eq(F('otop_revised_rows'), K(0)),
+  OR(
+    AND(gt(OTOP_PLAN, OTOP_TARGET), le(OTOP_PLAN, OTOP_LIMIT), OR(blank(OTOP_ACTUAL), le(OTOP_ACTUAL, OTOP_LIMIT))),
+    AND(filled(OTOP_ACTUAL), gt(OTOP_ACTUAL, OTOP_PLAN), le(OTOP_ACTUAL, OTOP_LIMIT))
+  )
+)
+const OTOP_ROUND = eq(F('round'), F('otop_current_round'))
+const OTOP_COUNT = (table: string, where?: ConditionNode): CalcSpec => ({ rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table }], ...(where ? { where } : {}) } })
+/** Row status: the system's (actual end beyond MRD = Non-OTOP; before an actual, a plan beyond MRD = Non-OTOP) and the PIC's (either way). */
+const OTOP_STATUS_COLS: TableColumn[] = [
+  {
+    key: 'system_status', label: 'System', group: 'OTOP status', type: 'text', enteredBy: 'System',
+    calc: {
+      rules: [
+        { when: AND(filled(F('actual_end')), gt(F('actual_end'), OTOP_LIMIT)), value: val('Non-OTOP') },
+        { when: filled(F('actual_end')), value: val('OTOP') },
+        { when: AND(filled(F('planned_end')), gt(F('planned_end'), OTOP_LIMIT)), value: val('Non-OTOP') }
+      ],
+      else: val('')
+    }
+  },
+  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OTOP status', type: 'dropdown', options: ['OTOP', 'Non-OTOP'], enteredBy: 'PIC', showRule: filled(F('system_status')), requiredRule: eq(F('system_status'), K('OTOP')) }
+]
+const OTOP_REVISED_STATUS_COLS: TableColumn[] = [
+  { ...OTOP_STATUS_COLS[0], calc: { ...OTOP_STATUS_COLS[0].calc!, rules: [{ when: AND(gt(F('otop_latest_round'), K(1)), gt(F('otop_latest_round_open'), K(0))), value: val('Non-OTOP') }, ...OTOP_STATUS_COLS[0].calc!.rules] } },
+  { ...OTOP_STATUS_COLS[1], showRule: eq(F('system_status'), K('OTOP')) }
+]
+const OTOP_REVISED_DUE = AND(isNonOtop, gt(F('otop_round_ready'), K(0)))
+const OTOP_VENDOR_NEEDED = OR(AND(isNonOtop, gt(F('otop_pic_waiting'), K(0))), AND(isNonOtop, gt(F('otop_closure_waiting'), K(0))), AND(isNonOtop, eq(F('otop_case_status'), K('Open')), eq(F('otop_round_points'), K(0))), AND(isNonOtop, eq(F('otop_pending_any'), K(0)), gt(F('otop_host_missing'), K(0))))
+const OTOP_REVISED_LATE = AND(
+  filled(F('due_date')),
+  OR(gt(F('actual_end'), F('due_date')), AND(blank(F('actual_end')), gt(TODAY, F('due_date')))),
+  OR(blank(F('actual_end')), le(F('actual_end'), OTOP_LIMIT))
+)
+const TP_NOT_READY = 'Tool & Process Not Ready'
+const MPP1: PpFieldSpec[] = [
+  // The vendor's OTOP plan is mandatory; the actual dates follow it.
+  ...gateChain(otopDates.fields.filter((f) => /_(planned|actual)_(start|end)_date$/.test(f.key)).map(toSpec).map((s) => (/_planned_/.test(s.k) ? { ...s, req: true } : s)), [['otop_actual_start_date', 'otop_planned_start_date'], ['otop_actual_end_date', 'otop_planned_end_date']]),
+  // Rounds, as OT: Round 1 · OTOP check (the vendor's plan and actual above, the status System | PIC), Non-OTOP
+  // reasons per round with the PIC's ✓ / ✕, then a revised OTOP date round, until OTOP.
+  {
+    k: 'otop_check', l: 'OTOP check', t: 'table', by: 'Vendor', maxRows: 1, rowNoun: 'OTOP check', section: O2, vendor: true,
+    showUnderGroupsOf: 'non_otop_reasons', groupOffset: 0,
+    cols: [
+      { key: 'planned_end', label: 'OTOP planned end', type: 'date', enteredBy: 'System', calc: { rules: [{ when: filled(OTOP_PLAN), value: { kind: 'operand', operand: OTOP_PLAN } }], else: val('') } },
+      { key: 'actual_end', label: 'OTOP actual end', type: 'date', enteredBy: 'System', calc: { rules: [{ when: filled(OTOP_ACTUAL), value: { kind: 'operand', operand: OTOP_ACTUAL } }], else: val('') } },
+      ...OTOP_STATUS_COLS
+    ]
+  },
+  { k: 'otop_revised_rows', l: 'Revised OTOP rows', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_revised') },
+  { k: 'otop_non_otop_found', l: 'Revised OTOP rounds with Non-OTOP', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_revised', OR(AND(eq(F('system_status'), K('Non-OTOP')), blank(F('pic_status'))), eq(F('pic_status'), K('Non-OTOP')))) },
+  // Round n + 1 starts with revised OTOP date n; it holds the reasons carried from round n (closure) and new ones.
+  ...closureCalcs({ table: 'non_otop_reasons', host: 'otop_revised', p: 'otop_', plan: 'action_plan', date: 'revised_otop_date', round: OTOP_ROUND, actual: 'actual_end' }),
+  { k: 'otop_next_target', l: 'Next revised OTOP date', t: 'date', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'max', sources: [{ table: 'non_otop_reasons', column: 'revised_otop_date' }], where: AND(OTOP_ROUND, ne(F('pic_judgment'), K('Accept'))) } } },
+  {
+    k: 'otop_latest_actual', l: 'Latest OTOP actual end', t: 'date', by: 'System', src: 'calculated', hidden: true,
+    calc: { rules: [{ when: filled(F('otop_revised.actual_end')), value: { kind: 'operand', operand: F('otop_revised.actual_end') } }, { when: filled(OTOP_ACTUAL), value: { kind: 'operand', operand: OTOP_ACTUAL } }], else: val('') }
+  },
+  {
+    // The latest round decides: the PIC's status, else the system's; a revised round not done yet is Non-OTOP.
+    k: 'otop_status', l: 'OTOP status', t: 'dropdown', o: ['OTOP', 'Non-OTOP'], by: 'System', src: 'calculated', vendor: true, list: true, hidden: true,
+    calc: {
+      rules: [
+        // A reason MSIL has not closed yet keeps it Non-OTOP.
+        { when: AND(filled(F('otop_revised')), OR(gt(F('otop_round_unclosed'), K(0)), gt(F('otop_pending_any'), K(0)), gt(F('otop_host_missing'), K(0)))), value: val('Non-OTOP') },
+        { when: filled(F('otop_revised.pic_status')), value: { kind: 'operand', operand: F('otop_revised.pic_status') } },
+        { when: filled(F('otop_revised.system_status')), value: { kind: 'operand', operand: F('otop_revised.system_status') } },
+        { when: filled(F('otop_revised')), value: val('Non-OTOP') },
+        { when: filled(F('otop_check.pic_status')), value: { kind: 'operand', operand: F('otop_check.pic_status') } },
+        { when: filled(F('otop_check.system_status')), value: { kind: 'operand', operand: F('otop_check.system_status') } }
+      ],
+      else: val('')
+    }
+  },
+  {
+    k: 'otop_msil_status', l: 'OTOP status (MSIL)', t: 'dropdown', o: ['OTOP', 'Non-OTOP', 'Awaiting MSIL'], by: 'System', src: 'calculated', vendor: true, dash: true, list: true, hidden: true,
+    calc: {
+      rules: [
+        { when: eq(F('otop_status'), K('Non-OTOP')), value: val('Non-OTOP') },
+        { when: AND(filled(F('otop_revised')), filled(F('otop_revised.pic_status'))), value: { kind: 'operand', operand: F('otop_revised.pic_status') } },
+        { when: AND(filled(F('otop_revised')), eq(F('otop_status'), K('OTOP'))), value: val('Awaiting MSIL') },
+        { when: filled(F('otop_check.pic_status')), value: { kind: 'operand', operand: F('otop_check.pic_status') } },
+        { when: eq(F('otop_status'), K('OTOP')), value: val('Awaiting MSIL') }
+      ],
+      else: val('')
+    }
+  },
+  { k: 'otop_status_date', l: 'OTOP status date (vendor)', t: 'date', by: 'System', src: 'calculated', vendor: true, dash: true, list: true, hidden: true, calc: { rules: [], else: { kind: 'operand', operand: F('otop_latest_actual') } } },
+  {
+    k: 'otop_case_status', l: 'OTOP case status', t: 'dropdown', o: ['Open', 'Closed'], by: 'System', src: 'calculated', vendor: true, dash: true, list: true, hidden: true,
+    calc: {
+      rules: [
+        { when: eq(F('otop_status'), K('OTOP')), value: val('Closed') },
+        { when: AND(isNonOtop, otopLateActual, gt(F('otop_round_points'), K(0)), eq(F('otop_round_open'), K(0)), gt(F('otop_host_rows'), K(0)), eq(F('otop_round_unclosed'), K(0)), eq(F('otop_pending_any'), K(0)), eq(F('otop_host_missing'), K(0)), OR(eq(F('deviation_raised'), K('Not applicable')), AND(eq(F('deviation_raised'), K('Yes')), filled(F('e_doc_number')), filled(F('deviation_approval_status'))))), value: val('Closed') },
+        { when: isNonOtop, value: val('Open') }
+      ],
+      else: val('')
+    }
+  },
+  {
+    k: 'otop_delay_reason', l: 'Delay reason and remark', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: O2, minRows: 1,
+    cols: reasonRows('delay-reasons', { reasonRequired: true }),
+    frules: [{ when: otopNeedsDelay, action: 'show' }, { when: otopNeedsDelay, action: 'makeMandatory' }]
+  },
+  {
+    k: 'non_otop_reasons', l: 'Non-OTOP rounds', t: 'table', by: 'Vendor', val: true, vendor: true, section: O2, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'Non-OTOP reason', groupRowsBy: 'round',
+    frules: [{ when: OR(isNonOtop, filled(F('non_otop_reasons'))), action: 'show' }, { when: isNonOtop, action: 'makeMandatory' }],
+    cols: [
+      { key: 'round', label: 'Round', type: 'number', enteredBy: 'System', autoFill: { from: 'field', key: 'otop_current_round' } },
+      ...pointCols('otop_next_point_no'),
+      { key: 'raised_by', label: 'Raised by', type: 'text', enteredBy: 'System', autoFill: { from: 'author' } },
+      { key: 'due_to_ecn', label: 'Due to ECN', type: 'dropdown', options: ['Y', 'N'], enteredBy: 'Vendor', required: true, lockRule: CARRIED_ROW },
+      { key: 'breakup', label: 'Non-OTOP breakup', type: 'dropdown', options: ['Tool Not Ready', 'Process Not Ready', TP_NOT_READY], required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
+      { key: 'tp_breakup', label: 'Tool & Process Not Ready breakup', type: 'dropdown', options: ['Process Maturation Delay', 'Software Readiness', 'Machine/Facility Delay', 'Source Selection Delay'], showRule: eq(F('breakup'), K(TP_NOT_READY)), requiredRule: eq(F('breakup'), K(TP_NOT_READY)), ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
+      { key: 'detail', label: 'Non-OTOP details', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
+      ...closureCols(),
+      { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
+      { key: 'revised_otop_date', label: 'Revised OTOP date', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
+      { key: 'pic_decision', label: 'PIC decision', type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'PIC', required: true },
+      { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
+    ],
+    rowStatus: POINT_ROW_STATUS,
+    rowReview: {
+      stages: [pointStage()],
+      approveWhenClosed: false,
+      reviewerAddsRows: true,
+      sendEachRow: true,
+      // As OT: accepted on submit; the PIC objects only if he disagrees.
+    }
+  },
+  {
+    k: 'otop_revised', l: 'Revised OTOP date', t: 'table', by: 'Vendor', val: true, maxRows: 1, lockEarlierRows: true, alwaysEditable: true, rowNoun: 'revised OTOP date', section: O2, vendor: true,
+    showUnderGroupsOf: 'non_otop_reasons', groupOffset: 1,
+    groupTitles: { first: 'OTOP check', next: 'OTOP check' },
+    nextRow: { when: OTOP_REVISED_DUE, keepWhile: gt(F('otop_prev_round_ready'), K(0)), carry: { table: 'non_otop_reasons', roundColumn: 'round', when: READY_ROW('action_plan', 'revised_otop_date'), keep: ['point_no', 'raised_by', 'due_to_ecn', 'breakup', 'tp_breakup', 'detail'], fromColumn: 'carried', copy: liveCopy('revised_otop_date'), join: true, hostTarget: { column: 'due_date', from: 'pt_due' } } },
+    earlierRowsOpenUntilDone: true,
+    cols: [
+      { key: 'due_date', label: 'Revised OTOP date', type: 'date', enteredBy: 'System', autoFill: { from: 'field', key: 'otop_next_target' } },
+      { key: 'actual_end', label: 'OTOP actual end', type: 'date', enteredBy: 'Vendor', requiredRule: AND(filled(F('due_date')), le(F('due_date'), TODAY)) },
+      ...OTOP_REVISED_STATUS_COLS,
+      { key: 'reason', label: 'Delay reason', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: OTOP_REVISED_LATE, requiredRule: OTOP_REVISED_LATE },
+      { key: 'remark', label: 'Remark', type: 'longText', enteredBy: 'Vendor', showRule: OTOP_REVISED_LATE, requiredRule: OTOP_REVISED_LATE }
+    ],
+    frules: [{ when: filled(F('otop_revised')), action: 'show' }]
+  },
+  { k: 'deviation_raised', l: 'Deviation raised', t: 'dropdown', o: ['Yes', 'No', 'Not applicable'], by: 'PIC', section: O4 },
+  { k: 'e_doc_number', l: 'E-Doc number', t: 'text', by: 'PIC', section: O4, search: true },
+  { k: 'deviation_approval_status', l: 'Deviation approval status', t: 'dropdown', o: ['Approved', 'Pending', 'Rejected'], by: 'PIC', section: O4, dash: true },
+  { k: 'machine_installation_date', l: 'Machine installation date', t: 'date', by: 'Vendor', val: true, section: O5 }
+]
+
+export const MPP1_CONFIG: PpActivityConfig = {
+  name: 'OTOP status',
+  fields: MPP1,
+  // The activity has its own delay reason.
+  delayPopup: false,
+  parameters: [
+    // Time plan: off tool – off process complete by MPP MRD − 1 month.
+    { key: 'target_days', label: 'System target date = MRD minus this many days', value: 30 },
+    { key: 'otop_mrd_grace_days', label: 'Days after MRD still counted as OTOP (0 = an actual on the MRD is OTOP)', value: 0 }
+  ],
+  validationRules: [
+    ...otopDates.validationRules,
+    { id: 'otop-actual-future', scope: 'fields', left: [], right: [], op: '<=', type: 'notFuture', field: 'otop_actual_end_date', message: 'OTOP actual end date cannot be in the future' }
+  ],
+  approveWhen: AND(ne(F('otop_case_status'), K('Open')), ne(F('otop_msil_status'), K('Awaiting MSIL'))),
+  approveHint: 'Approve appears once the OTOP case is closed and you have given the OTOP status (PIC) on the latest OTOP check.',
+  sendBackWhen: { when: OTOP_VENDOR_NEEDED, comment: 'Non-OTOP: give the action plan and revised OTOP date for each open Non-OTOP reason, or your closure comment and judgment for each carried one (add your own reasons too), then submit.' },
+  deviation: {
+    // Non-OTOP and the actual (or the vendor's revised OTOP date) beyond MRD. Never together with a delay (within MRD).
+    when: AND(isNonOtop, OR(otopLateActual, anyRow('non_otop_reasons', gt(F('revised_otop_date'), OTOP_LIMIT)))),
+    title: 'Deviation — Non-OTOP beyond MRD',
+    message: 'The OTOP status is Non-OTOP and the actual (or revised) OTOP date is beyond the MRD. Was a deviation raised? Enter its E-Doc number and approval status.',
+    raisedField: 'deviation_raised',
+    edocField: 'e_doc_number',
+    statusField: 'deviation_approval_status',
+    enteredBy: 'PIC',
+    fetchStatus: false,
+    manualStatus: true,
+    approvalChain: false
+  },
+  // MPP MRD 15 Dec; the time plan has OTOP done by MRD − 1 month (system target 15 Nov).
+  testScenarios: [
+    {
+      id: 'otop-1', name: '1 · Actual on or before plan → OTOP, closed; nothing else asked', mrd: '2026-12-15', today: '2026-11-23',
+      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-21', otop_actual_end_date: '2026-11-08' },
+      expect: { values: { otop_status: 'OTOP', otop_case_status: 'Closed', 'otop_check.system_status': 'OTOP' }, deviation: false, hidden: ['otop_delay_reason', 'non_otop_reasons', 'otop_revised', 'e_doc_number', 'deviation_raised'] }
+    },
+    {
+      id: 'otop-2', name: '2 · Actual after plan but well within MRD → OTOP with a delay reason (not Non-OTOP)', mrd: '2026-12-15', today: '2026-11-23',
+      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-21', otop_actual_end_date: '2026-11-14' },
+      expect: { values: { otop_status: 'OTOP' }, deviation: false, visible: ['otop_delay_reason'], mandatory: ['otop_delay_reason'], hidden: ['non_otop_reasons'] }
+    },
+    {
+      id: 'otop-2b', name: '2b · Plan later than the system target date (MRD − 30) but within MRD → delay reason before any actual', mrd: '2026-12-15', today: '2026-11-01',
+      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-25' },
+      expect: { values: { otop_status: '' }, deviation: false, visible: ['otop_delay_reason'], mandatory: ['otop_delay_reason'] }
+    },
+    {
+      id: 'otop-3', name: '3 · Plan beyond MRD → Non-OTOP round 1; reasons accepted → Revised OTOP date 1, done within MRD → OTOP, closed', mrd: '2026-12-15', today: '2026-11-30',
+      input: { otop_planned_start_date: '2026-11-01', otop_planned_end_date: '2026-12-20', non_otop_reasons: [{ round: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: TP_NOT_READY, tp_breakup: 'Software Readiness', detail: 'PLC program late', action_plan: 'Vendor SW team on site', revised_otop_date: '2026-11-28', pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' }], otop_revised: [{ due_date: '2026-11-28', actual_end: '2026-11-27' }] },
+      expect: { values: { otop_status: 'OTOP', otop_case_status: 'Closed' }, deviation: false, hidden: ['otop_delay_reason', 'e_doc_number'] }
+    },
+    {
+      id: 'otop-4', name: '4 · Actual beyond MRD → Non-OTOP + deviation pop-up (raised? first); never a delay at the same time', mrd: '2026-12-15', today: '2026-12-31',
+      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-21', otop_actual_end_date: '2026-12-20' },
+      expect: { values: { otop_status: 'Non-OTOP' }, deviation: true, visible: ['deviation_raised', 'non_otop_reasons'], mandatory: ['deviation_raised', 'non_otop_reasons'], hidden: ['otop_delay_reason', 'e_doc_number'] }
+    },
+    {
+      id: 'otop-4b', name: '4b · …deviation raised = Yes → E-Doc number and approval status required (PIC only)', mrd: '2026-12-15', today: '2026-12-31',
+      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-21', otop_actual_end_date: '2026-12-20', deviation_raised: 'Yes' },
+      expect: { values: { otop_status: 'Non-OTOP' }, deviation: true, visible: ['e_doc_number', 'deviation_approval_status'], mandatory: ['e_doc_number', 'deviation_approval_status'] }
+    },
+    {
+      id: 'otop-5', name: '5 · System OTOP, PIC turns it Non-OTOP (own reason) → accepted → Revised OTOP date 1 within MRD → OTOP', mrd: '2026-12-15', today: '2026-11-30',
+      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-21', otop_actual_end_date: '2026-11-08', otop_check: [{ pic_status: 'Non-OTOP' }], non_otop_reasons: [{ round: 1, raised_by: 'PIC', due_to_ecn: 'N', breakup: 'Process Not Ready', detail: 'Poka-yoke not working', action_plan: 'New sensor', revised_otop_date: '2026-11-20', pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' }], otop_revised: [{ due_date: '2026-11-20', actual_end: '2026-11-19' }] },
+      expect: { values: { otop_status: 'OTOP', otop_case_status: 'Closed', 'otop_check.system_status': 'OTOP' }, deviation: false }
+    },
+    {
+      id: 'otop-5b', name: '5b · PIC turns OTOP into Non-OTOP → the reasons open (the vendor gives the action plan and revised date)', mrd: '2026-12-15', today: '2026-11-23',
+      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-21', otop_actual_end_date: '2026-11-08', otop_check: [{ pic_status: 'Non-OTOP' }] },
+      expect: { values: { otop_status: 'Non-OTOP' }, visible: ['non_otop_reasons'], mandatory: ['non_otop_reasons'], deviation: false }
+    },
+    {
+      id: 'otop-5c', name: '5c · System Non-OTOP, PIC turns it OTOP (qualitative) → no reasons, no deviation', mrd: '2026-12-15', today: '2026-12-31',
+      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-21', otop_actual_end_date: '2026-12-20', otop_check: [{ pic_status: 'OTOP' }] },
+      expect: { values: { otop_status: 'OTOP', 'otop_check.system_status': 'Non-OTOP' }, deviation: false, hidden: ['non_otop_reasons', 'e_doc_number', 'deviation_raised'] }
+    },
+    {
+      id: 'otop-6', name: '6 · Actual end before start → blocked', mrd: '2026-12-15', today: '2026-11-30',
+      input: { otop_actual_start_date: '2026-11-10', otop_actual_end_date: '2026-11-05' },
+      expect: { blocked: ['otop_actual_end_date'] }
+    }
+  ] as TestScenario[]
+}
+

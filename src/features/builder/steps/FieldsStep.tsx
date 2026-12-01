@@ -3,7 +3,8 @@ import { Icon as FbIcon } from '../../../components/Icon'
  * Step 2: Fields Designer
  *
  * Table-style field designer with:
- * - Add / remove / reorder (up/down) fields
+ * - Add (below the selected row, else at the end) / remove / reorder (up/down) fields
+ * - Calculated fields: a typed formula, e.g. = ([Field A] + [Field B]) * .8 or = IF([Field A] + [Field B] > [Field C], "NG", "OK")
  * - Group fields into sections
  * - Per field: label, type, options, mandatory, enteredBy, source, validatedBy,
  *   conditionalRule, showOnDashboard, kpiRole, showInPartList, showInDrillList
@@ -11,10 +12,11 @@ import { Icon as FbIcon } from '../../../components/Icon'
  * - Common part fields always shown (locked, greyed out)
  */
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { BuilderDraft, DerivedRows, ValidationRule, FieldDefinition, FieldType, FieldSource, KpiRole, TableColumn } from '../../../domain'
 import { useQAStore } from '../../../store/qaStore'
-import { rowsFromCount } from '../../../engine'
+import { findCalcCycle, rowsFromCount } from '../../../engine'
+import { compileFormula, displayFormula, formulaTexts } from '../../../engine/formula'
 import type { PersonaId } from '../../../store/personaStore'
 import { PERSONAS } from '../../../store/personaStore'
 import { Button } from '../../../components'
@@ -101,6 +103,8 @@ const inputCls  = 'border border-[var(--color-border)] rounded px-2 py-1 text-xs
 
 export function FieldsStep({ draft, onChange }: FieldsStepProps) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
+  // The selected row (clicked or typed in): "+ Add Field" inserts the new field just below it.
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [optionsInput, setOptionsInput] = useState<Record<string, string>>({})
 
   const fields = draft.fields
@@ -109,13 +113,19 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
     onChange({ fields: next })
   }
 
+  const selectedIdx = selectedKey ? fields.findIndex((f) => f.key === selectedKey) : -1
   function addField() {
-    setFields([...fields, newField(fields.length)])
+    const nf = newField(fields.length)
+    const at = selectedIdx < 0 ? fields.length : selectedIdx + 1
+    setFields([...fields.slice(0, at), nf, ...fields.slice(at)])
+    // The new field becomes the selected one, so adding again puts the next one below it.
+    setSelectedKey(nf.key)
   }
 
   function removeField(key: string) {
     setFields(fields.filter((f) => f.key !== key))
     if (expandedKey === key) setExpandedKey(null)
+    if (selectedKey === key) setSelectedKey(null)
   }
 
   function moveUp(idx: number) {
@@ -164,9 +174,16 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
           <div className="text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wide">
             Activity Fields ({fields.length})
           </div>
-          <Button variant="secondary" size="sm" onClick={addField}>
-            + Add Field
-          </Button>
+          <div className="flex items-center gap-2">
+            {selectedIdx >= 0 && (
+              <button type="button" onClick={() => setSelectedKey(null)} className="text-[10.5px] text-[var(--color-muted)] hover:underline" title="Clear the selection: new fields go at the end">
+                Clear selection
+              </button>
+            )}
+            <Button variant="secondary" size="sm" onClick={addField} title={selectedIdx >= 0 ? `Insert a new field below field ${selectedIdx + 1}` : 'Add a new field at the end (select a row to insert below it)'}>
+              {selectedIdx >= 0 ? `+ Add Field below #${selectedIdx + 1}` : '+ Add Field'}
+            </Button>
+          </div>
         </div>
 
         {fields.length === 0 ? (
@@ -207,10 +224,13 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                 </thead>
                 <tbody>
                   {fields.map((field, idx) => (
-                    <>
+                    <Fragment key={field.key}>
                       <tr
-                        key={field.key}
-                        className={expandedKey === field.key ? 'bg-secondary/70' : 'hover:bg-[var(--color-surface)]/60'}
+                        onClick={() => setSelectedKey(field.key)}
+                        onFocusCapture={() => setSelectedKey(field.key)}
+                        aria-selected={selectedKey === field.key}
+                        data-selected={selectedKey === field.key || undefined}
+                        className={`cursor-pointer ${selectedKey === field.key ? 'bg-[#eef4ff] shadow-[inset_3px_0_0_var(--color-accent)]' : expandedKey === field.key ? 'bg-secondary/70' : 'hover:bg-[var(--color-surface)]/60'}`}
                       >
                         {/* Row number + reorder */}
                         <td className={tdCls}>
@@ -245,8 +265,11 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                                 source: nextSource,
                                 ...(wasFetched || nowFetched
                                   ? { fetchedAttributeKey: undefined, label: '' } as any
-                                  : {})
+                                  : {}),
+                                // Calculated: filled by the system, a number by default; its formula is set under More.
+                                ...(nextSource === 'calculated' ? { enteredBy: 'System' as const, ...(CALC_TYPES.includes(field.type) ? {} : { type: 'number' as FieldType }) } : {})
                               })
+                              if (nextSource === 'calculated') setExpandedKey(field.key)
                             }}
                             className={selectCls}
                           >
@@ -460,7 +483,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -604,6 +627,149 @@ interface ExpandedProps {
   allFields: FieldDefinition[]
 }
 
+/** Field types a formula can fill: numbers, and a dropdown / text for a rule's result (e.g. OK / NG). */
+const CALC_TYPES: FieldType[] = ['number', 'percent', 'derived', 'dropdown', 'text']
+
+/** How a calculated field is worked out: a typed formula (or a condition), or a count of table rows. */
+function CalculationEditor({ field, onUpdate, allFields }: { field: FieldDefinition; onUpdate: (u: Partial<FieldDefinition>) => void; allFields: FieldDefinition[] }) {
+  // Opens on what the field already uses: a count of rows if set (and no formula), else the formula.
+  const [mode, setMode] = useState<'formula' | 'count'>(field.countRows && field.calc?.else?.kind !== 'formula' ? 'count' : 'formula')
+  const otherCalc = !!field.calc && field.calc.else?.kind !== 'formula'
+  return (
+    <div className="space-y-1.5">
+      <div className="inline-flex rounded-md bg-[#eef0f4] p-0.5" role="group" aria-label="Calculated as">
+        {([['formula', 'Formula'], ...(field.type === 'number' ? [['count', 'Count of table rows'] as const] : [])] as const).map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setMode(id)} aria-pressed={mode === id}
+            className={`rounded px-2 py-0.5 text-[10.5px] font-medium ${mode === id ? 'bg-white text-[var(--color-text)] shadow-sm' : 'text-[var(--color-muted)]'}`}>{label}</button>
+        ))}
+      </div>
+      {mode === 'formula'
+        ? otherCalc
+          ? <div className="space-y-1.5"><p className="text-[10.5px] text-[var(--color-muted)]">This field already has a configured calculation (rules). Typing a formula here replaces it.</p><FormulaEditor field={field} onUpdate={onUpdate} allFields={allFields} /></div>
+          : <FormulaEditor field={field} onUpdate={onUpdate} allFields={allFields} />
+        : <CountRowsEditor field={field} onUpdate={(u) => onUpdate({ ...u, ...(field.calc?.else?.kind === 'formula' ? { calc: undefined } : {}) })} allFields={allFields} />}
+    </div>
+  )
+}
+
+/** A typed formula over the activity's number fields, e.g. = ([Field A] + [Field B]) * .8. */
+function FormulaEditor({ field, onUpdate, allFields }: { field: FieldDefinition; onUpdate: (u: Partial<FieldDefinition>) => void; allFields: FieldDefinition[] }) {
+  // Fields the formula can read (not this one): numbers for arithmetic; dropdown / text / dates for comparisons.
+  const usable = allFields.filter((f) => f.key !== field.key && !['table', 'button', 'pivotSummary', 'comparison', 'file'].includes(f.type) && f.label.trim())
+  const numeric = usable.filter((f) => ['number', 'percent', 'derived'].includes(f.type))
+  const current = field.calc?.else?.kind === 'formula' ? field.calc.else : undefined
+  const [text, setText] = useState(() => (current ? `= ${displayFormula(current.expr, allFields)}` : ''))
+  const [error, setError] = useState<string | null>(null)
+  const decimals = current?.decimals ?? 2
+  const sel = 'rounded border border-[var(--color-border)] bg-white px-1.5 py-1 text-xs'
+  const apply = (raw: string, dec = decimals) => {
+    setText(raw)
+    if (!raw.replace(/^\s*=/, '').trim()) {
+      setError(null)
+      if (current) onUpdate({ calc: undefined })
+      return
+    }
+    const r = compileFormula(raw, usable)
+    if (r.error || !r.expr) { setError(r.error ?? 'The formula could not be read.'); return }
+    const next: FieldDefinition['calc'] = { rules: [], else: { kind: 'formula', expr: r.expr, decimals: dec } }
+    // Never a loop of calculated fields reading each other.
+    const cycle = findCalcCycle(allFields.map((f) => (f.key === field.key ? { ...f, calc: next } : f)))
+    if (cycle) { setError(`This makes a loop: ${cycle.map((k) => allFields.find((f) => f.key === k)?.label || k).join(' → ')}.`); return }
+    setError(null)
+    // A formula giving texts (e.g. IF(…, "NG", "OK")) fills a dropdown with those choices (dashboards count them).
+    const texts = formulaTexts(r.expr)
+    const asChoice = texts.length > 0 && !['dropdown', 'text'].includes(field.type)
+    onUpdate({
+      calc: next, countRows: undefined, sumRows: undefined,
+      ...(asChoice ? { type: 'dropdown' as FieldType } : {}),
+      ...(texts.length && (asChoice || field.type === 'dropdown') ? { options: [...new Set([...texts, ...(asChoice ? [] : field.options ?? [])])] } : {})
+    })
+  }
+  const insert = (label: string) => {
+    const name = `[${label}]`
+    const base = text.trim() ? text.replace(/\s+$/, '') + ' ' : '= '
+    apply(`${base}${/[\d)\]]$/.test(base.trim()) ? '+ ' : ''}${name}`)
+  }
+  return (
+    <div className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2" data-formula-editor>
+      <div className="mb-1 font-medium text-[var(--color-text)]">Calculated as: formula</div>
+      <input value={text} onChange={(e) => apply(e.target.value)} placeholder="= ([Field A] + [Field B]) * .8" aria-label="Formula" spellCheck={false}
+        className={`${inputCls} font-mono ${error ? 'border-[#fca5a5]' : ''}`} />
+      {error ? <p className="mt-1 text-[10.5px] text-[var(--color-destructive)]" role="alert">{error}</p>
+        : current ? <p className="mt-1 text-[10.5px] text-emerald-700">Reads {[...new Set(current.expr.match(/\{[^}]+\}/g) ?? [])].length} field(s); updates itself as they change.{formulaTexts(current.expr).length ? ` Gives ${formulaTexts(current.expr).map((t) => `“${t}”`).join(' / ')}.` : ''}</p>
+        : <p className="mt-1 text-[10.5px] text-[var(--color-muted)]">Field names in [ ], numbers, "text", + − × ÷, brackets, comparisons (&gt; &lt; &gt;= &lt;= = !=) and IF(condition, then, else), AND( ), OR( ). Blank fields count as 0.</p>}
+      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+        <span className="text-[10px] text-[var(--color-muted)]">Insert:</span>
+        {usable.length === 0 ? <span className="text-[10px] italic text-[var(--color-muted)]">add fields first</span>
+          : (numeric.length ? numeric : usable).map((f) => <button key={f.key} type="button" onClick={() => insert(f.label)} className="rounded bg-white px-1.5 py-0.5 text-[10px] ring-1 ring-[var(--color-border)] hover:ring-[var(--color-accent)]">{f.label}</button>)}
+        {['+', '-', '*', '/', '(', ')'].map((o) => <button key={o} type="button" onClick={() => apply(`${(text.trim() || '=')} ${o}`)} className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-[var(--color-border)] hover:ring-[var(--color-accent)]" aria-label={`Insert ${o}`}>{o}</button>)}
+      </div>
+      <ConditionBuilder fields={usable} onUse={(f) => apply(f)} />
+      <label className="mt-1.5 flex items-center gap-1.5 text-[10.5px] text-[var(--color-muted)]">
+        Decimals
+        <select value={decimals} onChange={(e) => apply(text, Number(e.target.value))} className={sel} aria-label="Decimals">
+          {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+    </div>
+  )
+}
+
+/**
+ * "If <left> <comparison> <right> then <value> else <value>": writes the IF formula for the formula box, e.g.
+ * IF([Field A] + [Field B] > [Field C], "NG", "OK"). Either side may itself be a formula; a value may be a number.
+ */
+function ConditionBuilder({ fields, onUse }: { fields: FieldDefinition[]; onUse: (formula: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [left, setLeft] = useState('')
+  const [op, setOp] = useState('>')
+  const [right, setRight] = useState('')
+  const [then, setThen] = useState('NG')
+  const [els, setEls] = useState('OK')
+  const sel = 'rounded border border-[var(--color-border)] bg-white px-1.5 py-1 text-xs'
+  const val = (v: string) => (v.trim() !== '' && Number.isFinite(Number(v)) ? v.trim() : `"${v.replace(/"/g, '')}"`)
+  const formula = `= IF(${left.trim()} ${op} ${right.trim()}, ${val(then)}, ${val(els)})`
+  const ready = left.trim() !== '' && right.trim() !== '' && then.trim() !== ''
+  const pick = (set: (fn: (s: string) => string) => void) => (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const v = e.target.value
+    if (v) set((s) => `${s.trim()}${s.trim() && !/[+\-*/(]$/.test(s.trim()) ? ' + ' : s.trim() ? ' ' : ''}[${v}]`)
+    e.target.value = ''
+  }
+  const picker = (set: (fn: (s: string) => string) => void, label: string) => (
+    <select value="" onChange={pick(set)} className={sel} aria-label={label}>
+      <option value="">+ field</option>
+      {fields.map((f) => <option key={f.key} value={f.label}>{f.label}</option>)}
+    </select>
+  )
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1.5 text-[10.5px] font-medium text-[var(--color-accent)] hover:underline" data-condition-open>+ Build a condition (If … then … else)</button>
+  return (
+    <div className="mt-2 space-y-1.5 rounded border border-dashed border-[var(--color-border)] bg-white p-2" data-condition-builder>
+      <div className="flex items-center justify-between">
+        <span className="font-medium text-[var(--color-text)]">If … then … else</span>
+        <button type="button" onClick={() => setOpen(false)} className="text-[10.5px] text-[var(--color-muted)] hover:underline">Close</button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="w-8 text-[var(--color-muted)]">If</span>
+        <input value={left} onChange={(e) => setLeft(e.target.value)} placeholder="[Field A] + [Field B]" aria-label="Left side" className={`${sel} w-52 font-mono`} />
+        {picker(setLeft, 'Add a field to the left side')}
+        <select value={op} onChange={(e) => setOp(e.target.value)} className={sel} aria-label="Comparison">
+          {[['>', 'is more than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'], ['=', 'equals'], ['!=', 'is not']].map(([v, l]) => <option key={v} value={v}>{v}  {l}</option>)}
+        </select>
+        <input value={right} onChange={(e) => setRight(e.target.value)} placeholder="[Field C] or 100" aria-label="Right side" className={`${sel} w-40 font-mono`} />
+        {picker(setRight, 'Add a field to the right side')}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="w-8 text-[var(--color-muted)]">then</span>
+        <input value={then} onChange={(e) => setThen(e.target.value)} aria-label="Then value" className={`${sel} w-24`} />
+        <span className="text-[var(--color-muted)]">else</span>
+        <input value={els} onChange={(e) => setEls(e.target.value)} aria-label="Else value" className={`${sel} w-24`} />
+        <Button variant="primary" size="sm" disabled={!ready} onClick={() => { onUse(formula); setOpen(false) }}>Use</Button>
+      </div>
+      <p className="font-mono text-[10.5px] text-[var(--color-muted)]">{ready ? formula : 'Fill both sides and the "then" value.'}</p>
+    </div>
+  )
+}
+
 /** "Count rows of a table where a column equals a value", e.g. Tier-2 suppliers whose status is Red. */
 function CountRowsEditor({ field, onUpdate, allFields }: { field: FieldDefinition; onUpdate: (u: Partial<FieldDefinition>) => void; allFields: FieldDefinition[] }) {
   const c = field.countRows
@@ -678,7 +844,7 @@ function FieldExpandedOptions({ field, onUpdate, optionsRaw, onOptionsChange, al
     <div className="grid grid-cols-3 gap-4 text-xs">
       {/* Column 1: Options / Fetched attribute */}
       <div className="space-y-2">
-        {field.type === 'number' && field.source === 'calculated' && <CountRowsEditor field={field} onUpdate={onUpdate} allFields={allFields} />}
+        {field.source === 'calculated' && CALC_TYPES.includes(field.type) && <CalculationEditor field={field} onUpdate={onUpdate} allFields={allFields} />}
         {needsOptions && !isFetched && (
           <div>
             <div className="font-medium text-[var(--color-text)] mb-1">Options (comma-separated)</div>
@@ -905,12 +1071,12 @@ function DerivedRowsEditor({ field, onUpdate, allFields }: { field: FieldDefinit
             {otherActTables.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
           </select>
           <span>Only rows where</span>
-          <select value={d.where.column} onChange={(e) => set({ ...d, where: { ...d.where, column: e.target.value } })} className={sel}>
+          <select value={d.where?.column ?? ''} onChange={(e) => set({ ...d, where: { column: e.target.value, equals: d.where?.equals ?? '' } })} className={sel}>
             <option value="">— pick —</option>
             {otherActCols.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
           </select>
           <span>=</span>
-          <input value={d.where.equals} onChange={(e) => set({ ...d, where: { ...d.where, equals: e.target.value } })} placeholder="value" className={`${sel} w-40`} />
+          <input value={d.where?.equals ?? ''} onChange={(e) => set({ ...d, where: { column: d.where?.column ?? '', equals: e.target.value } })} placeholder="value" className={`${sel} w-40`} />
         </div>
       )}
       {d?.from === 'count' && (

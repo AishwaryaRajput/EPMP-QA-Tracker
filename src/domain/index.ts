@@ -15,7 +15,10 @@ export type FieldType =
   | 'flag'
   | 'button'
   | 'derived'
+  | 'reasonRemark' // a Reason dropdown (options from a master list) paired with a Remark text
   | 'table' // a repeating list of structured rows (e.g. SOR not-agreed points)
+  | 'pivotSummary' // a read-only pivot / summary table calculated from another table
+  | 'comparison' // read-only: pairs of fields side by side, mismatches highlighted, match % (FieldDefinition.compare)
 
 /**
  * A column of a `table` field. The value of a table field is an array of row objects keyed by column key.
@@ -25,9 +28,152 @@ export type FieldType =
 export interface TableColumn {
   key: string
   label: string
-  type: 'text' | 'longText' | 'number' | 'date' | 'dropdown'
+  /** 'file': the cell holds the name of a file attached in EPMP (e.g. re-inspection evidence). */
+  type: 'text' | 'longText' | 'number' | 'date' | 'dropdown' | 'file'
   options?: string[] // for dropdown columns
+  /** Dropdown column: take the options from this master list (Governance → Master lists) instead of `options`. */
+  optionsFrom?: string
   enteredBy?: PersonaId | 'System'
+  /** Roles that can see this column. When omitted, all internal roles can see it, and Vendor sees it if hiddenFromVendor is false. */
+  visibleTo?: (PersonaId | 'System')[]
+  /** Header group: adjacent columns with the same group are drawn under one shared header (e.g. "Agreed at PP"). */
+  group?: string
+  /** A red "!" next to the cell while this row condition holds (e.g. target date after MRD), with `message` as tooltip. */
+  warn?: { when: ConditionNode; message: string }
+  /** Conditional visibility: column only visible if condition holds on the row (e.g. Vendor sees SIC Comment only when send-back target is Vendor). */
+  visibleWhen?: ColumnCondition
+  /** The Vendor never sees this column (e.g. the PIC's classification). */
+  hiddenFromVendor?: boolean
+  /** The column (and its value) appears on a row only while another column of the same row holds one of these values. */
+  showWhen?: ColumnCondition
+  /** The cell must be filled whenever the row is saved or decided by the column's owner. */
+  required?: boolean
+  /** The cell must be filled only while another column of the same row holds one of these values. */
+  requiredWhen?: ColumnCondition
+  /** Mandatory setting mode: always / never / when */
+  mandatoryMode?: 'always' | 'never' | 'when'
+  /**
+   * Row rules (C1 conditions, checked per row): field operands read this row's cells first, then the entry's fields; the
+   * MRD, today and the activity settings are available too. E.g. "show Delay reason when Target date > MRD".
+   */
+  showRule?: ConditionNode
+  requiredRule?: ConditionNode
+  /** The column's owner fills it only after the row was accepted (e.g. the actual closure date of an accepted plan). */
+  fillAfterAccept?: boolean
+  /** Read-only on a row where this holds (e.g. a point carried from the previous round keeps its observation). */
+  lockRule?: ConditionNode
+  /** Told to the cell's owner in a cell `lockRule` keeps locked (e.g. "Fill the tool dates above first"). */
+  lockMessage?: string
+  /**
+   * The column's header on rows where `when` holds (e.g. the PIC's decision on a point's action plan, where `label` is
+   * the decision on its closure). A table showing both kinds of row joins the two headers.
+   */
+  altLabel?: { when: ConditionNode; label: string }
+  /**
+   * Filled by the system when a row is added (read-only): `author` = the role adding the row (e.g. "NG raised by"),
+   * `field` = the current value of that field of the activity (e.g. the current round).
+   */
+  autoFill?: { from: 'author' } | { from: 'field'; key: string }
+  /** This cell is filled by the role named in another column of the row (e.g. the role that raised the point). */
+  ownerFrom?: string
+  /** Calculated per row (read-only): field operands read this row's cells first, then the entry's fields — e.g. Shortage = Volume − Capacity observed. */
+  calc?: CalcSpec
+}
+
+/** Config for a read-only Pivot/Summary table (e.g. Classification Summary). */
+export interface PivotSummaryConfig {
+  sourceTableField: string
+  categoryTableField?: string
+  groupByColumn: string
+  categoryColumn?: string
+  pivotColumn: string
+  pivotValues: string[]
+  rejectedLabel?: string
+  totalLabel?: string
+}
+
+/** "Column `column` of the same row equals one of `equals`." */
+export interface ColumnCondition {
+  column: string
+  equals: string[]
+}
+
+/**
+ * One stage of a per-row review chain (e.g. PIC, then SIC, then DPM deciding on each disagreed SOR point).
+ * The reviewer fills `columns` of the row and picks Accept / Reject in `decisionColumn`.
+ */
+export interface RowReviewStage {
+  /** The persona who decides at this stage. */
+  role: PersonaId
+  /** Dropdown column holding the decision. */
+  decisionColumn: string
+  acceptValue: string
+  rejectValue: string
+  /** Columns this stage fills. They are cleared when the row is reopened at or before this stage. */
+  columns: string[]
+  /** Column whose text is carried back as the reason when the row is sent back (the Vendor sees it only if the row goes to the Vendor). */
+  commentColumn?: string
+  /** Where a rejected row can go. With one route it is automatic; with several the reviewer picks one in `routeColumn`. */
+  rejectTo: RowReviewRoute[]
+  /** Dropdown column whose options are the route labels; the reviewer picks the destination there. */
+  routeColumn?: string
+  /**
+   * The decision is also written into `column` on a row where that column is still empty (and `when` holds): e.g. MSIL's
+   * Accept / Reject of a point the vendor reports closed is kept as the point's closure decision.
+   */
+  recordTo?: { column: string; when?: ColumnCondition }
+}
+
+/** A destination for a rejected row: close it, return it to the Vendor, or return it to an earlier stage's role. */
+export interface RowReviewRoute {
+  label: string
+  to: 'Close' | 'Vendor' | PersonaId
+}
+
+/** Each row of a `table` field is decided stage by stage. A row is Closed when its last stage accepts or a stage closes it. */
+export interface RowReview {
+  /** The filler sends each row to the first stage on its own, as soon as it is complete ("Send to MSIL"), without submitting the form. */
+  sendEachRow?: boolean
+  stages: RowReviewStage[]
+  /** false = every row closed does not approve the form (more follows, e.g. a re-inspection); the reviewer approves it. */
+  approveWhenClosed?: boolean
+  /** The reviewers may add their own rows at any time (e.g. the PIC's NG points); the vendor then completes them. */
+  reviewerAddsRows?: boolean
+  /**
+   * The whole set moves together: a stage starts only once every row has passed the stages before it (e.g. the SIC
+   * decides only when the PIC has accepted every point; the DPM only when the SIC has). A row sent back comes again
+   * alone; the rows already accepted stay accepted.
+   */
+  wholeSet?: boolean
+  /**
+   * How these roles (e.g. the Vendor) see the review: never an acceptance (only "Sent back"), and every reviewer as one
+   * name (e.g. "MSIL"), in the row history too.
+   */
+  outsideView?: { roles: PersonaId[]; reviewersAs: string }
+  /**
+   * The filler's submit counts as accepted at once (no reviewer click needed): the round closes and what follows opens
+   * (e.g. the re-inspection). The reviewer of the last stage can still object (✕ with a remark) while `objectWhile`
+   * holds for the row; the row then goes back to the filler.
+   */
+  acceptOnSubmit?: boolean
+  /** Row condition (with the form's values) while the reviewer may still object to a row accepted on submit. */
+  objectWhile?: ConditionNode
+  /**
+   * An accepted row where this holds goes back to the filler on save (e.g. MSIL judged a point "Not closed" and the
+   * vendor owes a new plan and target date); their next submit accepts it again (acceptOnSubmit).
+   */
+  reopenWhen?: ConditionNode
+}
+
+/** One entry of a row's history: who, when, what (with the comment and the cells they changed). */
+export interface RowLogEntry {
+  at: string
+  by: string
+  action: string
+  text?: string
+  /** Where a send-back went (a role). */
+  to?: string
+  changes?: { column: string; from: string; to: string }[]
 }
 
 export type FieldSource =
@@ -44,11 +190,298 @@ export type FieldSource =
 
 export type KpiRole = 'status' | 'date' | 'count' | 'percentage' | 'category' | null
 
+/** Legacy single-condition rule. Still read (and migrated to a FieldRule on the fly) so old saved activities keep working. */
 export interface ConditionalRule {
   dependsOn: string
   operator: 'equals' | 'notEquals' | 'greaterThan' | 'lessThan' | 'contains'
   value: any
   action: 'show' | 'hide' | 'makeMandatory' | 'makeOptional'
+}
+
+// ── Generic rule-engine configuration (C1–C8) ─────────────────────────────────────────────────────────────────────
+// Everything below is plain data stored on ActivityDefinition / FieldDefinition and run by src/engine/rules.ts.
+
+/** A value a condition or calculation can read. */
+export type Operand =
+  /** A field of the activity. `attr` reads the PIC/role override instead of the final value (see FieldOverride). */
+  | { kind: 'field'; key: string; attr?: 'value' | 'isOverridden' | 'overrideValue' | 'systemValue' }
+  | { kind: 'const'; value: string | number | boolean }
+  | { kind: 'today' }
+  /** The MRD of the part's milestone (sub-type aware). */
+  | { kind: 'mrd' }
+  /**
+   * The latest date entered anywhere on the form: every date field and every date cell of its tables, leaving out
+   * what the system calculates or fills. "Latest date > MRD" = the activity has a date beyond MRD.
+   */
+  | { kind: 'latestDate' }
+  | { kind: 'plannedStart' }
+  | { kind: 'plannedEnd' }
+  /** A core part attribute, e.g. department, section, model. */
+  | { kind: 'part'; attr: string }
+  /** A number the Admin set on the activity (ActivityDefinition.parameters). */
+  | { kind: 'param'; key: string }
+  /** Where a field-group review stands: idle | filling | inReview | accepted | rejected. */
+  | { kind: 'groupStatus'; groupId: string }
+  /** `base` plus (or minus) a number of days: "MRD − 14", "Planned end + 3". */
+  | { kind: 'offset'; base: Operand; days: number | { param: string; negate?: boolean } }
+
+export type ConditionOp = 'filled' | 'blank' | '=' | '!=' | '>' | '<' | '>=' | '<=' | 'contains' | 'oneOf'
+
+export interface Condition {
+  left: Operand
+  op: ConditionOp
+  /** Right-hand side for every operator except filled / blank / oneOf. */
+  right?: Operand
+  /** For `oneOf`: the allowed values. */
+  list?: string[]
+  /** When set, `left` (a field operand) is read from each row of this table field; the condition holds if ANY row satisfies it. */
+  anyRowOf?: string
+}
+/** AND / OR group of conditions (the Builder allows one level of nesting). */
+export interface ConditionGroup {
+  op: 'AND' | 'OR'
+  items: ConditionNode[]
+}
+export type ConditionNode = Condition | ConditionGroup
+
+/** C1: "when <condition> then <action> on this field". */
+export interface FieldRule {
+  when: ConditionNode
+  action: 'show' | 'hide' | 'makeMandatory' | 'makeOptional' | 'makeReadOnly' | 'makeEditable'
+  /** Read-only rule: told to the filler under the locked field (e.g. "Fill the Tool Trial dates first"). */
+  message?: string
+}
+
+/** What a calculated field takes as its value. `blank` clears the field. */
+export type CalcValue =
+  | { kind: 'const'; value: string | number | boolean }
+  | { kind: 'operand'; operand: Operand }
+  /** part ÷ total × 100, rounded to `decimals` (default 1). */
+  | { kind: 'percent'; part: string; total: string; decimals?: number }
+  | { kind: 'blank' }
+  /** left <op> right on two numbers, rounded to `decimals` (default 0); blank when either side is not a number. */
+  | { kind: 'math'; op: '+' | '-' | '*' | '/'; left: Operand; right: Operand; decimals?: number }
+  /** % of the pairs whose two fields hold the same value (pairs where both are blank are skipped); blank when none compared. */
+  | { kind: 'matchPct'; pairs: [string, string][]; decimals?: number }
+  /**
+   * A typed formula, e.g. "({vol_a} + {vol_b}) * 0.8": field references as {key}, numbers, + - * / and brackets
+   * (see engine/formula). Blank fields count as 0; blank while every referenced field is blank. Rounded to `decimals` (default 2).
+   */
+  | { kind: 'formula'; expr: string; decimals?: number }
+  /**
+   * Over the rows of one or more tables of this activity:
+   *  - sum:     the total of the given columns (each `{ table, column }`) over all rows
+   *  - count:   the number of rows (of each listed table) where `where` holds (a row rule; absent = every row)
+   *  - countBy: "A 2 · B 1" — rows per value of `column`, over the listed tables (blank values skipped)
+   *  - max:     the latest date / largest number in `column` over the rows (e.g. the latest correction timeline)
+   */
+  | { kind: 'aggregate'; fn: 'sum' | 'count' | 'countBy' | 'max'; sources: { table: string; column?: string }[]; where?: ConditionNode }
+
+/** C2: ordered IF / THEN table. The first matching row wins; `else` is used when none match (default: blank). */
+export interface CalcSpec {
+  rules: { when: ConditionNode; value: CalcValue }[]
+  else?: CalcValue
+}
+
+/** C4: tell these roles when the field changes after its first save. */
+export interface NotifyOnChange {
+  roles: PersonaId[]
+  requireReason?: boolean
+}
+
+/**
+ * C5: a calculated field that one role may override (optionally only while a condition holds). Values are stored as
+ * `<key>` = final value (override if present, else system), `<key>__system`, `<key>__override`.
+ */
+export interface FieldOverride {
+  role: PersonaId
+  when?: ConditionNode
+  /** Choices for the override; defaults to the field's options minus the "pending" value. */
+  options?: string[]
+  /**
+   * May the role override the value when that REMOVES a deviation requirement (e.g. Non-OT → OT)? Default true: it is
+   * allowed, audited, and needs a remark (stored as `<key>__override_remark`). false = the save is blocked.
+   */
+  allowRemoveDeviation?: boolean
+  /**
+   * Direction of the override: it is offered only while the SYSTEM value is one of these (e.g. only "OT"). Together with
+   * `options` (the values the role may set, e.g. only "Non-OT") this allows OT → Non-OT but never Non-OT → OT.
+   * Absent = any system value.
+   */
+  fromValues?: string[]
+  /**
+   * "Stay overridden": once set, the override is kept (and stays final) even when `when` / `fromValues` stop holding,
+   * e.g. the system later recalculates OT from a new actual date. It cannot then be changed or cleared by the role.
+   */
+  sticky?: boolean
+  /** Tell these roles when the override is set or changed, with the values of `includeFields` (e.g. the reason and remark). */
+  notify?: { roles: PersonaId[]; includeFields?: string[] }
+  /** The override is dropped again (the calculated value counts) once this holds, e.g. a new actual date within MRD after the action plan was accepted. */
+  releaseWhen?: ConditionNode
+  /** Form wording: the calculated value (e.g. "OT status (Vendor)") and the role's value (e.g. "OT status (PIC)"). */
+  systemLabel?: string
+  label?: string
+}
+
+/** C7: Reason dropdown + Remark text. The value is `{ reason, remark }`. */
+export interface ReasonRemarkConfig {
+  /** MasterList.id the reasons come from. */
+  listId: string
+  /** When the Remark is mandatory. */
+  remark: 'always' | 'whenOthers' | 'never'
+  /** Whether the Reason itself is mandatory when the field is (default true). */
+  reasonRequired?: boolean
+  /** The list item that means "something else" (default "Others"). */
+  othersValue?: string
+}
+
+/** A reusable list of choices managed in Governance (e.g. "Delay reasons"). */
+export interface MasterList {
+  id: string
+  name: string
+  items: string[]
+  /** The items are a placeholder that the business still has to confirm (shown as a badge in Governance). */
+  placeholder?: boolean
+}
+
+/** A number the Admin tunes per activity and rules can use (e.g. target-date days before MRD). */
+export interface ActivityParameter {
+  key: string
+  label: string
+  value: number
+}
+
+/**
+ * C6: a group of fields (all fields sharing a Section label) that one role fills and another reviews with Accept / Reject.
+ * The loop repeats without limit; every round is kept on the entry.
+ */
+export interface GroupReview {
+  id: string
+  label: string
+  /** FieldDefinition.section shared by the fields in this group. */
+  section: string
+  fillerRole: PersonaId
+  reviewerRole: PersonaId
+  /** The group is hidden until this holds (or until it has been started). Absent = always open. */
+  opensWhen?: ConditionNode
+  /** After Accept the group's fields become read-only (except `partialFields`). */
+  lockOnAccept: boolean
+  /** Reject needs a comment. */
+  rejectCommentRequired: boolean
+  /**
+   * The loop has its own "Submit to reviewer" button. Off (default): the filler's normal form Submit (or Save, once the
+   * form is already submitted) sends the loop to the reviewer too, so there is no extra click.
+   */
+  separateSubmit?: boolean
+  /** After this many rejections the `escalateTo` role may also decide. */
+  escalateAfter?: number
+  escalateTo?: PersonaId
+  /** After Accept these fields stay editable by the filler; changing one sends only that change to the reviewer (partial review). Fields may come from ANY section. */
+  partialFields?: string[]
+  /** What Accept opens next. Run by the engine (no code): another loop, fields to show, fields re-opened for editing. */
+  onAccept?: GroupOnAccept
+  /**
+   * Run the loop again (a new cycle) when this holds after it was accepted — e.g. re-verification NG → new NG details.
+   * The loop's fields and `clearFields` are kept as the closed cycle (read-only) and emptied for the new cycle.
+   */
+  repeat?: GroupRepeat
+}
+export interface GroupRepeat {
+  when: ConditionNode
+  /** Fields outside the loop that also start empty in the new cycle (e.g. the re-verification result). */
+  clearFields?: string[]
+}
+/** A closed cycle of a repeating loop: its values and review rounds. */
+export interface GroupCycle {
+  cycle: number
+  values: Record<string, any>
+  rounds: GroupReviewRound[]
+  closedAt: string
+  closedBy: string
+}
+/** "On Accept, open …" setting of a review loop. */
+export interface GroupOnAccept {
+  /** Another review loop (GroupReview.id) that becomes open once this one is accepted. */
+  openGroupId?: string
+  /** Fields (any section) that are hidden until this loop is accepted. */
+  showFields?: string[]
+  /** Fields (any section) that become editable by their owner again once this loop is accepted, even after submit / approval. */
+  reopenFields?: string[]
+  /** Fields emptied when the loop is accepted (a full round), so the owner enters them afresh; the old value stays in the field's history. */
+  clearFields?: string[]
+}
+export type GroupReviewStatus = 'idle' | 'filling' | 'inReview' | 'accepted' | 'rejected'
+export interface GroupReviewRound {
+  round: number
+  submittedBy: string
+  submittedAt: string
+  /** The group's values at submission. */
+  snapshot: Record<string, any>
+  /** Set for a partial review: the fields whose change is being reviewed. */
+  partialKeys?: string[]
+  /** Partial review: values of partialKeys before the change (restored when the reviewer rejects). */
+  before?: Record<string, any>
+  decision?: 'Accept' | 'Reject'
+  decidedBy?: string
+  decidedAt?: string
+  comment?: string
+}
+export interface GroupReviewState {
+  status: Exclude<GroupReviewStatus, 'idle'>
+  rounds: GroupReviewRound[]
+  escalated?: boolean
+  /** Closed cycles of a repeating loop (GroupReview.repeat), oldest first. */
+  cycles?: GroupCycle[]
+}
+
+/** C8: when this holds, the activity needs an E-Doc deviation. */
+export interface DeviationTrigger {
+  when: ConditionNode
+  title: string
+  message: string
+  /** Field the E-Doc number is typed into, and the field that receives the fetched approval status. */
+  edocField: string
+  statusField?: string
+  /** Role that types the E-Doc number (default PIC). */
+  enteredBy?: PersonaId
+  /** Look up the deviation approval status in E-Doc and show it in `statusField`. Default on (absent = true). */
+  fetchStatus?: boolean
+  /** Raise a Deviation record that moves through the activity's approval chain (PIC → SIC → DPM). Default on. */
+  approvalChain?: boolean
+  /**
+   * Field "Deviation raised". When set, the pop-up first asks whether a deviation was raised: Yes needs the E-Doc
+   * number (and status); No leaves the deviation pending (the activity stays open for the PIC, shown as "Deviation
+   * pending", until the E-Doc number is entered and the answer is Yes); Not applicable needs nothing.
+   */
+  raisedField?: string
+  /** The stored answers for Yes / No / Not applicable (default "Yes", "No", "Not applicable"). */
+  raisedValues?: { yes: string; no: string; notApplicable?: string }
+  /** Approval status choices when the status is not a form field (pop-up only); default Approved / Pending / Rejected. */
+  statusOptions?: string[]
+  /** The approval status can also be picked by hand (from the status field's options), not only fetched. */
+  manualStatus?: boolean
+  /** The deviation answers live only in the pop-up (and the banner above the form), not as form fields; still required before Approve. */
+  popupOnly?: boolean
+}
+
+/** One value kept when a notify-on-change field is changed after its first save (shown struck through). */
+export interface FieldChange {
+  value: any
+  at: string
+  by: string
+  reason?: string
+}
+
+/** In-app notification pushed to roles (see NotificationBell). */
+export interface AppNotification {
+  id: string
+  at: string
+  roles: PersonaId[]
+  partNo: string
+  rowId: string
+  activityId: string
+  title: string
+  detail: string
 }
 
 /**
@@ -60,9 +493,16 @@ export interface ConditionalRule {
  */
 export type DerivedRows =
   | { from: 'sap' }
-  | { from: 'activity'; activityId: string; fieldKey: string; where: { column: string; equals: string } }
   /**
-   * One row per counted item of another table in the SAME activity: a source row whose `countColumn` is 3 yields
+   * The rows of another activity's table for the same part (pulled, read-only in the source columns). `columns` maps
+   * this table's column → the source column (absent = same keys); `where` keeps only matching source rows. Rows follow
+   * the source; what was entered in the other columns stays with its row (matched on the first mapped column).
+   */
+  | { from: 'activity'; activityId: string; fieldKey: string; where?: { column: string; equals: string }; columns?: Record<string, string> }
+  /**
+   * One row per counted item of another table in the SAME activity — or, when `fieldKey` is a plain number field
+   * (e.g. "Count of items rejected"), simply that many rows numbered 1..n (the column settings are then left blank).
+   * For a source table: a source row whose `countColumn` is 3 yields
    * 3 rows carrying that row's `labelColumn` text. Rows get a nested serial number (row 2 of source → 2.1, 2.2, 2.3)
    * in a hidden `_sl` value that the table shows in its leading # column. Used for "one row per disagreed SOR point".
    */
@@ -76,6 +516,12 @@ export type DerivedRows =
       labelColumn: string
       /** Column of THIS table that receives that label (linked, read-only). */
       targetLabelColumn: string
+      /**
+       * The filler may delete a generated row (e.g. a disagreed point the vendor now agrees to): its count goes down by
+       * one, so the source row's totals no longer add up until the filler moves that item elsewhere (e.g. Agree or Not
+       * applicable). Deleted rows are kept, with who and when, in `<field>__deleted`.
+       */
+      rowsDeletable?: boolean
     }
 
 export interface FieldDefinition {
@@ -87,6 +533,85 @@ export interface FieldDefinition {
   columns?: TableColumn[]
   /** For a `table` field: rows derived from SAP or from another activity (see DerivedRows). */
   derivedRows?: DerivedRows
+  /** A system-sourced field (ENOVIA / SAP / …) is fetched as soon as the form opens when it is still blank — no Refresh click. */
+  autoFetch?: boolean
+  /** Pull the value of another activity's field for the same part (read-only here). For tables use `derivedRows`. */
+  pullFrom?: { activityId: string; fieldKey: string }
+  /** Show this (calculated) field as a KPI tile; `secondary` = another field shown small beside it (with `suffix`). */
+  tile?: { secondary?: string; suffix?: string }
+  /** For a `table` field: each row is decided by a chain of reviewers (see RowReview). */
+  rowReview?: RowReview
+  /** What one row is called in banners and empty states (e.g. "point"). */
+  rowNoun?: string
+  /** For a `table` field: at most this many rows (1 = a single row shown ready to fill, no Add row). */
+  maxRows?: number
+  /** For a `table` field: this many rows are shown ready to type into (no click on Add row first); more can be added. */
+  minRows?: number
+  /** For a `table` field: every row keeps a history of who changed which cells, and when (shown in a History column). */
+  logRows?: boolean
+  /**
+   * For a `table` field: start a new (empty) row when this holds after a save — e.g. a cycle closed as "Open" starts the
+   * next cycle. Checked on the values before any row is added, so one save adds at most one row. `sendBack` returns a
+   * submitted form to its filler with that comment (e.g. "Re-PPVT: enter fresh PPVT results"). The rows count beyond maxRows.
+   */
+  nextRow?: {
+    when: ConditionNode
+    sendBack?: string
+    /** A started row nobody has filled yet is withdrawn on save once this stops holding (e.g. a point was sent back). */
+    keepWhile?: ConditionNode
+    /**
+     * Starting row n closes round n of another table's items (NG points, Non-OT reasons…): the items of round n still
+     * open (`when`, a row condition) are carried into round n + 1 as new rows — `keep` columns copied, `fromColumn`
+     * set to the item's number — so each is judged again (closure) in the next round.
+     */
+    /**
+     * `copy`: cells written into another column of the carried copy — the first filled of `from` (e.g. the point's
+     * original timeline: its own "Original timeline", else its target date; the timeline to meet: its target date).
+     */
+    carry?: {
+      table: string; roundColumn: string; when?: ConditionNode; keep: string[]; fromColumn?: string; copy?: { to: string; from: string[] }[]
+      /** Items of a round that meet `when` later (e.g. a new timeline accepted after the next round opened) join that next round too. */
+      join?: boolean
+      /** Each started row's `column` is the latest `from` of the items carried into its round (e.g. the re-inspection target = latest timeline). */
+      hostTarget?: { column: string; from: string }
+    }
+  }
+  /** For a `table` field: only the latest row can be edited; earlier rows are kept read-only as history. */
+  lockEarlierRows?: boolean
+  /** With lockEarlierRows: an earlier row stays editable until every cell it requires is filled (e.g. an earlier round's re-inspection date and evidence). */
+  earlierRowsOpenUntilDone?: boolean
+  /**
+   * For a `table` field: a column whose value is each row's status (e.g. "Overdue", "Closed on time"), shown as a
+   * coloured chip and counted in each round's header and on My Work. `onTime` / `late` = the values the on-time %
+   * counts. Tones: neutral / accent / success / warning / danger.
+   */
+  rowStatus?: { column: string; tones?: Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>; onTime?: string; late?: string }
+  /**
+   * For a `table` field: 'form' shows each row as a card of labelled fields (only the columns that apply to that row),
+   * instead of a wide grid — for tables with many conditional columns, e.g. one PPVT record. Absent = 'table'.
+   */
+  layout?: 'table' | 'form'
+  /** For a `table` field: only these roles may add / remove rows (absent = anyone who owns a column). */
+  addRowsBy?: PersonaId[]
+  /** For a `table` field: rows are shown under a heading per value of this column (e.g. "Round 1", "Round 2"). */
+  groupRowsBy?: string
+  /**
+   * For a `table` field: each row is shown inside a group of that table (e.g. a round), not on its own — row n in group
+   * n + groupOffset, at the top of the group (e.g. the first inspection in round 1, re-inspection n in round n + 1).
+   */
+  showUnderGroupsOf?: string
+  groupOffset?: number
+  /**
+   * For a `table` field whose rows are rounds (other tables shown inside it, no groupRowsBy): card titles — `first` for
+   * round 1, `next` for later rounds with {n} = the repeat number (e.g. "PPVT", "Re-PPVT {n}").
+   */
+  groupTitles?: { first: string; next: string }
+  /** For a `table` shown inside another's groups: the reviewer can switch on a Vendor | own-values comparison with that table's row. */
+  compareWith?: string
+  /** Hidden from these roles (while `when` holds; absent = always), e.g. the Vendor's values from the PIC until the PIC has entered their own. */
+  hiddenFrom?: { roles: PersonaId[]; when?: ConditionNode }
+  /** For a `comparison` field: the pairs shown side by side (e.g. Vendor vs PIC), with mismatches highlighted. */
+  compare?: { leftLabel: string; rightLabel: string; pairs: { label: string; left: string; right: string }[] }
   mandatory: boolean
   enteredBy: PersonaId | 'System'
   /**
@@ -100,10 +625,21 @@ export interface FieldDefinition {
    */
   dataOnly?: boolean
   /**
+   * Planned / hidden from form: the field stays in the configuration (e.g. planned for a later release) but is not shown
+   * on any form, is never mandatory and is not checked. Untick it in the Builder to bring the field back.
+   */
+  hiddenFromForm?: boolean
+  /** The value can be found with the global search in the header (e.g. an E-Doc number). */
+  searchable?: boolean
+  /**
    * For a calculated `number` field: the number of rows of a table field (same activity) whose `column` equals `equals`
    * (blank `equals` counts rows where the column is blank). E.g. Tier-2 suppliers whose status is Red.
    */
   countRows?: { tableField: string; column: string; equals: string }
+  /** For a calculated `number` field: the total of a number column over all rows of a table field (same activity). */
+  sumRows?: { tableField: string; column: string }
+  /** For a `pivotSummary` field: configuration for the dynamic summary/pivot table. */
+  pivotSummary?: PivotSummaryConfig
   source: FieldSource
   validatedBy: PersonaId | null
   showOnDashboard: boolean
@@ -112,8 +648,46 @@ export interface FieldDefinition {
   showInPartList?: boolean
   /** Admin choice: also show this field as a column in the dashboard drill-down "View parts" list. Absent = off. */
   showInDrillList?: boolean
+  /** Legacy single-condition rules (migrated on the fly into `rules`). */
   conditionalRules?: ConditionalRule[]
+  /** C1: show / hide / mandatory / optional / read-only rules driven by conditions. */
+  rules?: FieldRule[]
+  /** C2: calculated value as an ordered IF / THEN table (the field is then always read-only). */
+  calc?: CalcSpec
+  /** C4: notify roles when the field changes after the first save. */
+  notifyOnChange?: NotifyOnChange
+  /** C5: a role may override the calculated value. */
+  override?: FieldOverride
+  /** C7: configuration of a `reasonRemark` field. */
+  reasonRemark?: ReasonRemarkConfig
+  /** Section / Group label. Fields with the same label are grouped in the form and can form a GroupReview. */
+  section?: string
+  /** Other roles that may edit this field besides `enteredBy` (e.g. the Vendor revising a PIC-entered reason). */
+  alsoEditableBy?: PersonaId[]
+  /** Editable by its role even after the form was submitted / approved (still subject to rules and group locks). */
+  alwaysEditable?: boolean
+  /** C7: a dropdown / multi-select takes its options from this master list (MasterList.id) instead of `options`. */
+  optionsFrom?: string
+  /** Insights: this field holds a delay reason (text or { reason, remark }); the Lessons view groups delays by it. */
+  isDelayReason?: boolean
+  /** Insights: the value (compared as text, e.g. "Y" / "true") that counts the part as late / beyond MRD. */
+  lateWhen?: string
+  /** For an `edoc` field: the field holding the E-Doc number to look up. */
+  edocFrom?: string
+  /** Insights (Lessons learnt): what this field counts as in the vendor track record (absent = not used). */
+  insight?: FieldInsight
 }
+
+/**
+ * How a field feeds the Lessons-learnt track record:
+ * - result: an inspection / audit result; `ngValue` (e.g. "NG") counts as NG, any other value as OK.
+ * - ngCategory: the NG category (a dropdown / multi-select, or `column` of a table: one category per row).
+ * - onTime: an on-time status; `onValue` counts as on time, `missValue` as missed.
+ */
+export type FieldInsight =
+  | { kind: 'result'; ngValue: string }
+  | { kind: 'ngCategory'; column?: string }
+  | { kind: 'onTime'; onValue: string; missValue: string }
 
 export type ValidationState = 'Draft' | 'Submitted' | 'Sent back' | 'Approved'
 
@@ -138,10 +712,48 @@ export interface ValidationRule {
   id: string
   scope: 'fields' | { tableField: string }
   left: string[]
-  op: '=' | '<=' | '>='
+  op: '=' | '<=' | '>=' | '<' | '>'
   right: string[]
   /** Optional custom message; otherwise one is generated from the labels and values. */
   message?: string
+  /**
+   * C3 field checks. Absent / 'sum' = the sum-matching rule above. Otherwise the rule checks `field`:
+   *  - notFuture: the date is not after today
+   *  - compare:   `field` <op> `compareTo` (another field, MRD, today, planned dates …)
+   *  - requires:  `field` may only be filled once `requiresField` is filled
+   */
+  type?: 'sum' | 'notFuture' | 'compare' | 'requires'
+  field?: string
+  compareTo?: Operand
+  requiresField?: string
+  /** Check only while this holds. */
+  when?: ConditionNode
+  /** 'block' (default) stops Save / Submit; 'warn' only shows the message. */
+  severity?: 'block' | 'warn'
+}
+
+/** A saved Live-preview case: inputs, the review rounds to play and the results that must hold. */
+export interface TestScenario {
+  id: string
+  name: string
+  /** Field values entered (including `<key>__override`). */
+  input: Record<string, any>
+  mrd?: string
+  today?: string
+  /** Review rounds to play before checking, in order. */
+  rounds?: { groupId: string; decisions: ('Reject' | 'Accept')[]; /** leave the last submitted round undecided */ leaveOpen?: boolean }[]
+  /** Final values after the rounds (e.g. changed fields entered after acceptance). */
+  afterInput?: Record<string, any>
+  expect: {
+    values?: Record<string, any>
+    deviation?: boolean
+    groups?: Record<string, string>
+    visible?: string[]
+    hidden?: string[]
+    mandatory?: string[]
+    /** Fields that must carry a blocking check failure. */
+    blocked?: string[]
+  }
 }
 
 export interface ActivityDefinition {
@@ -149,8 +761,32 @@ export interface ActivityDefinition {
   name: string
   scope: Scope // Applicability scope: NewPart, ECN, Both
   fields: FieldDefinition[]
+  /**
+   * Cascading delay (client points 182, 183): the activity's dated steps in order (e.g. tool cutting start → cutting end
+   * → assembly … → OT). An actual later than its plan pushes every later step not yet done by the same number of days:
+   * a risk pop-up lists them when the date is entered, and the activity — and the `downstream` activities of the same
+   * part (e.g. Part inspection) not yet approved — count as "at risk".
+   */
+  cascade?: {
+    steps: { label: string; planned: string; actual: string }[]
+    downstream?: string[]
+  }
   /** Sum-matching rules checked on Save / Submit (see ValidationRule). */
   validationRules?: ValidationRule[]
+  /** Numbers rules can use, e.g. "days before MRD for the system target date". */
+  parameters?: ActivityParameter[]
+  /** C6: field groups filled by one role and reviewed by another (Accept / Reject loop). */
+  groupReviews?: GroupReview[]
+  /** C8: raise an E-Doc deviation when this condition holds. */
+  deviation?: DeviationTrigger
+  /** A submitted form goes back to the vendor, with this comment, when the condition holds after a save (e.g. NG points need the vendor's plan). */
+  sendBackWhen?: { when: ConditionNode; comment: string }
+  /** Approve is offered (and allowed) only while this holds, e.g. the case is not open. Absent = always. */
+  approveWhen?: ConditionNode
+  /** Shown to the approver while approveWhen does not hold (what is still missing before Approve appears). */
+  approveHint?: string
+  /** Saved Live-preview test cases; re-run in the Builder with one click. */
+  testScenarios?: TestScenario[]
   flow: ApprovalFlow
   ownerPersona: PersonaId
   description?: string
@@ -161,6 +797,30 @@ export interface ActivityDefinition {
    * (a section template applies it to every part in the section by default). Default: false.
    */
   allowNotApplicable?: boolean
+  /**
+   * Show the part's applicability (set on the Applicability screen) at the top of the form; when it is No the form's
+   * fields are not shown at all. The activity then has no applicability field of its own.
+   */
+  showApplicability?: boolean
+  /** The form shows each field's section as a title above its first field. */
+  showSectionTitles?: boolean
+  /** When this holds the whole form is read-only for everyone (e.g. the case was closed). */
+  lockWhen?: ConditionNode
+  /**
+   * Admin-set. The generic "Reason for delay" pop-up (activity past its planned end, vendor to explain) is on unless this
+   * is false. Turn it off when the activity has its own delay-reason field (e.g. OT status).
+   */
+  delayPopup?: boolean
+  /**
+   * MRD is the deciding date: these roles are alerted when they pick a date after the MRD (so a date beyond MRD is a
+   * conscious choice; it needs an MSIL deviation). Absent = the Vendor; empty = no alert.
+   */
+  mrdAlertRoles?: PersonaId[]
+  /**
+   * How these roles (e.g. the Vendor) see the activity's reviewers: every MSIL role under one name (e.g. "MSIL") in
+   * send-back banners, delay-reason replies and the history. Item reviews take it too (RowReview.outsideView).
+   */
+  outsideView?: { roles: PersonaId[]; reviewersAs: string }
   /**
    * Admin-set. When true, the vendor may enter their own planned start/end for a part on this activity.
    * Once set, tracking (planned dates, RYG, overdue) follows the vendor timeline instead of the
@@ -193,6 +853,11 @@ export interface ActivityDefinition {
    * applicable "MRD − X" day offsets per milestone sub-type. Display/config only — does not drive date tracking yet.
    */
   timelineTemplate?: TimelineTemplateEntry[]
+  /**
+   * The planned window for an activity without technical categories: start / end as days from the MRD (negative =
+   * before). Publishing places the activity in every section with it; Department Co-ordinators can adjust per section.
+   */
+  defaultWindow?: { startOffset: number; endOffset: number }
   /**
    * Set when Admin deletes the activity. A retired activity is hidden from the Activity library and cannot be used
    * for anything new (template rows, builder), but existing template rows, entries and dashboards keep working.
@@ -632,6 +1297,21 @@ export interface HistoryLog {
   actorName?: string
   action: string // e.g., 'Submitted', 'Sent back', 'Approved', 'Edited field X'
   comment?: string
+  /** What this save changed, line by line (engine/changeLog): shown in the History tab. */
+  changes?: HistoryChange[]
+}
+
+/**
+ * One line of a save in the History tab: a field or table cell changed (old → new), a row added or deleted (with what
+ * it said), or a row decided / sent back. `kind` drives the History filter; `vendor` = the Vendor may see this line.
+ */
+export interface HistoryChange {
+  label: string
+  op: 'set' | 'added' | 'deleted'
+  from?: string
+  to?: string
+  kind: 'change' | 'comment' | 'decision'
+  vendor?: boolean
 }
 
 /** A vendor's location, used by manpower planning to group vendors a PIC can cover in one trip. */
@@ -760,12 +1440,21 @@ export interface NgRound {
 }
 
 export interface ActivityEntry {
+  /**
+   * A new row the filler must fill started while the filler was still working (e.g. their own NG PPVT started the
+   * Re-PPVT): their Submit then returns the form to them with this comment.
+   */
+  pendingSendBack?: string
   id: string // makeEntryId(templateRowId, partNo), e.g. 'entry-tpl-NP1-pp-1-PP-31100-M74LD0'
   templateRowId: string // TemplateRow.id (an activity can repeat under several milestones)
   activityId: string // denormalised: always equals the template row's activityId
   partNo: string
   values: Record<string, any>
   fieldMeta?: Record<string, FieldValue>
+  /** C4: earlier values of notify-on-change fields, oldest first (the current value is in `values`). */
+  fieldHistory?: Record<string, FieldChange[]>
+  /** C6: review state of each field group, keyed by GroupReview.id. */
+  groupReviews?: Record<string, GroupReviewState>
   validationState: ValidationState
   /** Present while the part is Not applicable for this template row. Reversing removes it (history keeps the trail). */
   notApplicable?: NotApplicableMark
@@ -900,6 +1589,8 @@ export interface GlobalFilters {
    */
   status?: 'All' | string
   ryg?: 'All' | string
+  /** Leave out "Deviation pending" (deviations are MSIL-only; the vendor's views set this). */
+  hideDeviations?: boolean
   department?: 'All' | string
   /** Part Intake attributes (PartRecord.attrs.part_category / fuel_type). */
   partCategory?: 'All' | string

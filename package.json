@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test:rules": "rolldown tests/rules.test.ts --platform node --format esm --no-codeSplitting -o .tmp_tests/rules.test.mjs && node .tmp_tests/rules.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -31,6 +32,7 @@
     "autoprefixer": "^10.6.1",
     "oxlint": "^1.81.0",
     "postcss": "^8.5.30",
+    "rolldown": "^1.2.14",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
     "vite": "^8.3.0"

@@ -42,6 +42,30 @@ export function actualOf(e: ActivityEntry | undefined, plannedStart?: string): {
   return { start: start > end ? end : start, end, done, startKnown: !!firstWork }
 }
 
+/**
+ * The MSIL timeline marker of a trial (and of its MRD sub-types): PP and MPP a ring with a centre dot; Pilot / SOP a
+ * bullseye (rings). Blue up to the next MRD to come, grey after it.
+ */
+type MarkTone = 'on' | 'off'
+const TONE = { on: { ring: '#2153f5', fill: '#ffffff', dot: '#2153f5' }, off: { ring: '#98a2b3', fill: '#ffffff', dot: '#98a2b3' } }
+const isPilotSop = (ms: string) => /^(pilot|sop)/i.test(ms)
+export function MsilMarkIcon({ ms, tone, size = 16 }: { ms: string; tone: MarkTone; size?: number }) {
+  const t = TONE[tone]
+  return isPilotSop(ms) ? (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" data-msil-icon="bullseye">
+      <circle cx="8" cy="8" r="7" fill={t.fill} stroke={t.ring} strokeWidth="1.3" />
+      <circle cx="8" cy="8" r="4.6" fill="none" stroke={t.ring} strokeWidth="1.2" />
+      <circle cx="8" cy="8" r="2.3" fill="none" stroke={t.ring} strokeWidth="1.1" />
+      <circle cx="8" cy="8" r="0.9" fill={t.dot} />
+    </svg>
+  ) : (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" data-msil-icon="ring">
+      <circle cx="8" cy="8" r="6.6" fill={t.fill} stroke={t.ring} strokeWidth="2" />
+      <circle cx="8" cy="8" r="2.8" fill={t.dot} />
+    </svg>
+  )
+}
+
 export function PlanVsActual({ rows, models, msOrder }: { rows: PvaRow[]; models: PvaModel[]; msOrder: (id: string) => number }) {
   const [zoom, setZoom] = useState<'week' | 'month'>('month')
   const px = zoom === 'week' ? 16 : 5
@@ -55,7 +79,9 @@ export function PlanVsActual({ rows, models, msOrder }: { rows: PvaRow[]; models
       const trial = !sub && msOrder(ms) < 99
       return { key, date: d, trial, label: sub ? `${trialLabelOf(ms)} ${words(sub)}` : trial ? trialLabelOf(ms) : `${words(ms)} MRD`, ms }
     }).sort((a, b) => a.date.localeCompare(b.date) || msOrder(a.ms) - msOrder(b.ms))
-    return { name: m.name, marks }
+    // The next MRD to come (today or later): marks up to it are blue, later ones grey.
+    const next = marks.find((k) => k.date >= DEMO_TODAY)?.date
+    return { name: m.name, marks, next }
   }), [models, msOrder])
 
   const items = useMemo(() => rows.map((r) => ({ ...r, act: actualOf(r.entry, r.plan?.start) })), [rows])
@@ -95,8 +121,10 @@ export function PlanVsActual({ rows, models, msOrder }: { rows: PvaRow[]; models
               className={`rounded-md px-2.5 py-1 font-medium capitalize ${zoom === z ? 'bg-white text-[#101828] shadow-sm' : ''}`}>{z}</button>
           ))}
         </div>
-        <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rotate-45 bg-indigo-600" />Trial MRD</span>
-        <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-sky-500" />MRD sub-type</span>
+        <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="PP" tone="on" size={13} />PP / MPP MRD</span>
+        <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="Pilot" tone="on" size={13} />Pilot / SOP MRD</span>
+        <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="PP" tone="off" size={13} />after the next MRD</span>
+        <span className="text-[var(--color-muted)]">(smaller = MRD sub-type)</span>
         <span className="inline-flex items-center gap-1"><span className="inline-block h-3.5 w-7 rounded border border-blue-400 bg-blue-100" />Planned (box)</span>
         <span className="inline-flex items-center gap-1"><span className="inline-block h-3.5 w-7 rounded border border-dashed border-blue-400 bg-blue-50" />Planned · system window (no vendor plan)</span>
         <span className="inline-flex items-center gap-1"><span className="inline-block h-1.5 w-7 rounded-full bg-emerald-500" />Actual strip · done</span>
@@ -125,16 +153,19 @@ export function PlanVsActual({ rows, models, msOrder }: { rows: PvaRow[]; models
                 <div className="relative" style={{ width }}>
                   {/* the line */}
                   <div className="absolute left-0 right-0 h-[3px] rounded bg-indigo-300" style={{ top: 21 }} />
-                  {l.marks.map((m, n) => {
+                  {l.marks.map((m) => {
                     const mx = x(m.date) + Math.round(px / 2)
+                    // Blue up to the lane's next MRD to come (included), grey after it.
+                    const tone: MarkTone = !l.next || m.date <= l.next ? 'on' : 'off'
+                    const tip = `${l.name} · ${m.label}: ${fmtDate(m.date)}`
                     return m.trial ? (
                       <Fragment key={m.key}>
-                        <div title={`${l.name} · ${m.label}: ${fmtDate(m.date)}`} className="absolute h-3.5 w-3.5 rotate-45 bg-indigo-600 ring-2 ring-white" style={{ left: mx - 7, top: 16 }} data-msil-trial={m.label} />
-                        <span className="absolute -translate-x-1/2 whitespace-nowrap text-[10px] font-bold text-indigo-800" style={{ left: mx, top: 1 }}>{m.label}</span>
-                        <span className="absolute -translate-x-1/2 whitespace-nowrap text-[9px] text-indigo-700" style={{ left: mx, top: 32 }}>{fmtDate(m.date).replace(/ \d{4}$/, '')}</span>
+                        <div title={tip} className="absolute" style={{ left: mx - 8, top: 14 }} data-msil-trial={m.label}><MsilMarkIcon ms={m.ms} tone={tone} /></div>
+                        <span className={`absolute -translate-x-1/2 whitespace-nowrap text-[10px] font-bold ${tone === 'on' ? 'text-[#2153f5]' : 'text-[#475467]'}`} style={{ left: mx, top: 1 }}>{m.label}</span>
+                        <span className="absolute -translate-x-1/2 whitespace-nowrap text-[9px] text-[#475467]" style={{ left: mx, top: 32 }}>{fmtDate(m.date).replace(/ \d{4}$/, '')}</span>
                       </Fragment>
                     ) : (
-                      <div key={m.key} title={`${l.name} · ${m.label}: ${fmtDate(m.date)}`} className="absolute h-2 w-2 rounded-full bg-sky-500 ring-1 ring-white" style={{ left: mx - 4, top: 19 + (n % 2 ? 0 : 0) }} data-msil-sub={m.label} />
+                      <div key={m.key} title={tip} className="absolute" style={{ left: mx - 6, top: 16 }} data-msil-sub={m.label}><MsilMarkIcon ms={m.ms} tone={tone} size={12} /></div>
                     )
                   })}
                 </div>

@@ -3,6 +3,10 @@ import type { PersonaId } from '../store/personaStore'
 import { picLabel, SIC_BY_SECTION, vendorLabel } from '../domain/people'
 import { makeEntryId } from '../domain'
 import { subTypeMrdKey, deriveTechnicalCategory } from '../domain/timelineCatalog'
+import { applyCalcFields, cascadeRisk, deviationPending, deviationStage, evaluateFieldStates, raisedAnswers, RULE_TODAY, type CascadeRisk, type DeviationStage } from './rules'
+import type { RuleExtra } from './rules'
+export * from './rules'
+export * from './saveRules'
 import type {
   PicAssignment,
   PartRelease,
@@ -226,39 +230,65 @@ export function rowsFromCount(
   sourceRows: unknown,
   d: { countColumn: string; labelColumn: string; targetLabelColumn: string }
 ): Record<string, any>[] {
-  const rows: Record<string, any>[] = Array.isArray(sourceRows) ? sourceRows : []
+  // Source is a plain number field (e.g. "Count of items rejected"): that many rows, numbered 1..n, no label.
+  if (!Array.isArray(sourceRows)) {
+    const n = Math.min(50, Math.max(0, Math.floor(Number(sourceRows) || 0)))
+    return Array.from({ length: n }, (_, i) => ({ _sl: String(i + 1) }))
+  }
+  const rows: Record<string, any>[] = sourceRows
   const out: Record<string, any>[] = []
   rows.forEach((r, ri) => {
     const n = Math.min(50, Math.max(0, Math.floor(Number(r?.[d.countColumn]) || 0)))
     const label = String(r?.[d.labelColumn] ?? '').trim() || `Category ${ri + 1}`
-    for (let p = 1; p <= n; p++) out.push({ [d.targetLabelColumn]: label, _sl: `${ri + 1}.${p}` })
+    for (let p = 1; p <= n; p++) out.push({ ...(d.targetLabelColumn ? { [d.targetLabelColumn]: label } : {}), _sl: `${ri + 1}.${p}` })
   })
   return out
+}
+/**
+ * Column map of an `activity`-derived table: this table's column → the source column. Configured map, or (absent)
+ * every column of this table that the source also has, under the same key.
+ */
+export function activityColumnMap(d: { columns?: Record<string, string> }, targetColumns: string[], sourceColumns: string[]): Record<string, string> {
+  if (d.columns && Object.keys(d.columns).length) return d.columns
+  return Object.fromEntries(targetColumns.filter((k) => sourceColumns.includes(k)).map((k) => [k, k]))
+}
+/**
+ * Rows of an `activity`-derived table for one part, from the source table's rows: mapped by the configured (or
+ * same-key) column map. `key` = the column rows are matched on when merging with what was already entered.
+ */
+export function pulledTableRows(field: FieldDefinition, activities: ActivityDefinition[], sourceRows: unknown): { rows: Record<string, any>[]; key: string } {
+  const d = field.derivedRows
+  if (!d || d.from !== 'activity') return { rows: [], key: 'code' }
+  const srcField = activities.find((a) => a.id === d.activityId)?.fields.find((t) => t.key === d.fieldKey)
+  const first = Array.isArray(sourceRows) && sourceRows[0] ? Object.keys(sourceRows[0]) : []
+  const map = activityColumnMap(d, (field.columns ?? []).map((c) => c.key), srcField?.columns?.map((c) => c.key) ?? first)
+  return { rows: rowsFromActivityTable(sourceRows, d.where, map), key: Object.keys(map)[0] ?? 'code' }
 }
 /** The rows an `activity`-derived table should show, taken from the source activity's table values. */
 export function rowsFromActivityTable(
   sourceRows: unknown,
-  where: { column: string; equals: string },
-  columnKeys: string[]
+  where: { column: string; equals: string } | undefined,
+  map: Record<string, string>
 ): Record<string, any>[] {
   const rows: Record<string, any>[] = Array.isArray(sourceRows) ? sourceRows : []
   return rows
-    .filter((r) => r?.[where.column] === where.equals)
-    .map((r) => Object.fromEntries(columnKeys.filter((k) => k in r).map((k) => [k, r[k]])))
+    .filter((r) => !where?.column || String(r?.[where.column] ?? '') === where.equals)
+    .map((r) => Object.fromEntries(Object.entries(map).filter(([, src]) => src in (r ?? {})).map(([to, src]) => [to, r[src]])))
 }
 /** One broken validation rule (for a table-row rule, `rowLabel` is the row's Sl. number). */
 export interface RuleViolation {
   ruleId: string
   message: string
   rowLabel?: string
+  severity?: 'block' | 'warn'
 }
 const isBlank = (v: unknown) => v === undefined || v === null || v === ''
 const num = (v: unknown) => (isBlank(v) ? 0 : Number(v) || 0)
-const OP_TEXT: Record<ValidationRule['op'], string> = { '=': 'must equal', '<=': 'must not be more than', '>=': 'must be at least' }
+const OP_TEXT: Record<ValidationRule['op'], string> = { '=': 'must equal', '<=': 'must not be more than', '>=': 'must be at least', '<': 'must be less than', '>': 'must be more than' }
 const fmtNum = (n: number) => String(Math.round(n * 1e6) / 1e6)
 function holds(op: ValidationRule['op'], l: number, r: number): boolean {
   const eps = 1e-9
-  return op === '=' ? Math.abs(l - r) < eps : op === '<=' ? l <= r + eps : l >= r - eps
+  return op === '=' ? Math.abs(l - r) < eps : op === '<=' ? l <= r + eps : op === '>=' ? l >= r - eps : op === '<' ? l < r - eps : l > r + eps
 }
 /**
  * Checks the activity's sum-matching validation rules against the entered values. Rules that reference a hidden
@@ -277,10 +307,13 @@ export function evaluateValidationRules(
     return `${f?.columns?.find((c) => c.key === col)?.label ?? col}`
   }
   for (const rule of def.validationRules ?? []) {
+    if (rule.type && rule.type !== 'sum') continue // field checks are run by evaluateFieldChecks
     if (rule.left.length === 0 || rule.right.length === 0) continue
+    // A custom message may carry {left} / {right}: the two sides' values.
     const sentence = (lv: number, rv: number, cols?: (k: string) => string) =>
-      rule.message ||
-      `${rule.left.map(cols ?? labelOf).join(' + ')} (${fmtNum(lv)}) ${OP_TEXT[rule.op]} ${rule.right.map(cols ?? labelOf).join(' + ')} (${fmtNum(rv)})`
+      rule.message
+        ? rule.message.replace(/\{left\}/g, fmtNum(lv)).replace(/\{right\}/g, fmtNum(rv))
+        : `${rule.left.map(cols ?? labelOf).join(' + ')} (${fmtNum(lv)}) ${OP_TEXT[rule.op]} ${rule.right.map(cols ?? labelOf).join(' + ')} (${fmtNum(rv)})`
     if (rule.scope === 'fields') {
       const keys = [...rule.left, ...rule.right]
       if (keys.some((k) => visibility?.[k.split('.')[0]]?.visible === false)) continue
@@ -302,13 +335,16 @@ export function evaluateValidationRules(
       const table = def.fields.find((f) => f.key === tableKey)
       const colLabel = (k: string) => table?.columns?.find((c) => c.key === k)?.label ?? k
       const rows: Record<string, any>[] = Array.isArray(values[tableKey]) ? values[tableKey] : []
+      // A row is named by its first text column (e.g. its category), else its Sl. number.
+      const nameCol = table?.columns?.find((c) => c.type === 'text' || c.type === 'dropdown')?.key
       rows.forEach((row, i) => {
-        const keys = [...rule.left, ...rule.right]
-        if (keys.every((k) => isBlank(row?.[k]))) return
+        // Nothing entered on the row's left side yet (e.g. a pulled total waiting for its split): not checked yet.
+        if (rule.left.every((k) => isBlank(row?.[k]))) return
         const lv = rule.left.reduce((t, k) => t + num(row?.[k]), 0)
         const rv = rule.right.reduce((t, k) => t + num(row?.[k]), 0)
         if (!holds(rule.op, lv, rv)) {
-          out.push({ ruleId: rule.id, rowLabel: String(row?._sl ?? i + 1), message: sentence(lv, rv, colLabel) })
+          const name = nameCol && !isBlank(row?.[nameCol]) ? String(row[nameCol]) : `Row ${row?._sl ?? i + 1}`
+          out.push({ ruleId: rule.id, rowLabel: name, message: `${name}: ${sentence(lv, rv, colLabel)}` })
         }
       })
     }
@@ -316,136 +352,35 @@ export function evaluateValidationRules(
   return out
 }
 /**
- * Evaluates conditional mandatory and visibility rules for fields based on current entry values.
+ * Visibility / mandatory state of every field. Runs the generic condition rules (C1) in `./rules`;
+ * old single-condition `conditionalRules` are converted on the fly, so saved activities behave the same.
  */
 export function evaluateConditionalRules(
   fields: FieldDefinition[],
-  values: Record<string, any>
-): Record<string, { visible: boolean; mandatory: boolean }> {
-  const result: Record<string, { visible: boolean; mandatory: boolean }> = {}
-
-  // Initialize with field defaults
-  for (const field of fields) {
-    result[field.key] = {
-      visible: true,
-      mandatory: field.mandatory,
-    }
-  }
-
-  // Process conditional rules
-  for (const field of fields) {
-    if (!field.conditionalRules || field.conditionalRules.length === 0) {
-      continue
-    }
-
-    for (const rule of field.conditionalRules) {
-      const depVal = values[rule.dependsOn]
-      let isMatch = false
-
-      // Safely check if value is empty/undefined
-      const depValStr = depVal === undefined || depVal === null ? '' : String(depVal)
-
-      switch (rule.operator) {
-        case 'equals':
-          isMatch = depValStr === String(rule.value)
-          break
-        case 'notEquals':
-          isMatch = depValStr !== String(rule.value)
-          break
-        case 'greaterThan':
-          isMatch = Number(depVal) > Number(rule.value)
-          break
-        case 'lessThan':
-          isMatch = Number(depVal) < Number(rule.value)
-          break
-        case 'contains':
-          if (Array.isArray(depVal)) {
-            isMatch = depVal.includes(rule.value)
-          } else {
-            isMatch = depValStr.includes(String(rule.value))
-          }
-          break
-      }
-
-      if (isMatch) {
-        if (rule.action === 'show') {
-          result[field.key].visible = true
-        } else if (rule.action === 'hide') {
-          result[field.key].visible = false
-        } else if (rule.action === 'makeMandatory') {
-          result[field.key].mandatory = true
-        } else if (rule.action === 'makeOptional') {
-          result[field.key].mandatory = false
-        }
-      } else {
-        // If the matching condition is not met, revert behavior or use default
-        if (rule.action === 'show') {
-          result[field.key].visible = false
-        } else if (rule.action === 'makeMandatory') {
-          result[field.key].mandatory = field.mandatory
-        }
-      }
-    }
-  }
-
-  // SOP Readiness (#12) specific rule: any "Pending" or "NG" fields make remarks and target date mandatory.
-  const isSopReadinessPendingOrNg =
-    values['ppvt'] === 'Pending' ||
-    values['tool_readiness'] === 'N' ||
-    values['line_readiness'] === 'Pending' ||
-    values['tier2_parts'] === 'NG' ||
-    values['tier2_capacity'] === 'NG' ||
-    values['tier2_ifm'] === 'NG' ||
-    values['ecn_implementation'] === 'Pending' ||
-    values['pre_ecn_disposal'] === 'Pending' ||
-    values['packing'] === 'N' ||
-    values['ifm_station'] === 'N' ||
-    values['spare_kit'] === 'N' ||
-    values['set_part_drawing'] === 'N'
-
-  if (isSopReadinessPendingOrNg) {
-    if (result['remarks']) {
-      result['remarks'].mandatory = true
-      result['remarks'].visible = true
-    }
-    if (result['target_date']) {
-      result['target_date'].mandatory = true
-      result['target_date'].visible = true
-    }
-  }
-
-  return result
+  values: Record<string, any>,
+  extra?: RuleExtra & { def?: Pick<ActivityDefinition, 'parameters'> }
+): Record<string, { visible: boolean; mandatory: boolean; readOnly: boolean }> {
+  return evaluateFieldStates(fields, values, extra)
 }
 
 /**
- * Evaluates pure calculated/derived fields.
+ * Evaluates calculated fields. Count / sum fields are built in; every other calculation is the field's own `calc`
+ * table (C2) with an optional role override (C5), run by the generic engine in `./rules`.
  *
- * @param milestoneMrd The MRD (YYYY-MM-DD) of the instance's milestone for the part's model,
- *   or undefined when blank. MRD-derived fields (target_date_msil, planned_start_system,
- *   planned_finish_system, otop_target_date, actual_date_beyond_mrd) are cleared while the
- *   MRD is blank; otop_delay_cases is then calculated from the actual date only.
+ * @param milestoneMrd The MRD (YYYY-MM-DD) of the instance's milestone for the part's model, or undefined when blank.
  */
 export function evaluateCalculatedFields(
   def: ActivityDefinition,
   values: Record<string, any>,
   part: PartRecord,
   milestoneMrd: string | undefined,
-  _currentDate?: string
+  currentDate?: string,
+  extra?: RuleExtra
 ): Record<string, any> {
   const updatedValues = { ...values }
 
-  /** Sets key to MRD + offset days, or removes it while the MRD is blank. */
-  const setFromMrd = (key: string, offset: number) => {
-    if (milestoneMrd) {
-      updatedValues[key] = addDays(milestoneMrd, offset)
-    } else {
-      delete updatedValues[key]
-    }
-  }
-
   for (const field of def.fields) {
     if (field.source !== 'calculated') continue
-
     const key = field.key
     // Count of table rows matching a value. Data-only counts are fed per part (see overlayFeed), not recomputed here.
     if (field.countRows && !field.dataOnly) {
@@ -455,56 +390,20 @@ export function evaluateCalculatedFields(
       continue
     }
 
-    // PP #1: Target date – MSIL drawing (Date as per MRD)
-    if (def.id === 'pp-1' && key === 'target_date_msil_drawing') {
-      setFromMrd(key, 0)
-    }
-
-    // PP #2: "Spec meeting not applicable" when Tech and Process meeting status are both N;
-    // "Data update pending" when both are blank.
-    if (def.id === 'pp-2' && (key === 'spec_meeting_not_applicable' || key === 'data_update_pending')) {
-      const tech = updatedValues['tech_meeting_status'] ?? ''
-      const proc = updatedValues['process_meeting'] ?? ''
-      updatedValues[key] = key === 'spec_meeting_not_applicable' ? tech === 'N' && proc === 'N' : tech === '' && proc === ''
-    }
-    // PP #10: Accuracy % = OK parameters ÷ total parameters × 100, one decimal.
-    if (def.id === 'pp-10' && key === 'accuracy') {
-      const total = Number(updatedValues['total_parameters'])
-      const ok = Number(updatedValues['ok_parameters'])
-      if (total > 0 && Number.isFinite(ok) && updatedValues['ok_parameters'] !== '' && updatedValues['ok_parameters'] != null) {
-        updatedValues[key] = Math.round((ok / total) * 1000) / 10
-      } else {
-        delete updatedValues[key]
-      }
-    }
-    // PP #11: a correction timeline later than the MRD is flagged.
-    if (def.id === 'pp-11' && key === 'correction_beyond_mrd') {
-      const rows: any[] = Array.isArray(updatedValues['ng_rows']) ? updatedValues['ng_rows'] : []
-      updatedValues[key] = !!milestoneMrd && rows.some((r) => r?.date && r.date > milestoneMrd)
-    }
-    // MPP #1: OTOP status (OTOP once the vendor has an actual end date) and actual-date-beyond-MRD flag.
-    // Planned/actual dates are vendor-entered in the client spreadsheet, so only the derived fields compute here.
-    if (def.id === 'mpp-1') {
-      const actual = updatedValues['otop_actual_end_date']
-      if (key === 'otop_status') {
-        updatedValues[key] = actual ? 'OTOP' : 'Non-OTOP'
-      } else if (key === 'actual_date_beyond_mrd') {
-        updatedValues[key] = actual && milestoneMrd && actual > milestoneMrd ? 'Y' : 'N'
-      }
-    }
-
-    // PP OT status: Tool Trial Status is "Done" once the Tool Trial Actual Date is filled, otherwise "Pending".
-    if (def.id === 'pp-9' && key === 'tool_trial_status') {
-      updatedValues[key] = updatedValues['tool_trial_actual_date'] ? 'Done' : 'Pending'
-    }
-    // Pilot/SOP #15: Applicability – A / AR / A/AR / F
-    if (def.id === 'pilot-15' && key === 'applicability_a_ar_a_ar_f') {
-      const isApplicableCat = ['A', 'AR', 'A/AR', 'F'].includes(part.department || '')
-      updatedValues[key] = isApplicableCat ? 'Y' : 'N'
+    // Total of a number column over all rows of a table (e.g. the Agree column of the SOR categories).
+    if (field.sumRows) {
+      const s = field.sumRows
+      const rows: Record<string, any>[] = Array.isArray(updatedValues[s.tableField]) ? updatedValues[s.tableField] : []
+      updatedValues[key] = rows.reduce((t, r) => t + (Number(r?.[s.column]) || 0), 0)
     }
   }
 
-  return updatedValues
+  // Pilot/SOP #15: Applicability – A / AR / A/AR / F (target-only; not part of the source engine)
+  if (def.id === 'pilot-15' && def.fields.some((f) => f.key === 'applicability_a_ar_a_ar_f' && f.source === 'calculated')) {
+    updatedValues['applicability_a_ar_a_ar_f'] = ['A', 'AR', 'A/AR', 'F'].includes(part.department || '') ? 'Y' : 'N'
+  }
+
+  return applyCalcFields(def, updatedValues, { ...extra, mrd: milestoneMrd, today: currentDate ?? extra?.today, part: part as unknown as Record<string, any> })
 }
 
 /**
@@ -513,7 +412,7 @@ export function evaluateCalculatedFields(
  */
 export function actionRyg(
   action: { status: ActionStatus; targetDate?: string },
-  currentDate: string = '2026-10-15'
+  currentDate: string = RULE_TODAY
 ): RygResult {
   if (action.status === 'Done') return 'Green'
   if (!action.targetDate) return 'Grey'
@@ -530,7 +429,7 @@ export function actionRyg(
 /** Rollup of an entry's actions for badges: totals, open/done counts and how many are overdue. */
 export function summarizeActions(
   actions: Action[] | undefined,
-  currentDate: string = '2026-10-15'
+  currentDate: string = RULE_TODAY
 ): { total: number; open: number; done: number; overdue: number } {
   const list = actions ?? []
   let open = 0
@@ -727,7 +626,7 @@ export function transitionEntry(
       })
     }
   } else if (action === 'Send back') {
-    if (entry.validationState === 'Submitted') {
+    if (entry.validationState === 'Submitted' || entry.validationState === 'Approved') {
       updatedEntry.validationState = 'Sent back'
       updatedEntry.currentStepIndex = 0
       updatedEntry.history.push({
@@ -889,12 +788,13 @@ export function generateDashboardConfig(def: ActivityDefinition): DashboardConfi
   // (for example Available vs Not available). Clicking a segment filters the dashboard to that Model's parts with that value.
   const valueFields = def.fields.filter((f) => f.showOnDashboard && (f.type === 'dropdown' || f.type === 'yesNo'))
   // Each number field shown on the dashboard (e.g. Tier-2 Red count) gets a total-by-model bar chart.
-  const numberFields = def.fields.filter((f) => f.showOnDashboard && f.type === 'number')
+  // (A percentage has its gauge above; summing it per model would mean nothing.)
+  const numberFields = def.fields.filter((f) => f.showOnDashboard && f.type === 'number' && f.kpiRole !== 'percentage')
   numberFields.forEach((field, i) => {
     widgets.push({
       id: `widget-total-${field.key}-${def.id}`,
       type: 'chart',
-      title: `Total ${field.label} by Model`,
+      title: `${/^total\b/i.test(field.label) ? field.label : `Total ${field.label}`} by Model`,
       grid: { x: (i % 2) * 6, y: yOffset + 100 + Math.floor(i / 2) * 4, w: 6, h: 4 },
       props: { measure: 'sum', measureField: field.key, groupBy: 'model', display: 'bar' }
     })
@@ -1018,6 +918,37 @@ export interface FilteredInstance {
    * work lists leave it out (the activity is worked on the main part).
    */
   bundledTo?: string
+  /** A date is beyond MRD and the PIC answered "Deviation raised" = No: the activity stays open as "Deviation pending". */
+  deviationPending?: boolean
+  /** Where a required deviation stands (to raise / approval pending / …); undefined when none is required. */
+  deviationStage?: DeviationStage
+  /** At risk from a cascading delay (its own late step, or an upstream activity's of the same part); not when approved. */
+  atRisk?: { days: number; from: string; activity: string }
+}
+
+/** "Deviation pending" for one entry (cheap check first: the "Deviation raised" answer is No). */
+export function entryDeviationPending(act: ActivityDefinition, entry: ActivityEntry | undefined, mrd: string | undefined, part: PartRecord, today: string): boolean {
+  const d = act.deviation
+  if (!d?.raisedField || !entry || entry.values?.[d.raisedField] !== raisedAnswers(d).no) return false
+  const extra: RuleExtra = { mrd, today, part: part as unknown as Record<string, any> }
+  return deviationPending(act, applyCalcFields(act, entry.values ?? {}, extra), extra)
+}
+
+/** Where the entry's required deviation stands (see rules.deviationStage). */
+export function entryDeviationStage(act: ActivityDefinition, entry: ActivityEntry | undefined, mrd: string | undefined, part: PartRecord, today: string): DeviationStage | undefined {
+  if (!act.deviation || !entry) return undefined
+  const extra: RuleExtra = { mrd, today, part: part as unknown as Record<string, any> }
+  return deviationStage(act, applyCalcFields(act, entry.values ?? {}, extra), extra)
+}
+
+/**
+ * How often the entry came back to its filler (every "Sent back" in its history, by a reviewer or by the system for a
+ * new round), with the latest send-back's comment. `flow` = the submission the entry is on (1 = first).
+ */
+export function entryReturns(entry: Pick<ActivityEntry, 'history'> | undefined): { returns: number; flow: number; lastComment?: string; lastAt?: string } {
+  const backs = (entry?.history ?? []).filter((h) => h.action === 'Sent back')
+  const last = backs[backs.length - 1]
+  return { returns: backs.length, flow: backs.length + 1, lastComment: last?.comment, lastAt: last?.timestamp }
 }
 /** A bundled part's activity that follows its main part (worked there, so not a separate task). */
 export const followsMainPart = (i: { bundledTo?: string }) => !!i.bundledTo
@@ -1055,9 +986,25 @@ export function getFilteredData(
   models: ModelRecord[],
   filters: GlobalFilters,
   targetActivityId: string | 'overview',
-  currentDate: string = '2026-10-15'
+  currentDate: string = RULE_TODAY
 ): FilteredInstance[] {
   const result: FilteredInstance[] = []
+  // Cascading delays (ActivityDefinition.cascade): per part, the late upstream activities and what they push.
+  const risks = new Map<string, { days: number; from: string; activity: string }>()
+  const partByNo = new Map(parts.map((p) => [p.partNo, p]))
+  for (const act of activities.filter((a) => a.cascade?.steps.length)) {
+    for (const e of entries.filter((x) => x.activityId === act.id && !x.notApplicable)) {
+      const part = partByNo.get(e.partNo)
+      if (!part) continue
+      const r: CascadeRisk | undefined = cascadeRisk(act, applyCalcFields(act, e.values ?? {}, { part: part as unknown as Record<string, any>, today: currentDate }))
+      if (!r) continue
+      const info = { days: r.days, from: r.from, activity: act.name }
+      for (const id of [act.id, ...(act.cascade!.downstream ?? [])]) {
+        const k = `${e.partNo}|${id}`
+        if ((risks.get(k)?.days ?? 0) < r.days) risks.set(k, info)
+      }
+    }
+  }
 
   for (const row of templateRows) {
     const act = activities.find((a) => a.id === row.activityId)
@@ -1121,6 +1068,9 @@ export function getFilteredData(
         status: entry && !entry.feedOnly ? entry.validationState : 'NotStarted',
         notApplicable,
         bundledTo: following ? mainNo : undefined,
+        deviationPending: !notApplicable && !filters.hideDeviations && entryDeviationPending(act, entry, getMilestoneMrd(model, row.milestoneId), p, currentDate),
+        deviationStage: notApplicable || filters.hideDeviations ? undefined : entryDeviationStage(act, entry, getMilestoneMrd(model, row.milestoneId), p, currentDate),
+        atRisk: notApplicable || entry?.validationState === 'Approved' ? undefined : risks.get(`${p.partNo}|${act.id}`)
       }
       if (!matchesInstanceFilters(inst, filters)) continue
       result.push(inst)
@@ -1142,7 +1092,7 @@ export function aggregateWidgetData(
   models: ModelRecord[],
   filters: GlobalFilters,
   targetActivityId: string | 'overview',
-  currentDate: string = '2026-10-15'
+  currentDate: string = RULE_TODAY
 ): any {
   const filteredData = getFilteredData(
     entries,
@@ -1323,6 +1273,28 @@ export function aggregateWidgetData(
 
   if (widget.type === 'trend') {
     const monthlyGroups: Record<string, { label: string; Planned: number; Actual: number }> = {}
+    const bucket = (date: string) => {
+      const monthLabel = date.substring(0, 7)
+      if (!monthlyGroups[monthLabel]) {
+        const dateObj = parseDate(date)
+        monthlyGroups[monthLabel] = { label: isNaN(dateObj.getTime()) ? monthLabel : dateObj.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }), Planned: 0, Actual: 0 }
+      }
+      return monthlyGroups[monthLabel]
+    }
+    // Plan vs actual on two date fields of the activity (e.g. OT planned date vs actual OT date): parts planned per
+    // month on the first, parts actually done per month on the second (client point 186).
+    const pf = widget.props?.plannedField as string | undefined
+    const af = widget.props?.actualField as string | undefined
+    if (pf && af) {
+      const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)
+      for (const d of filteredData) {
+        if (d.notApplicable || !d.entry) continue
+        const v = applyCalcFields(d.activity, d.entry.values ?? {}, { mrd: getMilestoneMrd(d.model, d.row.milestoneId), part: d.part as unknown as Record<string, any> })
+        if (isDate(v[pf])) bucket(String(v[pf])).Planned++
+        if (isDate(v[af])) bucket(String(v[af])).Actual++
+      }
+      return Object.keys(monthlyGroups).sort().map((key) => monthlyGroups[key])
+    }
 
     for (const d of filteredData) {
       if (d.dates.status === 'awaitingMrd' || d.notApplicable) continue // No date, or not applicable: not on the timeline
@@ -1414,6 +1386,7 @@ export const STATUS_LABELS: Record<string, string> = {
   Submitted: 'Submitted',
   'Sent back': 'Sent back',
   Approved: 'Approved',
+  DeviationPending: 'Deviation pending',
   NA: 'Not applicable'
 }
 const STATUS_COLORS: Record<string, string> = {
@@ -1422,6 +1395,7 @@ const STATUS_COLORS: Record<string, string> = {
   Submitted: '#fb923c',
   'Sent back': '#f87171',
   Approved: '#4ade80',
+  DeviationPending: '#b45309',
   NA: '#94a3b8'
 }
 export const RYG_LABELS: Record<string, string> = {
@@ -1510,7 +1484,7 @@ function instanceValues(inst: FilteredInstance): Record<string, any> {
 
 /** The engine's group key for a status: 'NA' for Not applicable, else the entry state ('NotStarted' if no entry). */
 function statusKey(inst: FilteredInstance): string {
-  return inst.notApplicable ? 'NA' : inst.status
+  return inst.notApplicable ? 'NA' : inst.deviationPending ? 'DeviationPending' : inst.status
 }
 
 /** Percent bands shared by the accuracy gauge and the field filter, so a clicked band selects exactly its parts. */
@@ -1801,7 +1775,7 @@ export function crossActivityPoints(
   activityIds: string[],
   commonality: 'model' | 'part',
   commonalityValue: string,
-  currentDate: string = '2026-10-15'
+  currentDate: string = RULE_TODAY
 ): CrossPoint[] {
   const all = getFilteredData(
     entries,
@@ -1904,14 +1878,14 @@ export function computeCrossWidget(
     const isRyg = plot.kind === 'ryg'
     const order = isRyg
       ? ['Green', 'Yellow', 'Red', 'Grey', 'NA']
-      : ['NotStarted', 'Draft', 'Submitted', 'Sent back', 'Approved', 'NA']
+      : ['NotStarted', 'Draft', 'Submitted', 'Sent back', 'DeviationPending', 'Approved', 'NA']
     const colorsMap = isRyg ? RYG_COLORS : STATUS_COLORS
     const labels = isRyg ? RYG_LABELS : STATUS_LABELS
     const rows: CrossRow[] = points.map((p) => {
       const segments: Record<string, number> = {}
       for (const key of order) segments[key] = 0
       for (const inst of p.instances) {
-        const k = isRyg ? inst.ryg : inst.notApplicable ? 'NA' : inst.status
+        const k = isRyg ? inst.ryg : statusKey(inst)
         segments[k] = (segments[k] ?? 0) + 1
       }
       return { key: p.key, name: p.name, activityName: p.activityName, milestoneId: p.milestoneId, segments }
@@ -2037,7 +2011,7 @@ export function buildPicLoads(
   templateRows: TemplateRow[],
   models: ModelRecord[],
   assignments: PicAssignment[],
-  currentDate: string = '2026-10-15'
+  currentDate: string = RULE_TODAY
 ): PicLoad[] {
   const all = getFilteredData(
     entries,
@@ -2087,7 +2061,7 @@ export function visitCoverage(
   parts: PartRecord[],
   assignments: PicAssignment[],
   vendorInfo: VendorInfo[],
-  currentDate: string = '2026-10-15'
+  currentDate: string = RULE_TODAY
 ): {
   location: string
   sameVendorOtherParts: { part: PartRecord; owner: string }[]
@@ -2121,22 +2095,24 @@ export function visitCoverage(
 // Upcoming (to-do, on time) · Completed (approved) · Delayed (overdue, not approved) · NG (sent back).
 // ---------------------------------------------------------------------------------------------------------------
 
-export type WorkBucket = 'Upcoming' | 'Completed' | 'Delayed' | 'NG'
+export type WorkBucket = 'Upcoming' | 'Completed' | 'Delayed' | 'NG' | 'Deviation pending'
 
-export const WORK_BUCKETS: WorkBucket[] = ['Upcoming', 'Completed', 'Delayed', 'NG']
+export const WORK_BUCKETS: WorkBucket[] = ['Upcoming', 'Completed', 'Delayed', 'NG', 'Deviation pending']
 
 export const WORK_BUCKET_COLORS: Record<WorkBucket, string> = {
   Upcoming: '#2153f5', // blue  — still to do, on time
   Completed: '#10b981', // green — approved
   Delayed: '#f59e0b', // amber — overdue, not done
-  NG: '#ef4444' // red   — sent back / not good, needs rework
+  NG: '#ef4444', // red   — sent back / not good, needs rework
+  'Deviation pending': '#b45309' // brown — beyond MRD, deviation not raised yet
 }
 
 export const WORK_BUCKET_DESC: Record<WorkBucket, string> = {
   Upcoming: 'On track and still to do',
   Completed: 'Approved',
   Delayed: 'Past due date, not yet approved',
-  NG: 'Sent back — needs rework'
+  NG: 'Sent back — needs rework',
+  'Deviation pending': 'Beyond MRD, E-Doc deviation not raised yet'
 }
 
 /**
@@ -2149,6 +2125,7 @@ export const WORK_BUCKET_DESC: Record<WorkBucket, string> = {
  */
 export function workBucket(inst: FilteredInstance): WorkBucket | null {
   if (inst.notApplicable) return null
+  if (inst.deviationPending) return 'Deviation pending'
   if (inst.status === 'Sent back') return 'NG'
   if (inst.status === 'Approved') return 'Completed'
   if (inst.ryg === 'Red') return 'Delayed'
@@ -2157,7 +2134,7 @@ export function workBucket(inst: FilteredInstance): WorkBucket | null {
 
 /** Totals per bucket across a set of instances. */
 export function bucketTotals(instances: FilteredInstance[]): Record<WorkBucket, number> {
-  const t: Record<WorkBucket, number> = { Upcoming: 0, Completed: 0, Delayed: 0, NG: 0 }
+  const t: Record<WorkBucket, number> = { Upcoming: 0, Completed: 0, Delayed: 0, NG: 0, 'Deviation pending': 0 }
   for (const i of instances) {
     const b = workBucket(i)
     if (b) t[b] += 1
@@ -2172,6 +2149,7 @@ export interface WorkspaceGroupRow {
   Completed: number
   Delayed: number
   NG: number
+  'Deviation pending': number
   total: number
 }
 
@@ -2192,7 +2170,7 @@ export function workspaceGroups(
     if (!b) continue
     const k = keyOf(i)
     let r = map.get(k)
-    if (!r) { r = { key: k, Upcoming: 0, Completed: 0, Delayed: 0, NG: 0, total: 0 }; map.set(k, r) }
+    if (!r) { r = { key: k, Upcoming: 0, Completed: 0, Delayed: 0, NG: 0, 'Deviation pending': 0, total: 0 }; map.set(k, r) }
     r[b] += 1
     r.total += 1
   }
@@ -2327,3 +2305,5 @@ export function flowTasks(
     end: span ? (k === tasks.length - 1 ? at(tasks.length) : at(k + 1)) : undefined,
   }))
 }
+
+export * from './rowReview'

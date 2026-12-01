@@ -377,10 +377,10 @@ export function PriorityModels({ instances, parts, className = '', selected = []
   const [pageSize, setPageSize] = useState<number>(6)
   const [page, setPage] = useState(0)
   const cards = useMemo(() => {
-    const byModel = new Map<string, { parts: Set<string>; Upcoming: number; Completed: number; Delayed: number; NG: number }>()
+    const byModel = new Map<string, { parts: Set<string>; Upcoming: number; Completed: number; Delayed: number; NG: number; 'Deviation pending': number }>()
     for (const p of parts) {
       if (stageOf.get(p.model) === 'past') continue
-      if (!byModel.has(p.model)) byModel.set(p.model, { parts: new Set(), Upcoming: 0, Completed: 0, Delayed: 0, NG: 0 })
+      if (!byModel.has(p.model)) byModel.set(p.model, { parts: new Set(), Upcoming: 0, Completed: 0, Delayed: 0, NG: 0, 'Deviation pending': 0 })
       byModel.get(p.model)!.parts.add(p.partNo)
     }
     for (const i of instances) {

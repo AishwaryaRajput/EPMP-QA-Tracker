@@ -1,7 +1,6 @@
 /**
- * TEMPORARY authoring aid: builds sample parts + sample entries from the CURRENT activity definitions, so the
- * owner can keep editing activity fields and re-populate parts that show the updated fields.
- * Used by the "Load sample parts" button (AppLayout). Remove together with that button.
+ * Sample parts + their activity entries, built from the activity definitions. The app starts with them
+ * (qaStore's initial state) and "Reset demo data" brings them back.
  */
 import { staffIdOf } from '../domain/people'
 import { makeEntryId, plannedDateOwner } from '../domain'
@@ -23,6 +22,8 @@ import type {
 } from '../domain'
 import { addDays, followsMainPart, getFilteredData, resolveInstanceDates, evaluateCalculatedFields, evaluateConditionalRules, getMilestoneMrd, rowsFromActivityTable, rowsFromCount } from '../engine'
 import { subTypeMrdKey } from '../domain/timelineCatalog'
+import { rowsToStart, ruleExtra } from '../engine/rules'
+import { newRowFor } from '../engine/rowReview'
 import { sapTier2Rows } from './index'
 import { sampleIntakeAttrs } from './partIntakeFields'
 
@@ -45,29 +46,41 @@ interface DemoPartSeed {
   main?: string
 }
 
+// Every sample part is Minda's (V1001), the vendor the Vendor persona stands for, so the vendor sees all the examples.
 const DEMO_PARTS_BASE: DemoPartSeed[] = [
 
   { partNo: '31100-M74LD0', partName: 'Headlamp Assy LH', model: 'Swift', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Lighting', pic: 'Rahul Verma', type: 'NewPart', release: 'ack' },
   { partNo: '31100-M74LD1', partName: 'Headlamp Assy RH', model: 'Swift', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Lighting', pic: 'Rahul Verma', type: 'ECN', release: 'ack' },
-  { partNo: '71811-M82P00', partName: 'Front Bumper Panel', model: 'Brezza', vendorName: 'Subros Limited', vendorCode: 'V1004', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
-  { partNo: '71811-M82P01', partName: 'Rear Bumper Panel', model: 'Brezza', vendorName: 'Subros Limited', vendorCode: 'V1004', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'wait' },
+  { partNo: '71811-M82P00', partName: 'Front Bumper Panel', model: 'Brezza', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
+  { partNo: '71811-M82P01', partName: 'Rear Bumper Panel', model: 'Brezza', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'wait' },
   { partNo: '35520-M68P00', partName: 'Door Wiring Harness', model: 'Baleno', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Electrical', pic: 'Suresh Nair', type: 'NewPart', release: 'ack' },
-  { partNo: '84701-M55R10', partName: 'Piston Pin', model: 'Dzire', vendorName: 'Bosch India', vendorCode: 'V1003', department: 'Engine', pic: 'Suresh Nair', type: 'NewPart', release: 'ack' },
-  { partNo: '95100-M82P10', partName: 'Instrument Cluster Trim', model: 'Fronx', vendorName: 'Denso India', vendorCode: 'V1002', department: 'Interior', pic: 'Anita Desai', type: 'ECN', release: 'ack' },
-  { partNo: '39100-M74F00', partName: 'Door Weatherstrip', model: 'Grand Vitara', vendorName: 'Sanden Vikas', vendorCode: 'V1005', department: 'Body', pic: 'Rahul Verma', type: 'NewPart', release: 'none' },
+  { partNo: '84701-M55R10', partName: 'Piston Pin', model: 'Dzire', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Engine', pic: 'Suresh Nair', type: 'NewPart', release: 'ack' },
+  { partNo: '95100-M82P10', partName: 'Instrument Cluster Trim', model: 'Fronx', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Interior', pic: 'Anita Desai', type: 'ECN', release: 'ack' },
+  { partNo: '39100-M74F00', partName: 'Door Weatherstrip', model: 'Grand Vitara', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Body', pic: 'Rahul Verma', type: 'NewPart', release: 'none' },
   // Pending release: new parts the PIC still has to review and release to the vendor.
   { partNo: '35650-M74T00', partName: 'Rear Combination Lamp LH', model: 'Swift', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Lighting', pic: 'Rahul Verma', type: 'NewPart', release: 'none', fresh: true },
   { partNo: '36010-M55R20', partName: 'Fog Lamp Wiring Harness', model: 'Dzire', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Electrical', pic: 'Rahul Verma', type: 'ECN', release: 'none', fresh: true },
-  { partNo: '84701-M82P20', partName: 'Door Mirror Assy RH', model: 'Brezza', vendorName: 'Subros Limited', vendorCode: 'V1004', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'none', fresh: true },
-  { partNo: '15100-M68P30', partName: 'Fuel Pump Module', model: 'Baleno', vendorName: 'Bosch India', vendorCode: 'V1003', department: 'Engine', pic: 'Suresh Nair', type: 'NewPart', release: 'none', fresh: true },
-  { partNo: '73800-M82P40', partName: 'Glove Box Assy', model: 'Fronx', vendorName: 'Denso India', vendorCode: 'V1002', department: 'Interior', pic: 'Anita Desai', type: 'ECN', release: 'none', fresh: true },
+  { partNo: '84701-M82P20', partName: 'Door Mirror Assy RH', model: 'Brezza', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'none', fresh: true },
+  { partNo: '15100-M68P30', partName: 'Fuel Pump Module', model: 'Baleno', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Engine', pic: 'Suresh Nair', type: 'NewPart', release: 'none', fresh: true },
+  { partNo: '73800-M82P40', partName: 'Glove Box Assy', model: 'Fronx', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Interior', pic: 'Anita Desai', type: 'ECN', release: 'none', fresh: true },
   // Acknowledged parts whose vendor plan has dates outside the planned window ("Vendor Plan Received for Review").
   { partNo: '31100-M74LD2', partName: 'Headlamp Levelling Unit', model: 'Swift', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Lighting', pic: 'Rahul Verma', type: 'NewPart', release: 'ack' },
-  { partNo: '71811-M82P02', partName: 'Side Cladding LH', model: 'Brezza', vendorName: 'Subros Limited', vendorCode: 'V1004', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
+  { partNo: '71811-M82P02', partName: 'Side Cladding LH', model: 'Brezza', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
   { partNo: '35520-M68P01', partName: 'Roof Wiring Harness', model: 'Baleno', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Electrical', pic: 'Suresh Nair', type: 'NewPart', release: 'ack' },
-  { partNo: '84701-M55R11', partName: 'Connecting Rod Bolt', model: 'Dzire', vendorName: 'Bosch India', vendorCode: 'V1003', department: 'Engine', pic: 'Suresh Nair', type: 'ECN', release: 'ack' },
-  { partNo: '95100-M82P11', partName: 'Centre Console Panel', model: 'Fronx', vendorName: 'Denso India', vendorCode: 'V1002', department: 'Interior', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
-  { partNo: '39100-M74F01', partName: 'Door Sill Plate', model: 'Grand Vitara', vendorName: 'Sanden Vikas', vendorCode: 'V1005', department: 'Body', pic: 'Rahul Verma', type: 'NewPart', release: 'ack' }
+  { partNo: '84701-M55R11', partName: 'Connecting Rod Bolt', model: 'Dzire', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Engine', pic: 'Suresh Nair', type: 'ECN', release: 'ack' },
+  { partNo: '95100-M82P11', partName: 'Centre Console Panel', model: 'Fronx', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Interior', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
+  { partNo: '39100-M74F01', partName: 'Door Sill Plate', model: 'Grand Vitara', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Body', pic: 'Rahul Verma', type: 'NewPart', release: 'ack' },
+  // Acknowledged parts whose PPVT confirmation is under way and on time (Upcoming): see PPVT_SAMPLES.
+  { partNo: '38500-M74K00', partName: 'Horn Assy High', model: 'Swift', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Electrical', pic: 'Suresh Nair', type: 'NewPart', release: 'ack' },
+  { partNo: '35910-M74K10', partName: 'Tail Lamp Wiring Harness', model: 'Swift', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Electrical', pic: 'Suresh Nair', type: 'NewPart', release: 'ack' },
+  { partNo: '82810-M82P30', partName: 'Outer Door Handle FR', model: 'Brezza', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
+  { partNo: '72330-M82P50', partName: 'Front Fender Liner RH', model: 'Brezza', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Body', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
+  { partNo: '17400-M55R30', partName: 'Fuel Filter Assy', model: 'Dzire', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Engine', pic: 'Suresh Nair', type: 'NewPart', release: 'ack' },
+  { partNo: '12611-M55R40', partName: 'Timing Chain Guide', model: 'Dzire', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Engine', pic: 'Suresh Nair', type: 'ECN', release: 'ack' },
+  { partNo: '74410-M82P40', partName: 'AC Centre Vent Louvre', model: 'Fronx', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Interior', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
+  { partNo: '74820-M82P60', partName: 'Cup Holder Assy', model: 'Fronx', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Interior', pic: 'Anita Desai', type: 'NewPart', release: 'ack' },
+  { partNo: '36620-M68P40', partName: 'Engine Room Harness', model: 'Baleno', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Electrical', pic: 'Suresh Nair', type: 'NewPart', release: 'ack' },
+  { partNo: '75111-M68P50', partName: 'Floor Mat Retainer Clip', model: 'Baleno', vendorName: 'Minda Industries', vendorCode: 'V1001', department: 'Interior', pic: 'Rahul Verma', type: 'NewPart', release: 'ack' }
 ]
 /** Bundled parts of a main part in DEMO_PARTS_BASE: copies of it with their own part numbers. */
 function bundle(main: string, partNos: string[]): DemoPartSeed[] {
@@ -239,7 +252,7 @@ export function buildDemoData(
             incoming = rowsFromCount(srcRows, d)
           } else {
             const src = entries.find((e) => e.activityId === d.activityId && e.partNo === part.partNo)?.values[d.fieldKey]
-            incoming = rowsFromActivityTable(src, d.where, ['code', 'name'])
+            incoming = rowsFromActivityTable(src, d.where, { code: 'code', name: 'name' })
           }
           values[f.key] = incoming.map((r, i) => ({ ...(sample[i % Math.max(sample.length, 1)] ?? {}), ...r }))
         }
@@ -381,8 +394,461 @@ export function buildDemoData(
       })
     }
   }
+  seedPpvt(entries, parts, actById, templateRows, models)
   delayReasons.push(...seedVendorDelays(entries, parts, activities, templateRows, models, partReleases, partAcks, delayReasons))
   return { parts, entries, partReleases, partAcks, delayReasons, models }
+}
+
+/** One hand-written PPVT case: the form's values (calculated fields are filled in) and where it stands in the flow. */
+interface PpvtSample {
+  partNo: string
+  values: Record<string, any>
+  state: ActivityEntry['validationState']
+  history: (pic: string) => HistoryLog[]
+}
+
+const PPVT_NEXT = 'Next verification cycle: repeat the PPVT (steps 1 and 2) and enter the fresh results.'
+const PPVT_MSIL_NG = 'MSIL PPVT check found NG: give the action plan and target date(s), then submit.'
+
+/**
+ * PPVT confirmation (sop-15) examples at every stage of the verification-cycle flow, replacing the generic sample
+ * values on these parts: just started (draft), NG being written up (draft), NG waiting for the PIC's classification or
+ * MSIL check, MSIL check NG (back to the vendor), Re-PPVT / countermeasure verification due (with the vendor), a new
+ * cycle OK waiting for the PIC's check or approval, closed cases (OK first time, OK after a new cycle, MSIL check OK),
+ * and on-time (Upcoming) cases.
+ */
+const PPVT_SAMPLES: PpvtSample[] = [
+  {
+    // Vendor scope, capacity and quality OK on the first cycle → Done, case Closed, approved.
+    partNo: '31100-M74LD0',
+    values: { msil_scope: 'Vendor scope', ppvt_self: [{ volume_current: 450, capacity_observed: 480, target_date: '2026-10-08', quality_status: 'OK' }] },
+    state: 'Approved',
+    history: (pic) => [
+      { timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved' }
+    ]
+  },
+  {
+    // Vendor scope, shared line, Both NG (600 observed vs 775 required, crimp rejections) → PIC: Re-PPVT → cycle 2 OK → Closed, approved.
+    partNo: '35520-M68P00',
+    values: {
+      msil_scope: 'Vendor scope',
+      ppvt_self: [
+        {
+          volume_current: 675, volume_other: 100, capacity_observed: 600, target_date: '2026-09-25', quality_status: 'NG',
+          capacity_issue: 'Single crimping machine is the bottleneck for both models.',
+          capacity_action_plan: 'Install a second crimping machine and train two operators.',
+          capacity_target_date: '2026-10-05',
+          quality_issue: '1. Crimp height out of spec on 4 terminals.\n2. Insulation nicked on 2 wires.',
+          quality_action_plan: 'Replace the crimp applicator; check crimp height every 2 hours.',
+          rejection_pct: 3.5,
+          quality_target_date: '2026-10-08'
+        },
+        { volume_current: 675, volume_other: 100, capacity_observed: 790, target_date: '2026-10-08', quality_status: 'OK' }
+      ],
+      reverification_cycles: [{
+        requirement: 'Re-PPVT',
+        current_status: 'Second crimping machine running from 3 Oct; new applicator fitted on 6 Oct.',
+        capacity_cm_category: 'Additional facility installed',
+        quality_concern_category: 'Process correction',
+        case_status: 'Open',
+        target_date_if_pending: '2026-10-08',
+        capacity_impl_date: '2026-10-03',
+        quality_impl_date: '2026-10-06'
+      }]
+    },
+    state: 'Approved',
+    history: (pic) => [
+      { timestamp: '2026-09-26T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-09-29T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Classified cycle 1: Re-PPVT.' },
+      { timestamp: '2026-09-29T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: PPVT_NEXT },
+      { timestamp: '2026-10-10T10:00:00Z', persona: 'Vendor', action: 'Submitted', comment: 'Cycle 2 OK: 790 / day against 775.' },
+      { timestamp: '2026-10-12T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved' }
+    ]
+  },
+  {
+    // MSIL scope: the vendor says OK, the PIC's own check is capacity NG (430 vs 520) → back to the vendor for the plan and target date.
+    partNo: '71811-M82P00',
+    values: {
+      msil_scope: 'MSIL scope',
+      ppvt_self: [{ volume_current: 520, capacity_observed: 540, target_date: '2026-10-06', quality_status: 'OK' }],
+      ppvt_msil: [{ volume_current: 520, capacity_observed: 430, quality_status: 'OK', capacity_issue: 'Paint line cycle time is 20% over plan.' }]
+    },
+    state: 'Sent back',
+    history: (pic) => [
+      { timestamp: '2026-10-07T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-10-09T15:00:00Z', persona: 'PIC', actorName: pic, action: 'Sent back', comment: PPVT_MSIL_NG }
+    ]
+  },
+  {
+    // Vendor scope, Quality NG → PIC: Re-PPVT → cycle 2 started (with the vendor), case Open.
+    partNo: '84701-M55R10',
+    values: {
+      msil_scope: 'Vendor scope',
+      ppvt_self: [
+        {
+          volume_current: 1200, capacity_observed: 1300, target_date: '2026-10-02', quality_status: 'NG',
+          quality_issue: 'Ra 0.9 µm against 0.8 µm max after grinding on 18 of 500 pins.',
+          quality_action_plan: 'Dress the grinding wheel twice as often; 100% Ra check until stable.',
+          rejection_pct: 3.6,
+          quality_target_date: '2026-10-20'
+        },
+        {}
+      ],
+      reverification_cycles: [{
+        requirement: 'Re-PPVT',
+        current_status: 'Countermeasure on trial at the vendor; Ra within limit on the last 3 lots.',
+        quality_concern_category: 'Process correction',
+        case_status: 'Open',
+        target_date_if_pending: '2026-10-20',
+        quality_impl_date: '2026-10-12'
+      }]
+    },
+    state: 'Sent back',
+    history: (pic) => [
+      { timestamp: '2026-10-03T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-10-06T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Classified cycle 1: Re-PPVT.' },
+      { timestamp: '2026-10-06T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: PPVT_NEXT }
+    ]
+  },
+  {
+    // MSIL scope, the vendor's PPVT is capacity NG with a plan → waiting for the PIC's MSIL check.
+    partNo: '95100-M82P10',
+    values: {
+      msil_scope: 'MSIL scope',
+      ppvt_self: [{
+        volume_current: 300, capacity_observed: 260, target_date: '2026-10-10', quality_status: 'OK',
+        capacity_issue: 'Mould cooling time longer than planned.',
+        capacity_action_plan: 'Fit conformal cooling inserts in the mould; add a second shift on the press.',
+        capacity_target_date: '2026-11-05'
+      }]
+    },
+    state: 'Submitted',
+    history: () => [{ timestamp: '2026-10-11T10:00:00Z', persona: 'Vendor', action: 'Submitted' }]
+  },
+  {
+    // Just started: the vendor has entered the volume and target date, nothing measured yet → Not Done, draft.
+    partNo: '31100-M74LD1',
+    values: { msil_scope: 'Vendor scope', ppvt_self: [{ volume_current: 450, target_date: '2026-10-28' }] },
+    state: 'Draft',
+    history: () => []
+  },
+  {
+    // The vendor is writing up a quality NG (no plan or target date yet), not submitted → draft, case Open.
+    partNo: '84701-M55R11',
+    values: {
+      msil_scope: 'Vendor scope',
+      ppvt_self: [{
+        volume_current: 900, capacity_observed: 950, target_date: '2026-10-12', quality_status: 'NG',
+        quality_issue: 'Thread damage on 12 bolts: thread rolling die worn.',
+        rejection_pct: 1.3
+      }]
+    },
+    state: 'Draft',
+    history: () => []
+  },
+  {
+    // Vendor scope, capacity NG twice → PIC: Re-PPVT, then Countermeasure Verification → cycle 3 started; with the vendor.
+    partNo: '31100-M74LD2',
+    values: {
+      msil_scope: 'Vendor scope',
+      ppvt_self: [
+        {
+          volume_current: 400, capacity_observed: 310, target_date: '2026-09-15', quality_status: 'OK',
+          capacity_issue: 'One aiming station for the whole line.',
+          capacity_action_plan: 'Run the aiming station on a second shift.',
+          capacity_target_date: '2026-09-28'
+        },
+        {
+          volume_current: 400, capacity_observed: 370, target_date: '2026-09-28', quality_status: 'OK',
+          capacity_issue: 'Second shift short of trained operators.',
+          capacity_action_plan: 'Add a second aiming station; train 3 more operators.',
+          capacity_target_date: '2026-10-25'
+        },
+        {}
+      ],
+      reverification_cycles: [
+        { requirement: 'Re-PPVT', current_status: 'Second shift started on 22 Sep.', capacity_cm_category: 'Additional working hours (not three shifts)', case_status: 'Open', target_date_if_pending: '2026-09-28', capacity_impl_date: '2026-09-22' },
+        { requirement: 'Countermeasure Verification', current_status: 'Second aiming station ordered; delivery 18 Oct.', capacity_cm_category: 'Additional facility installed', case_status: 'Open', target_date_if_pending: '2026-10-25' }
+      ]
+    },
+    state: 'Sent back',
+    history: (pic) => [
+      { timestamp: '2026-09-16T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-09-18T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Classified cycle 1: Re-PPVT.' },
+      { timestamp: '2026-09-18T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: PPVT_NEXT },
+      { timestamp: '2026-09-29T10:00:00Z', persona: 'Vendor', action: 'Submitted', comment: 'Cycle 2: 370 / day, still capacity NG.' },
+      { timestamp: '2026-10-01T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Classified cycle 2: Countermeasure Verification.' },
+      { timestamp: '2026-10-01T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: PPVT_NEXT }
+    ]
+  },
+  {
+    // MSIL scope: the vendor says quality NG, the PIC's own check is OK → the PIC's result is final: Closed, to approve.
+    partNo: '71811-M82P02',
+    values: {
+      msil_scope: 'MSIL scope',
+      ppvt_self: [{
+        volume_current: 350, capacity_observed: 380, target_date: '2026-10-05', quality_status: 'NG',
+        quality_issue: 'Gloss below the limit sample on the lower edge of 6 claddings.',
+        quality_action_plan: 'Raise mould temperature by 5 °C; check gloss each hour.',
+        rejection_pct: 1.7,
+        quality_target_date: '2026-10-18'
+      }],
+      ppvt_msil: [{ volume_current: 350, capacity_observed: 380, quality_status: 'OK' }]
+    },
+    state: 'Submitted',
+    history: (pic) => [
+      { timestamp: '2026-10-06T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-10-08T14:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'MSIL PPVT check: OK at 380 / day; gloss within the limit sample.' }
+    ]
+  },
+  {
+    // Vendor scope, capacity NG → PIC: Countermeasure Verification → cycle 2 OK, submitted: Closed, waiting for the PIC to approve.
+    partNo: '35520-M68P01',
+    values: {
+      msil_scope: 'Vendor scope',
+      ppvt_self: [
+        {
+          volume_current: 500, capacity_observed: 440, target_date: '2026-09-30', quality_status: 'OK',
+          capacity_issue: 'Manual taping on the main branch.',
+          capacity_action_plan: 'Bring in a semi-automatic taping machine.',
+          capacity_target_date: '2026-10-12'
+        },
+        { volume_current: 500, capacity_observed: 520, target_date: '2026-10-12', quality_status: 'OK' }
+      ],
+      reverification_cycles: [{
+        requirement: 'Countermeasure Verification',
+        current_status: 'Taping machine installed on 9 Oct.',
+        capacity_cm_category: 'Additional facility installed',
+        case_status: 'Open',
+        target_date_if_pending: '2026-10-12',
+        capacity_impl_date: '2026-10-09'
+      }]
+    },
+    state: 'Submitted',
+    history: (pic) => [
+      { timestamp: '2026-10-01T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-10-02T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Classified cycle 1: Countermeasure Verification.' },
+      { timestamp: '2026-10-02T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: PPVT_NEXT },
+      { timestamp: '2026-10-13T10:00:00Z', persona: 'Vendor', action: 'Submitted', comment: 'Cycle 2 OK: 520 / day against 500.' }
+    ]
+  },
+  {
+    // MSIL scope, cycle 1 quality NG by both → Re-PPVT → cycle 2: the vendor says OK, the PIC's check of it is still to do; Open.
+    partNo: '95100-M82P11',
+    values: {
+      msil_scope: 'MSIL scope',
+      ppvt_self: [
+        {
+          volume_current: 280, capacity_observed: 300, target_date: '2026-09-26', quality_status: 'NG',
+          quality_issue: 'Short shot at the clip mounting boss.',
+          quality_action_plan: 'Add a vent at the boss; raise injection pressure.',
+          rejection_pct: 4.2,
+          quality_target_date: '2026-10-09'
+        },
+        { volume_current: 280, capacity_observed: 300, target_date: '2026-10-09', quality_status: 'OK' }
+      ],
+      ppvt_msil: [
+        { volume_current: 280, capacity_observed: 300, quality_status: 'NG', quality_issue: 'Short shot confirmed on 11 of 280.', rejection_pct: 3.9 },
+        {}
+      ],
+      reverification_cycles: [{
+        requirement: 'Re-PPVT',
+        current_status: 'Vent added to the mould on 5 Oct.',
+        quality_concern_category: 'Part correction',
+        case_status: 'Open',
+        target_date_if_pending: '2026-10-09',
+        quality_impl_date: '2026-10-05'
+      }]
+    },
+    state: 'Submitted',
+    history: (pic) => [
+      { timestamp: '2026-09-27T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-09-29T15:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'MSIL check NG; classified cycle 1: Re-PPVT.' },
+      { timestamp: '2026-09-29T15:00:01Z', persona: 'System' as any, action: 'Sent back', comment: PPVT_NEXT },
+      { timestamp: '2026-10-10T10:00:00Z', persona: 'Vendor', action: 'Submitted', comment: 'Cycle 2 OK.' }
+    ]
+  },
+  {
+    // MSIL scope, OK by the vendor and by the PIC's check → Closed, approved.
+    partNo: '39100-M74F01',
+    values: {
+      msil_scope: 'MSIL scope',
+      ppvt_self: [{ volume_current: 600, capacity_observed: 650, target_date: '2026-10-03', quality_status: 'OK' }],
+      ppvt_msil: [{ volume_current: 600, capacity_observed: 640, quality_status: 'OK' }]
+    },
+    state: 'Approved',
+    history: (pic) => [
+      { timestamp: '2026-10-04T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-10-07T12:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'MSIL PPVT check OK at 640 / day.' }
+    ]
+  },
+  // ── Upcoming: on time and still to do (draft with the vendor, or submitted and waiting for the PIC) ──
+  {
+    // Draft: the vendor has planned the PPVT (volume and target date), nothing measured yet.
+    partNo: '38500-M74K00',
+    values: { msil_scope: 'Vendor scope', ppvt_self: [{ volume_current: 800, target_date: '2026-11-20' }] },
+    state: 'Draft',
+    history: () => []
+  },
+  {
+    // Draft: MSIL scope; the vendor has planned the PPVT, nothing measured yet.
+    partNo: '72330-M82P50',
+    values: { msil_scope: 'MSIL scope', ppvt_self: [{ volume_current: 420, target_date: '2026-11-25' }] },
+    state: 'Draft',
+    history: () => []
+  },
+  {
+    // Draft: shared line (450 + 50), capacity 520 and quality OK; the vendor has not submitted it yet.
+    partNo: '35910-M74K10',
+    values: { msil_scope: 'Vendor scope', ppvt_self: [{ volume_current: 450, volume_other: 50, capacity_observed: 520, target_date: '2026-10-14', quality_status: 'OK' }] },
+    state: 'Draft',
+    history: () => []
+  },
+  {
+    // Draft: capacity NG (1180 vs 1500); the vendor is writing up the issue (no plan or target date yet).
+    partNo: '12611-M55R40',
+    values: {
+      msil_scope: 'Vendor scope',
+      ppvt_self: [{
+        volume_current: 1500, capacity_observed: 1180, target_date: '2026-10-13', quality_status: 'OK',
+        capacity_issue: 'Two-cavity mould; cycle time 38 s against 30 s planned.'
+      }]
+    },
+    state: 'Draft',
+    history: () => []
+  },
+  {
+    // Submitted: Vendor scope, OK → Closed; waiting for the PIC to approve.
+    partNo: '17400-M55R30',
+    values: { msil_scope: 'Vendor scope', ppvt_self: [{ volume_current: 950, capacity_observed: 1000, target_date: '2026-10-10', quality_status: 'OK' }] },
+    state: 'Submitted',
+    history: () => [{ timestamp: '2026-10-11T10:00:00Z', persona: 'Vendor', action: 'Submitted' }]
+  },
+  {
+    // Submitted: Vendor scope, shared line (2400 + 600), OK → Closed; waiting for the PIC to approve.
+    partNo: '75111-M68P50',
+    values: { msil_scope: 'Vendor scope', ppvt_self: [{ volume_current: 2400, volume_other: 600, capacity_observed: 3100, target_date: '2026-10-09', quality_status: 'OK' }] },
+    state: 'Submitted',
+    history: () => [{ timestamp: '2026-10-13T10:00:00Z', persona: 'Vendor', action: 'Submitted' }]
+  },
+  {
+    // Submitted: MSIL scope, the vendor says OK; the PIC's own check is still to do (case Open).
+    partNo: '82810-M82P30',
+    values: { msil_scope: 'MSIL scope', ppvt_self: [{ volume_current: 640, capacity_observed: 700, target_date: '2026-10-12', quality_status: 'OK' }] },
+    state: 'Submitted',
+    history: () => [{ timestamp: '2026-10-13T10:00:00Z', persona: 'Vendor', action: 'Submitted' }]
+  },
+  {
+    // Submitted: MSIL scope, the vendor's PPVT is quality NG with a plan; waiting for the PIC's check (case Open).
+    partNo: '74820-M82P60',
+    values: {
+      msil_scope: 'MSIL scope',
+      ppvt_self: [{
+        volume_current: 380, capacity_observed: 400, target_date: '2026-10-08', quality_status: 'NG',
+        quality_issue: 'Hinge pin flash makes the lid stick on 9 of 380.',
+        quality_action_plan: 'Re-cut the parting line at the hinge; add a flash check at the press.',
+        rejection_pct: 2.4,
+        quality_target_date: '2026-11-10'
+      }]
+    },
+    state: 'Submitted',
+    history: () => [{ timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', action: 'Submitted' }]
+  },
+  {
+    // Submitted: MSIL scope, the vendor and the PIC's check both OK → Closed; waiting for the PIC to approve.
+    partNo: '74410-M82P40',
+    values: {
+      msil_scope: 'MSIL scope',
+      ppvt_self: [{ volume_current: 520, capacity_observed: 560, target_date: '2026-10-07', quality_status: 'OK' }],
+      ppvt_msil: [{ volume_current: 520, capacity_observed: 540, quality_status: 'OK' }]
+    },
+    state: 'Submitted',
+    history: (pic) => [
+      { timestamp: '2026-10-08T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-10-12T14:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'MSIL PPVT check: OK at 540 / day.' }
+    ]
+  },
+  {
+    // Submitted: Vendor scope, quality NG → PIC: OK As It Is → the case ends (Closed); waiting for the PIC to approve.
+    partNo: '36620-M68P40',
+    values: {
+      msil_scope: 'Vendor scope',
+      ppvt_self: [{
+        volume_current: 700, capacity_observed: 760, target_date: '2026-09-28', quality_status: 'NG',
+        quality_issue: 'Cosmetic tape wrinkles on 3 harnesses (no functional effect).',
+        quality_action_plan: 'Re-train the taping operators; tension check at the start of each shift.',
+        rejection_pct: 0.4,
+        quality_target_date: '2026-10-10'
+      }],
+      reverification_cycles: [{
+        requirement: 'OK As It Is',
+        current_status: 'Cosmetic only; accepted by MSIL QA.',
+        quality_concern_category: 'Process correction',
+        case_status: 'Closed'
+      }]
+    },
+    state: 'Submitted',
+    history: (pic) => [
+      { timestamp: '2026-09-29T10:00:00Z', persona: 'Vendor', action: 'Submitted' },
+      { timestamp: '2026-10-01T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Classified cycle 1: OK As It Is — case closed.' }
+    ]
+  }
+]
+
+/** Writes the PPVT examples onto their parts' sop-15 entry (made if missing); the vendor's planned dates are kept. */
+function seedPpvt(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[]) {
+  const def = actById.get('sop-15')
+  if (!def) return
+  const lastStep = Math.max(0, def.flow.steps.length - 1)
+  for (const s of PPVT_SAMPLES) {
+    const part = parts.find((p) => p.partNo === s.partNo)
+    const row = part && templateRows.find((r) => r.activityId === 'sop-15' && r.section === part.section)
+    if (!part || !row) continue
+    const model = models.find((m) => m.name === part.model)
+    const mrd = getMilestoneMrd(model, row.subType ? subTypeMrdKey(row.milestoneId, row.subType) : row.milestoneId) ?? '2026-12-15'
+    let values = evaluateCalculatedFields(def, structuredClone(s.values), part, mrd)
+    // As a save does: start the rows the values call for (e.g. the classification row of an NG cycle).
+    const extra = { ...ruleExtra(def, undefined, { part }), mrd }
+    const start = rowsToStart(def, values, extra)
+    if (start.length) {
+      for (const f of start) values[f.key] = [...(Array.isArray(values[f.key]) ? values[f.key] : []), newRowFor(f, 'System', values)]
+      values = evaluateCalculatedFields(def, values, part, mrd)
+    }
+    for (let pass = 0; pass < 4; pass++) {
+      const cond = evaluateConditionalRules(def.fields, values)
+      const hidden = def.fields.filter((f) => cond[f.key] && !cond[f.key].visible && f.key in values)
+      if (hidden.length === 0) break
+      for (const f of hidden) delete values[f.key]
+    }
+    const id = makeEntryId(row.id, part.partNo)
+    const old = entries.find((e) => e.id === id)
+    // Keep only the vendor-planning lines of the generic sample's history.
+    const planLines = (old?.history ?? []).filter((h) => /planned dates/i.test(h.action))
+    const history = [...planLines, ...s.history(part.pic)].sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+    const entry: ActivityEntry = {
+      ...(old ?? {}),
+      id,
+      templateRowId: row.id,
+      activityId: 'sop-15',
+      partNo: part.partNo,
+      values,
+      validationState: s.state,
+      history,
+      currentStepIndex: s.state === 'Approved' || s.state === 'Submitted' ? lastStep : 0,
+      updatedAt: NOW,
+      updatedBy: s.state === 'Submitted' || s.state === 'Draft' ? 'Vendor' : 'PIC'
+    }
+    if (old) entries[entries.indexOf(old)] = entry
+    else entries.push(entry)
+  }
+  // Other parts keep no generic PPVT values (they would not follow the flow): not started yet.
+  const worked = new Set(PPVT_SAMPLES.map((s) => s.partNo))
+  for (let k = entries.length - 1; k >= 0; k--) {
+    const e = entries[k]
+    if (e.activityId === 'sop-15' && !worked.has(e.partNo) && !e.vendorPlan) entries.splice(k, 1)
+    else if (e.activityId === 'sop-15' && !worked.has(e.partNo)) entries[k] = { ...e, values: {}, validationState: 'Draft', currentStepIndex: 0, history: e.history.filter((h) => /planned dates/i.test(h.action)), updatedBy: 'Vendor' }
+  }
 }
 
 const SAMPLE_TODAY = '2026-10-15'

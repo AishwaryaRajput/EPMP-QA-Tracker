@@ -44,15 +44,8 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
   {
     id: "pp-3", name: "SOR sharing and confirmation of SOR points", trial: "PP", milestone: "PP", scope: "Both",
     fields: [
-      {"k":"not_applicable","l":"Not applicable","t":"number","by":"Vendor","val":true},
-      {"k":"details_table","l":"Details","t":"table","by":"Vendor","cols":[{"key":"sor_category_name_for_agree_disagree","label":"SOR category name (For Agree & Disagree)","type":"text"},{"key":"total","label":"Total","type":"number"},{"key":"disagree","label":"Disagree","type":"number"},{"key":"disagreed_sor_requirement","label":"Disagreed SOR Requirement","type":"text"},{"key":"disagree_point_reason","label":"Disagree Point Reason","type":"text"}]},
-      {"k":"agree","l":"Agree","t":"number","by":"Vendor","val":true},
-      {"k":"agreed_as_is","l":"Agreed – As is","t":"number","by":"PIC"},
-      {"k":"agreed_alternate_control","l":"Agreed – Alternate control","t":"number","by":"PIC"},
-      {"k":"agreed_alternate_control_2","l":"Agreed – Alternate control","t":"text","by":"PIC"},
-      {"k":"not_agreed_not_feasible","l":"Not agreed – Not feasible","t":"number","by":"PIC"},
-      {"k":"not_agreed_denial","l":"Not agreed – Denial","t":"number","by":"PIC"},
-      {"k":"not_agreed_cost_up","l":"Not agreed – Cost up","t":"number","by":"PIC"}
+      {"k":"sor_categories","l":"SOR categories","t":"table","by":"Vendor","val":true,"cols":[{"key":"sor_category_name","label":"SOR category","type":"text","required":true},{"key":"total","label":"Total","type":"number","required":true},{"key":"agree","label":"Agree","type":"number","required":true},{"key":"disagree","label":"Disagree","type":"number","required":true},{"key":"not_applicable","label":"Not applicable","type":"number","required":true}]},
+      {"k":"disagreed_points","l":"Disagreed points (one row per disagreed point)","t":"table","by":"Vendor","val":true,"cols":[{"key":"category","label":"SOR category","type":"text"},{"key":"requirement","label":"Disagreed point (SOR requirement)","type":"longText","required":true},{"key":"reason","label":"Disagree reason","type":"longText","required":true}]}
     ]
   },
   {

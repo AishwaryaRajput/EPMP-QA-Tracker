@@ -10,16 +10,30 @@
  * Sub-task 4 (Workspace) and Sub-task 5 (Dashboards) will build full implementations.
  */
 
-import { useState } from 'react'
-import type { BuilderDraft } from '../domain'
+import { useEffect, useMemo, useState } from 'react'
+import type { ActivityDefinition, BuilderDraft, FieldSource, PartRecord } from '../domain'
+
+/** A neutral sample part for the preview's calculations. */
+const PREVIEW_PART = { partNo: 'PREVIEW', partName: 'Sample part', model: '', vendorCode: '', vendorName: '', department: '', section: '', pic: '', type: 'NewPart' } as unknown as PartRecord
 import { Tabs } from './Tabs'
 import { SourceBadge } from './SourceBadge'
 import { getFieldRenderer } from './FieldRenderer'
-import type { FieldSource } from '../domain'
+import { evaluateCalculatedFields, mergeDerivedRows, rowsFromCount } from '../engine'
+import { LogicTester } from './LogicTester'
 
 interface LivePreviewPanelProps {
   draft: BuilderDraft
+  /** Saves changes to the draft (the logic tester stores its saved scenarios on the activity). */
+  onChange?: (updates: Partial<BuilderDraft>) => void
 }
+
+const PREVIEW_PERSONAS = [
+  { id: 'Vendor', label: 'Vendor' },
+  { id: 'PIC', label: 'PIC' },
+  { id: 'SIC', label: 'SIC' },
+  { id: 'DPM', label: 'DPM' },
+  { id: 'Admin', label: 'Admin' },
+] as const
 
 const COMMON_FIELDS = [
   { label: 'Model', value: 'Swift' },
@@ -31,12 +45,13 @@ const COMMON_FIELDS = [
   { label: 'Milestone', value: 'PP · 2026-10-24' },
 ]
 
-export function LivePreviewPanel({ draft }: LivePreviewPanelProps) {
+export function LivePreviewPanel({ draft, onChange }: LivePreviewPanelProps) {
   const [activeTab, setActiveTab] = useState('form')
 
   const tabs = [
     { id: 'form', label: 'Form' },
     { id: 'dashboard', label: 'Dashboard' },
+    { id: 'logic', label: 'Logic tester' },
   ]
 
   return (
@@ -54,6 +69,8 @@ export function LivePreviewPanel({ draft }: LivePreviewPanelProps) {
       <div className="flex-1 overflow-y-auto p-4">
         {activeTab === 'form' ? (
           <FormPreview draft={draft} />
+        ) : activeTab === 'logic' ? (
+          <LogicTester draft={draft} onSaveScenarios={onChange ? (testScenarios) => onChange({ testScenarios }) : undefined} />
         ) : (
           <DashboardPreview draft={draft} />
         )}
@@ -65,8 +82,99 @@ export function LivePreviewPanel({ draft }: LivePreviewPanelProps) {
 // ── Form Preview ──────────────────────────────────────────────────────────────
 
 function FormPreview({ draft }: { draft: BuilderDraft }) {
+  const [currentPersona, setCurrentPersona] = useState<string>('PIC')
+  const [values, setValues] = useState<Record<string, any>>(() => {
+    // Neutral sample: one example row in every table that other rows are derived from, so the preview shows something.
+    const init: Record<string, any> = {}
+    for (const f of draft.fields) {
+      const d = f.derivedRows
+      if (d?.from === 'count') init[d.fieldKey] = draft.fields.find((s) => s.key === d.fieldKey)?.type === 'table' ? [{ [d.labelColumn]: 'Sample group', [d.countColumn]: 2 }] : 2
+    }
+    return init
+  })
+
+  const derivedSourceSig = JSON.stringify(draft.fields.map((f) => (f.derivedRows?.from === 'count' ? values[f.derivedRows.fieldKey] : null)))
+  // Synchronize derived rows whenever source values change
+  useEffect(() => {
+    setValues((prev) => {
+      let next = { ...prev }
+      let changed = false
+      for (const field of draft.fields) {
+        if (field.derivedRows?.from === 'count') {
+          const d = field.derivedRows
+          const srcRows = next[d.fieldKey] ?? []
+          const generated = rowsFromCount(srcRows, d)
+          const merged = mergeDerivedRows(next[field.key], generated, [d.targetLabelColumn, '_sl'].filter(Boolean))
+          if (JSON.stringify(merged) !== JSON.stringify(next[field.key])) {
+            next[field.key] = merged
+            changed = true
+          }
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [draft.fields, derivedSourceSig])
+
+  const setFieldValue = (key: string, val: any) => {
+    setValues((prev) => {
+      const next = { ...prev, [key]: val }
+      // If a source count table changed, update derived tables immediately
+      for (const field of draft.fields) {
+        if (field.derivedRows?.from === 'count' && field.derivedRows.fieldKey === key) {
+          const d = field.derivedRows
+          const generated = rowsFromCount(val ?? [], d)
+          next[field.key] = mergeDerivedRows(prev[field.key], generated, [d.targetLabelColumn, '_sl'].filter(Boolean))
+        }
+      }
+      return next
+    })
+  }
+
+  // Calculated fields (e.g. a formula) worked out from what is typed in the preview; they are read-only here.
+  const shownValues = useMemo(() => {
+    try { return evaluateCalculatedFields(draft as unknown as ActivityDefinition, { ...values }, PREVIEW_PART, undefined) } catch { return values }
+  }, [draft, values])
+  const isCalc = (f: BuilderDraft['fields'][number]) => !!f.calc || !!f.countRows || !!f.sumRows
+
+  // Filter fields visible to current persona
+  const visibleFields = draft.fields.filter((field) => {
+    if (field.dataOnly) return false
+    if (currentPersona === 'Vendor') {
+      if (field.type === 'pivotSummary' || field.pivotSummary) return false
+      if (field.enteredBy !== 'Vendor' && !field.visibleToVendor) return false
+    }
+    return true
+  })
+
   return (
     <div className="space-y-4 text-sm">
+      {/* Persona Switcher */}
+      <div className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5">
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="text-xs font-semibold text-[var(--color-text)]">Previewing as Persona:</span>
+          <span className="text-[11px] text-[var(--color-muted)]">Switch to test visibility & permissions</span>
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {PREVIEW_PERSONAS.map((p) => {
+            const active = currentPersona === p.id
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setCurrentPersona(p.id)}
+                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                  active
+                    ? 'bg-[var(--color-accent)] text-white shadow-sm'
+                    : 'border border-[var(--color-border)] bg-white text-[var(--color-text)] hover:bg-[var(--color-surface)]'
+                }`}
+              >
+                {p.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
       {/* Activity header */}
       <div className="bg-[var(--color-surface)] rounded p-3 border border-[var(--color-border)]">
         <div className="font-semibold text-[var(--color-text)] mb-1">
@@ -101,18 +209,19 @@ function FormPreview({ draft }: { draft: BuilderDraft }) {
       </div>
 
       {/* Defined fields */}
-      {draft.fields.length === 0 ? (
+      {visibleFields.length === 0 ? (
         <div className="text-center py-6 text-[var(--color-muted)] text-xs">
-          Add fields in the Fields step to see them here.
+          {draft.fields.length === 0 ? 'Add fields in the Fields step to see them here.' : 'No visible fields for this persona.'}
         </div>
       ) : (
         <div>
           <div className="text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wide mb-2">
-            Activity Fields ({draft.fields.length})
+            Activity Fields ({visibleFields.length})
           </div>
           <div className="space-y-3">
-            {draft.fields.filter((f) => !f.dataOnly).map((field) => {
+            {visibleFields.map((field) => {
               const renderer = getFieldRenderer(field.type)
+              const val = shownValues[field.key]
               return (
                 <div key={field.key} className="border border-[var(--color-border)] rounded p-2.5 bg-white">
                   <div className="flex items-center justify-between mb-1.5">
@@ -127,7 +236,15 @@ function FormPreview({ draft }: { draft: BuilderDraft }) {
                       </span>
                     </div>
                   </div>
-                  {renderer.preview({ field, value: null })}
+                  {renderer.editor({
+                    field,
+                    value: val,
+                    onChange: (v) => setFieldValue(field.key, v),
+                    currentPersona,
+                    entryState: 'Submitted',
+                    allValues: shownValues,
+                    ...(isCalc(field) ? { disabled: true } : {}),
+                  })}
                 </div>
               )
             })}

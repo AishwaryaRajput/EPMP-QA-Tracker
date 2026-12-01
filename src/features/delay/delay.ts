@@ -2,7 +2,7 @@ import { followsMainPart } from '../../engine'
 import { useMemo } from 'react'
 import type { ActivityDefinition, ActivityEntry, DelayReason } from '../../domain'
 import { makeEntryId } from '../../domain'
-import { getFilteredData, isWorkableByVendor } from '../../engine'
+import { getFilteredData, getMilestoneMrd, isWorkableByVendor } from '../../engine'
 import type { FilteredInstance } from '../../engine'
 import { useQAStore } from '../../store/qaStore'
 import { useWorkParts } from '../../hooks/useWorkParts'
@@ -19,6 +19,14 @@ export function delayStateOf(entryId: string, reasons: DelayReason[]): { state: 
   for (const r of reasons) if (r.entryId === entryId && (!latest || r.at > latest.at)) latest = r
   if (!latest) return { state: 'Needed' }
   return { state: latest.status === 'SentBack' ? 'SentBack' : latest.status, latest }
+}
+
+/**
+ * A resubmission after a send-back (the vendor submitted before). It is never held up by the delay pop-up: what the
+ * reviewer is waiting for is the corrected data, and the delay banner still asks for the reason.
+ */
+export function isResubmission(entry: Pick<ActivityEntry, 'validationState' | 'history'> | undefined): boolean {
+  return entry?.validationState === 'Sent back' && (entry.history ?? []).some((h) => h.action === 'Submitted')
 }
 
 /** The vendor still has to give (or redo) a reason. */
@@ -38,6 +46,8 @@ export function daysBetween(a: string, b: string): number {
  */
 export function vendorHoldsDelay(activity: ActivityDefinition, entry: ActivityEntry | undefined, ryg: string, notApplicable: boolean): boolean {
   if (ryg !== 'Red' || notApplicable) return false
+  // Activity setting: the generic delay pop-up is off when the activity has its own delay-reason field.
+  if (activity.delayPopup === false) return false
   const st = entry?.validationState
   if (st && st !== 'Draft' && st !== 'Sent back') return false
   if (activity.flow.steps[0]?.role !== 'Vendor') return false
@@ -61,7 +71,14 @@ export interface DelayItem {
   daysLate: number
   /** The PIC’s comment when the previous reason was sent back. */
   sentBackComment?: string
+  /** The milestone MRD. Past it, the reason asked is "Reason for beyond MRD" (MRD is the deciding date), not a delay. */
+  mrd?: string
 }
+
+/** Today is past the MRD: the reason is for going beyond MRD, not a delay. */
+export const isBeyondMrd = (i: Pick<DelayItem, 'mrd'>): boolean => !!i.mrd && DEMO_TODAY > i.mrd
+/** "Reason for beyond MRD" when every item is past its MRD, else "Reason for delay". */
+export const reasonTitle = (items: Pick<DelayItem, 'mrd'>[]): string => (items.length > 0 && items.every(isBeyondMrd) ? 'Reason for beyond MRD' : 'Reason for delay')
 
 export function delayItemFor(inst: FilteredInstance, reasons: DelayReason[]): DelayItem {
   const key = makeEntryId(inst.row.id, inst.part.partNo)
@@ -77,7 +94,8 @@ export function delayItemFor(inst: FilteredInstance, reasons: DelayReason[]): De
     milestoneId: inst.row.milestoneId,
     plannedEnd: end,
     daysLate: Math.max(1, daysBetween(end, DEMO_TODAY)),
-    sentBackComment: state === 'SentBack' ? latest?.decisionComment : undefined
+    sentBackComment: state === 'SentBack' ? latest?.decisionComment : undefined,
+    mrd: getMilestoneMrd(inst.model, inst.row.milestoneId)
   }
 }
 

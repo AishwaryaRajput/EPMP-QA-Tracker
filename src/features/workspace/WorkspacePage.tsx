@@ -18,7 +18,7 @@ import { makeEntryId } from '../../domain'
 import { mainPartOf } from '../../domain/bundling'
 import { BulkFillDialog } from '../bulk/BulkFillDialog'
 import { PartDetailDrawer } from './PartDetailDrawer'
-import { listColumnFields, listCellTexts } from '../listColumns'
+import { listColumnFields, listCellTexts, listCellTitles } from '../listColumns'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { DEMO_TODAY, fmtDate, fmtOffsetRange, partInScope, rowInScope, toRygStatus, canMarkNotApplicable, canReverseNotApplicable, canPersonaEdit } from '../scope'
 import { isUpcoming, useUpcomingOnly, UpcomingToggle } from '../upcoming'
@@ -613,10 +613,9 @@ export function WorkspacePage() {
                     { activity, entry: entryMap.get(part.partNo), part, status: entryMap.get(part.partNo)?.validationState ?? 'NotStarted', notApplicable: isNa },
                     { picAssignments, releases: partReleases, acks: partAcks, today }
                   ) : null
-                  const extraTexts = listCellTexts(
-                    activity, extraFields, entryMap.get(part.partNo), part,
-                    getMilestoneMrd(modelRecords.find((m) => m.name === part.model), row.milestoneId)
-                  )
+                  const partModel = modelRecords.find((m) => m.name === part.model)
+                  const extraTexts = listCellTexts(activity, extraFields, entryMap.get(part.partNo), part, getMilestoneMrd(partModel, row.milestoneId), row, partModel)
+                  const extraTitles = listCellTitles(activity, extraFields, entryMap.get(part.partNo), part, getMilestoneMrd(partModel, row.milestoneId), row, partModel)
                   return (
                     <tr
                       key={part.partNo}
@@ -688,7 +687,7 @@ export function WorkspacePage() {
                         </span>
                       </td>
                       {extraTexts.map((text, k) => (
-                        <td key={extraFields[k].key} className="px-3 py-2.5 text-[var(--color-muted)] max-w-[160px] truncate" title={text}>{text}</td>
+                        <td key={extraFields[k].key} className="px-3 py-2.5 text-[var(--color-muted)] max-w-[160px] truncate" title={extraTitles[k] || text}>{text}</td>
                       ))}
                       <td className="px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                         <Button variant="primary" size="sm" onClick={() => setOpenPartNo(part.partNo)}>Open form</Button>
