@@ -1,7 +1,7 @@
 /**
- * PPVT Confirmation (SOP), as configured by the client in the Activity Builder (configuration export of
- * 2 Dec 2026, kept in docs/config-exports/), with readable keys. Only generic, Builder-editable settings are used, so
- * every part of it can be opened and changed in the Builder.
+ * PPVT Confirmation (SOP), as configured by the client in the Activity Builder (configuration exports of 2 Dec 2026,
+ * kept in docs/config-exports/), with readable keys. Only generic, Builder-editable settings are used, so every part
+ * of it can be opened and changed in the Builder.
  *
  * Verification cycles, one card each. The Vendor and the PIC fill in parallel:
  *  - Vendor PPVT (Vendor): this model's volume, the other model's volume, Total volume (calculated), capacity observed,
@@ -9,11 +9,14 @@
  *    (calculated: OK / Capacity NG / Quality NG / Both NG); Capacity NG → issue, shortage / day (calculated), c/m
  *    category, action plan, target date; Quality NG → issue, c/m category, action plan, rejection %, target date.
  *  - Scope (PIC): Vendor scope / MSIL scope. MSIL scope → the PIC's own MSIL PPVT (the same measurements), its own cards.
- *  - Re-PPVT / Countermeasure Verification / OK As It Is (each cycle): the PIC's requirement and current status. Vendor
- *    scope: inside the Vendor PPVT cards, and the Vendor gives the actual dates of the capacity / quality countermeasure.
- *    MSIL scope: inside the MSIL PPVT cards (pic only), so a Re-PPVT opens a new MSIL card and no new Vendor card.
- * Next cycle (calculated): Vendor scope + Re-PPVT or Counter Measure Verification → a new cycle for the Vendor (and
- * MSIL); MSIL scope + Re-PPVT → a new cycle for MSIL only; anything else → the cycle ends (case closed).
+ *  - Re-PPVT / Countermeasure Verification / OK As It Is (each cycle, the PIC's only): requirement, current status and
+ *    the actual dates of the capacity / quality countermeasure. One table for both scopes: inside the MSIL PPVT cards in
+ *    MSIL scope, else inside the Vendor PPVT cards (FieldDefinition.showUnderGroupsOfElse).
+ *  - Current Status (PIC): a remark for the case as a whole.
+ * Next cycle (calculated, nothing while the requirement is blank): Vendor scope + Re-PPVT or Counter Measure
+ * Verification → a new cycle for the Vendor (and MSIL); MSIL scope + Re-PPVT → a new cycle for MSIL only; anything else
+ * → the cycle ends. Cycle status (Open / Closed, not on the form) feeds the part list, dashboards and approval.
+ * Flow (client, Dec 2): Vendor entry → PIC validation.
  * The Vendor never sees the scope, the MSIL PPVT or the PIC's requirement and status.
  */
 import type { ActivityDefinition, ConditionNode, FieldDefinition, TableColumn } from '../domain'
@@ -64,6 +67,7 @@ const fields: FieldDefinition[] = [
       { key: 'quality_target_date', label: 'Quality Action Target Date', type: 'date', showRule: QUAL_NG, requiredRule: QUAL_NG }
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'PPVT', groupTitles: { first: 'PPVT', next: 'Re-PPVT {n}' },
+    // Only once the PIC asked for it (a blank requirement starts nothing).
     nextRow: { when: eq(F(NEXT), K('Vendor and MSIL')), sendBack: 'Next verification cycle: repeat the PPVT and enter the fresh results.' }
   },
   // The PIC's own PPVT (MSIL scope only), in cards of its own. Never shown to the Vendor.
@@ -79,46 +83,37 @@ const fields: FieldDefinition[] = [
     rules: [{ action: 'show', when: eq(F('scope'), K('MSIL scope')) }],
     nextRow: { when: OR(eq(F(NEXT), K('Vendor and MSIL')), eq(F(NEXT), K('MSIL only'))) }
   },
-  // Each cycle: the PIC's requirement and status (internal), the Vendor's countermeasure dates (once an action is asked).
-  // Vendor scope: inside the Vendor PPVT cycles. MSIL scope: inside the MSIL PPVT cycles (only MSIL repeats there).
-  requirementTable('pic_requirement', 'vendor_ppvt', 'Vendor scope', eq(F(NEXT), K('Vendor and MSIL'))),
-  requirementTable('msil_requirement', 'msil_ppvt', 'MSIL scope', eq(F(NEXT), K('MSIL only'))),
+  // Each cycle: the PIC's requirement, status and countermeasure dates. In the MSIL PPVT cards (MSIL scope), else in
+  // the Vendor PPVT cards (Vendor scope, where the MSIL PPVT is hidden).
+  {
+    ...base, key: 'msil_requirement', label: 'Re-PPVT/ Countermeasure Verification/ OK As it Is', type: 'table', enteredBy: 'PIC',
+    section: 'Verification cycles', showUnderGroupsOf: 'msil_ppvt', showUnderGroupsOfElse: 'vendor_ppvt', groupOffset: 0,
+    columns: [
+      { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', required: true, hiddenFromVendor: true },
+      { key: 'current_status', label: 'Current Status', type: 'longText', enteredBy: 'PIC', required: true, hiddenFromVendor: true },
+      { key: 'capacity_cm_actual_date', label: 'Actual Date of Capacity NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting(), requiredRule: acting() },
+      { key: 'quality_cm_actual_date', label: 'Actual Date of Quality NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting(), requiredRule: acting() }
+    ],
+    maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'requirement',
+    nextRow: { when: OR(eq(F(NEXT), K('Vendor and MSIL')), eq(F(NEXT), K('MSIL only'))) }
+  },
+  // The case's current status (PIC), added by the client on Dec 2.
+  { ...base, key: 'pic_current_status', label: 'Current Status', type: 'text', enteredBy: 'PIC', section: 'Verification cycles' },
   // Who gets the next cycle, from the scope and the latest requirement (a formula, editable in the Builder).
   {
     ...base, key: NEXT, label: 'Next cycle', type: 'dropdown', options: ['Vendor and MSIL', 'MSIL only', 'None'], enteredBy: 'System', source: 'calculated',
     section: 'Result', hiddenFromForm: true,
-    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(AND({scope} != "MSIL scope", OR({pic_requirement.requirement} = "Re-PPVT", {pic_requirement.requirement} = "Counter Measure Verification")), "Vendor and MSIL", AND({scope} = "MSIL scope", {msil_requirement.requirement} = "Re-PPVT"), "MSIL only", "None")' } }
+    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(AND({scope} != "MSIL scope", OR({msil_requirement.requirement} = "Re-PPVT", {msil_requirement.requirement} = "Counter Measure Verification")), "Vendor and MSIL", AND({scope} = "MSIL scope", {msil_requirement.requirement} = "Re-PPVT"), "MSIL only", "None")' } }
   },
+  // Open until the PIC's latest requirement ends the cycles (not on the form: part list, dashboards, approval).
   {
     ...base, key: 'cycle_status', label: 'Cycle status', type: 'dropdown', options: ['Open', 'Closed'], enteredBy: 'System', source: 'calculated',
-    section: 'Result', visibleToVendor: true, showOnDashboard: true, kpiRole: 'status', showInPartList: true,
-    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(AND({scope} = "MSIL scope", {msil_requirement.requirement} = ""), "Open", AND({scope} != "MSIL scope", {pic_requirement.requirement} = ""), "Open", {next_cycle} = "None", "Closed", "Open")' } }
+    section: 'Result', hiddenFromForm: true, showOnDashboard: true, kpiRole: 'status', showInPartList: true,
+    calc: { rules: [], else: { kind: 'formula', expr: 'IF({msil_requirement.requirement} = "", "Open", IF({next_cycle} = "None", "Closed", "Open"))' } }
   }
 ]
 
-/** The requirement table of one scope, shown inside the cycles of `host`. */
-function requirementTable(key: string, host: string, scope: string, next: ConditionNode): FieldDefinition {
-  const msil = scope === 'MSIL scope'
-  const notActing: ConditionNode = { op: 'AND', items: [ne(F(`${key}.requirement`), K('Re-PPVT')), ne(F(`${key}.requirement`), K('Counter Measure Verification'))] }
-  // Vendor scope: the Vendor gives its countermeasure dates (and sees the table only then). MSIL scope: the PIC's alone.
-  const dateBy = msil ? 'PIC' as const : 'Vendor' as const
-  return {
-    ...base, key, label: 'Re-PPVT/ Countermeasure Verification/ OK As it Is', type: 'table', enteredBy: 'PIC',
-    ...(msil ? {} : { alsoEditableBy: ['Vendor' as const], visibleToVendor: true, hiddenFrom: { roles: ['Vendor' as const], when: notActing } }),
-    section: 'Verification cycles', showUnderGroupsOf: host, groupOffset: 0,
-    rules: [{ action: 'show', when: msil ? eq(F('scope'), K(scope)) : ne(F('scope'), K('MSIL scope')) }],
-    columns: [
-      { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', required: true, hiddenFromVendor: true },
-      { key: 'current_status', label: 'Current Status', type: 'longText', enteredBy: 'PIC', required: true, hiddenFromVendor: true },
-      { key: 'capacity_cm_actual_date', label: 'Actual Date of Capacity NG C/M', type: 'date', enteredBy: dateBy, showRule: acting(), requiredRule: acting() },
-      { key: 'quality_cm_actual_date', label: 'Actual Date of Quality NG C/M', type: 'date', enteredBy: dateBy, showRule: acting(), requiredRule: acting() }
-    ],
-    maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'requirement',
-    nextRow: { when: next }
-  }
-}
-
-/** The row's requirement asks for an action (Re-PPVT / Counter Measure Verification): the Vendor owes its dates. */
+/** The row's requirement asks for an action (Re-PPVT / Counter Measure Verification): its countermeasure dates are owed. */
 function acting(): ConditionNode { return oneOf(F('requirement'), ['Re-PPVT', 'Counter Measure Verification']) }
 
 export const PPVT_DEMO: ActivityDefinition = {
@@ -138,8 +133,7 @@ export const PPVT_DEMO: ActivityDefinition = {
   flow: {
     steps: [
       { stepIndex: 0, role: 'Vendor', label: 'Vendor Entry', allowedOutcomes: ['Submit'] },
-      { stepIndex: 1, role: 'PIC', label: 'PIC Validation', allowedOutcomes: ['Approve', 'Edit', 'Send back', 'Submit'] },
-      { stepIndex: 2, role: 'SIC', label: 'Step 3', allowedOutcomes: ['Submit', 'Approve', 'Edit', 'Send back'] }
+      { stepIndex: 1, role: 'PIC', label: 'PIC Validation', allowedOutcomes: ['Approve', 'Send back', 'Submit'] }
     ]
   }
 }

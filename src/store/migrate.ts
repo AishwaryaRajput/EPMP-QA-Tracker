@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 105
+export const STORE_VERSION = 106
+// v106: PPVT Confirmation from the client's second export (Dec 2): flow Vendor → PIC; one requirement table (PIC) in the MSIL PPVT cycles, else the Vendor PPVT cycles; a case-level Current Status — reseeded.
 // v105: no Pilot trial (Pilot and SOP are the same): the milestones are PP, MPP, SOP; SOP takes the Jig / Weld / Engine / Transmission MRDs — reseeded.
 // v104: PPVT Confirmation, MSIL scope: the requirement sits in the MSIL PPVT cycles (msil_requirement) — reseeded.
 // v103: PPVT Confirmation as the client configured it in the Builder (Dec 2); the earlier PPVT confirmation (sop-15) is no longer seeded; new examples — reseeded.

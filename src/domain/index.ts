@@ -607,6 +607,11 @@ export interface FieldDefinition {
    * n + groupOffset, at the top of the group (e.g. the first inspection in round 1, re-inspection n in round n + 1).
    */
   showUnderGroupsOf?: string
+  /**
+   * When `showUnderGroupsOf` is not on the form (e.g. hidden by a rule), the rows are shown inside this table's groups
+   * instead (e.g. the PIC's requirement in the MSIL PPVT cycles for MSIL scope, else in the Vendor PPVT cycles).
+   */
+  showUnderGroupsOfElse?: string
   groupOffset?: number
   /**
    * For a `table` field whose rows are rounds (other tables shown inside it, no groupRowsBy): card titles — `first` for

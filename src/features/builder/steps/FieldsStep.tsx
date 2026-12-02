@@ -975,7 +975,7 @@ function FieldExpandedOptions({ field, onUpdate, optionsRaw, onOptionsChange, al
         <TableColumnsEditor field={field} onUpdate={onUpdate} allFields={allFields} />
         {/* A table nested inside another's cycles follows that table's cycles; others can run in cycles of their own. */}
         {field.showUnderGroupsOf
-          ? <p className="text-[10.5px] text-[var(--color-muted)]">Shown inside each cycle of “{allFields.find((f) => f.key === field.showUnderGroupsOf)?.label ?? field.showUnderGroupsOf}” (row n in cycle n).</p>
+          ? <p className="text-[10.5px] text-[var(--color-muted)]">Shown inside each cycle of “{allFields.find((f) => f.key === field.showUnderGroupsOf)?.label ?? field.showUnderGroupsOf}”{field.showUnderGroupsOfElse ? <> (when that is hidden: “{allFields.find((f) => f.key === field.showUnderGroupsOfElse)?.label ?? field.showUnderGroupsOfElse}”)</> : null} (row n in cycle n).</p>
           : <CyclesEditor field={field} onUpdate={onUpdate} allFields={allFields} onUpdateOther={onUpdateOther} />}
         {/* The table as a whole: shown / hidden / mandatory by a condition, its section, and its row validation rules. */}
         <div className="grid grid-cols-3 gap-4 border-t border-[var(--color-border)] pt-3">
@@ -1284,7 +1284,10 @@ function CyclesEditor({ field, onUpdate, allFields, onUpdateOther }: {
   const turnOn = () => onUpdate({ maxRows: 1, lockEarlierRows: true, layout: field.layout ?? 'form', groupTitles: { first: label, next: `Re-${label} {n}` }, nextRow: { when: { op: 'AND', items: [] } } })
   const turnOff = () => {
     onUpdate({ nextRow: undefined, groupTitles: undefined, lockEarlierRows: undefined, maxRows: undefined })
-    for (const f of allFields) if (f.showUnderGroupsOf === field.key) onUpdateOther(f.key, { showUnderGroupsOf: undefined, groupOffset: undefined })
+    for (const f of allFields) {
+      if (f.showUnderGroupsOf === field.key) onUpdateOther(f.key, { showUnderGroupsOf: f.showUnderGroupsOfElse, showUnderGroupsOfElse: undefined, ...(f.showUnderGroupsOfElse ? {} : { groupOffset: undefined }) })
+      else if (f.showUnderGroupsOfElse === field.key) onUpdateOther(f.key, { showUnderGroupsOfElse: undefined })
+    }
   }
   // Conditions may read plain fields and the latest row of any table ("Table › Column").
   const condFields: FieldDefinition[] = [
@@ -1338,10 +1341,15 @@ function CyclesEditor({ field, onUpdate, allFields, onUpdateOther }: {
               <div className="flex flex-wrap gap-x-3 gap-y-1">
                 {inside.map((t) => (
                   <label key={t.key} className="flex items-center gap-1.5">
-                    <input type="checkbox" checked={t.showUnderGroupsOf === field.key}
+                    {/* Ticked in two cycle tables: shown in the first one on the form (e.g. one per scope). */}
+                    <input type="checkbox" checked={t.showUnderGroupsOf === field.key || t.showUnderGroupsOfElse === field.key}
                       onChange={(e) => onUpdateOther(t.key, e.target.checked
-                        ? { showUnderGroupsOf: field.key, groupOffset: 0, maxRows: 1, lockEarlierRows: true, nextRow: t.nextRow ?? (nr ? { when: nr.when } : undefined) }
-                        : { showUnderGroupsOf: undefined, groupOffset: undefined })} />
+                        ? (t.showUnderGroupsOf && t.showUnderGroupsOf !== field.key
+                          ? { showUnderGroupsOfElse: field.key }
+                          : { showUnderGroupsOf: field.key, groupOffset: 0, maxRows: 1, lockEarlierRows: true, nextRow: t.nextRow ?? (nr ? { when: nr.when } : undefined) })
+                        : t.showUnderGroupsOfElse === field.key
+                          ? { showUnderGroupsOfElse: undefined }
+                          : { showUnderGroupsOf: t.showUnderGroupsOfElse, showUnderGroupsOfElse: undefined, ...(t.showUnderGroupsOfElse ? {} : { groupOffset: undefined }) })} />
                     {t.label || t.key}
                   </label>
                 ))}

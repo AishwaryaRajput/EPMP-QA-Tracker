@@ -802,7 +802,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     (f.type === 'table' && (f.columns ?? []).some((c) => !c.calc && (c.enteredBy ?? f.enteredBy) === currentPersona)))
   const mineKeys = new Set(visibleFields.filter(isMine).map((f) => f.key))
   // A cycle table stays when a table shown inside its cycles is this role's, so those cards still draw.
-  for (const f of visibleFields) if (f.showUnderGroupsOf && mineKeys.has(f.key)) mineKeys.add(f.showUnderGroupsOf)
+  for (const f of visibleFields) if (mineKeys.has(f.key)) for (const h of [f.showUnderGroupsOf, f.showUnderGroupsOfElse]) if (h && visibleFields.some((x) => x.key === h)) { mineKeys.add(h); break }
   const canFilterMine = !!currentPersona && !isNa && mineKeys.size < visibleFields.length
   const formShownFields = myFieldsOnly && canFilterMine ? visibleFields.filter((f) => mineKeys.has(f.key)) : visibleFields
 
@@ -1919,7 +1919,8 @@ function FormTab({
   // Row rules of table columns (show / mandatory per row) read the row, the entry, the MRD and the activity settings.
   const rowRule = useMemo(() => rowRuleFor(activity, localValues, extra), [activity, localValues, extra])
   // A table shown inside another table's groups (row n under group n, e.g. re-inspection n under round n).
-  const nestedIn = (f: FieldDefinition) => (f.showUnderGroupsOf && visibleFields.some((h) => h.key === f.showUnderGroupsOf) ? f.showUnderGroupsOf : undefined)
+  // The first of its hosts on the form (FieldDefinition.showUnderGroupsOf, else showUnderGroupsOfElse).
+  const nestedIn = (f: FieldDefinition) => [f.showUnderGroupsOf, f.showUnderGroupsOfElse].find((k) => !!k && visibleFields.some((h) => h.key === k))
   /** Disabled state of a table's editor: row-review tables gate per cell; others follow the field's edit rights. */
   const tableDisabled = (field: FieldDefinition) => {
     const fieldState = conditionalState[field.key]
@@ -2088,7 +2089,7 @@ function FormTab({
   /** Where a set of round cards is drawn: at the first of its fields on the form (the host or a table shown inside it). */
   const roundHost = (f: FieldDefinition) => {
     // A host: a table with tables shown inside it, or one whose rows are rounds (round titles), even before any is inside.
-    const host = nestedIn(f) ? visibleFields.find((h) => h.key === f.showUnderGroupsOf) : visibleFields.some((k) => nestedIn(k) === f.key) || (f.type === 'table' && f.groupTitles) ? f : undefined
+    const host = nestedIn(f) ? visibleFields.find((h) => h.key === nestedIn(f)) : visibleFields.some((k) => nestedIn(k) === f.key) || (f.type === 'table' && f.groupTitles) ? f : undefined
     if (!host) return undefined
     const first = visibleFields.find((x) => x.key === host.key || nestedIn(x) === host.key)
     return { host, here: first?.key === f.key }

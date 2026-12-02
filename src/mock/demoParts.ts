@@ -812,19 +812,19 @@ const PPVT_DEMO_SAMPLES: PpvtSample[] = [
   // Just started: the vendor has entered the volumes, nothing measured yet (statuses blank).
   { partNo: '38500-M74K00', values: { scope: 'Vendor scope', vendor_ppvt: [{ current_volume: 800, other_volume: 150 }] }, state: 'Draft', history: () => [] },
   // Vendor scope, PPVT OK on capacity and quality; waiting for the PIC's requirement.
-  { partNo: '17400-M55R30', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 950, obs: 1000, date: '2026-10-10', quality: 'OK' })], pic_requirement: [{}] }, state: 'Submitted',
+  { partNo: '17400-M55R30', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 950, obs: 1000, date: '2026-10-10', quality: 'OK' })], msil_requirement: [{}] }, state: 'Submitted',
     history: () => [{ timestamp: '2026-10-11T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
   // Vendor scope, Both NG (600 vs 775; quality NG) with plans; waiting for the PIC's requirement.
-  { partNo: '31100-M74LD0', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL })], pic_requirement: [{}] }, state: 'Submitted',
+  { partNo: '31100-M74LD0', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL })], msil_requirement: [{}] }, state: 'Submitted',
     history: () => [{ timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
   // Vendor scope, Capacity NG → PIC: Re-PPVT → Re-PPVT 1 opened; back with the vendor (countermeasure date owed).
   { partNo: '35520-M68P00', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 500, obs: 440, date: '2026-10-01', quality: 'OK' }, CAP), {}],
-    pic_requirement: [{ requirement: 'Re-PPVT', current_status: 'Second shift planned from 20 Oct.' }, {}], msil_ppvt: [{}] }, state: 'Sent back',
+    msil_requirement: [{ requirement: 'Re-PPVT', current_status: 'Second shift planned from 20 Oct.' }, {}], msil_ppvt: [{}] }, state: 'Sent back',
     history: (pic) => [{ timestamp: '2026-10-02T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-05T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Re-PPVT.' }, { timestamp: '2026-10-05T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
   // Vendor scope, Quality NG → PIC: Counter Measure Verification → cycle 2 OK → OK As It Is: closed, approved.
   { partNo: '39100-M74F01', values: { scope: 'Vendor scope',
     vendor_ppvt: [ppvtRow({ cur: 600, obs: 650, date: '2026-09-26', quality: 'NG' }, QUAL), ppvtRow({ cur: 600, obs: 660, date: '2026-10-09', quality: 'OK' })],
-    pic_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Fixture re-set on 2 Oct.', quality_cm_actual_date: '2026-10-02', capacity_cm_actual_date: '2026-10-02' }, { requirement: 'OK As It Is', current_status: 'Verified and OK.' }], msil_ppvt: [{}, {}] }, state: 'Approved',
+    msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Fixture re-set on 2 Oct.', quality_cm_actual_date: '2026-10-02', capacity_cm_actual_date: '2026-10-02' }, { requirement: 'OK As It Is', current_status: 'Verified and OK.' }], msil_ppvt: [{}, {}] }, state: 'Approved',
     history: (pic) => [{ timestamp: '2026-09-27T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved' }] },
   // MSIL scope, both PPVTs in parallel: vendor OK, MSIL capacity NG; waiting for the PIC's requirement.
   { partNo: '82810-M82P30', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 640, obs: 700, date: '2026-10-12', quality: 'OK' })], msil_ppvt: [ppvtRow({ cur: 640, obs: 580, date: '2026-10-13', quality: 'OK' }, CAP)], msil_requirement: [{}] }, state: 'Submitted',

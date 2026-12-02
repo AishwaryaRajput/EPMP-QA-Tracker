@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 105)
+  assert.equal(STORE_VERSION, 106)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -984,12 +984,14 @@ t('PPVT Confirmation (client setup): Total, Capacity, Overall per row; Vendor sc
   assert.equal(row({ ...pv, capacity_observed: 800, quality_status: 'OK' }).overall_status, 'OK')
   assert.deepEqual([row({ current_volume: 500 }).capacity_status, row({ current_volume: 500 }).overall_status], [undefined, undefined], 'nothing judged before it is measured')
   // Vendor scope: the requirement sits in the Vendor PPVT cycles; MSIL scope: in the MSIL PPVT cycles.
-  const run = (scope: string, req?: string) => save({ scope, vendor_ppvt: [pv], msil_ppvt: [pv], [scope === 'MSIL scope' ? 'msil_requirement' : 'pic_requirement']: [req ? { requirement: req } : {}] })
+  // One requirement table for both scopes (in the MSIL PPVT cycles for MSIL scope, else in the Vendor PPVT cycles).
+  const run = (scope: string, req?: string) => save({ scope, vendor_ppvt: [pv], msil_ppvt: [pv], msil_requirement: [req ? { requirement: req } : {}] })
   assert.deepEqual(run('Vendor scope').st, [], 'no new cycle before the PIC answers')
   assert.deepEqual(run('MSIL scope').st, [], 'no new MSIL cycle before the PIC answers')
   assert.equal(run('MSIL scope').x.cycle_status, 'Open')
-  assert.deepEqual(run('Vendor scope', 'Re-PPVT').st, ['msil_ppvt', 'pic_requirement', 'vendor_ppvt'])
-  assert.deepEqual(run('Vendor scope', 'Counter Measure Verification').st, ['msil_ppvt', 'pic_requirement', 'vendor_ppvt'])
+  assert.deepEqual(run('Vendor scope', 'Re-PPVT').st, ['msil_ppvt', 'msil_requirement', 'vendor_ppvt'])
+  assert.deepEqual(run('Vendor scope', 'Counter Measure Verification').st, ['msil_ppvt', 'msil_requirement', 'vendor_ppvt'])
+  assert.deepEqual(save(save({ scope: 'Vendor scope', vendor_ppvt: [pv] }).x).st, [], 'saving again before the PIC answers starts nothing')
   assert.deepEqual(run('MSIL scope', 'Re-PPVT').st, ['msil_ppvt', 'msil_requirement'], 'MSIL scope Re-PPVT: a new MSIL cycle only')
   assert.deepEqual(save(run('MSIL scope', 'Re-PPVT').x).st, [], 'one new MSIL cycle per requirement')
   for (const [sc, rq] of [['MSIL scope', 'Counter Measure Verification'], ['MSIL scope', 'OK As It Is'], ['Vendor scope', 'OK As It Is']]) {
@@ -1000,13 +1002,17 @@ t('PPVT Confirmation (client setup): Total, Capacity, Overall per row; Vendor sc
   assert.deepEqual(save(run('Vendor scope', 'Re-PPVT').x).st, [], 'one new cycle per requirement')
   // The Vendor: its PPVT and the cycle status; the requirement table only for its countermeasure dates (never the PIC's columns).
   const sees = (persona: string, v: any) => { const st = evaluateAll(def, v).states; return def.fields.filter((f) => !f.hiddenFromForm && fieldVisibleToPersona(f, persona) && st[f.key]?.visible !== false && !(st[f.key]?.hiddenFor ?? []).includes(persona as any)).map((f) => f.key) }
-  assert.deepEqual(sees('Vendor', { scope: 'MSIL scope', msil_requirement: [{}] }), ['vendor_ppvt', 'cycle_status'])
-  assert.deepEqual(sees('Vendor', { scope: 'MSIL scope', msil_requirement: [{ requirement: 'Re-PPVT' }] }), ['vendor_ppvt', 'cycle_status'], 'MSIL scope: the requirement stays internal')
-  assert.deepEqual(sees('Vendor', { scope: 'Vendor scope', pic_requirement: [{ requirement: 'Re-PPVT' }] }), ['vendor_ppvt', 'pic_requirement', 'cycle_status'])
-  const req = def.fields.find((f) => f.key === 'pic_requirement')!.columns!
+  // The Vendor sees its own PPVT only (client config, Dec 2): the requirement and its dates are the PIC's.
+  for (const scope of ['MSIL scope', 'Vendor scope']) for (const requirement of [undefined, 'Re-PPVT'])
+    assert.deepEqual(sees('Vendor', { scope, msil_requirement: [{ requirement }] }), ['vendor_ppvt'], `${scope} ${requirement}`)
+  const req = def.fields.find((f) => f.key === 'msil_requirement')!.columns!
   for (const k of ['requirement', 'current_status']) assert.equal(req.find((c) => c.key === k)!.hiddenFromVendor, true, k)
-  assert.deepEqual(sees('PIC', { scope: 'MSIL scope' }), ['scope', 'vendor_ppvt', 'msil_ppvt', 'msil_requirement', 'cycle_status'])
-  assert.deepEqual(sees('PIC', { scope: 'Vendor scope' }), ['scope', 'vendor_ppvt', 'pic_requirement', 'cycle_status'])
+  assert.deepEqual(sees('PIC', { scope: 'MSIL scope' }), ['scope', 'vendor_ppvt', 'msil_ppvt', 'msil_requirement', 'pic_current_status'])
+  assert.deepEqual(sees('PIC', { scope: 'Vendor scope' }), ['scope', 'vendor_ppvt', 'msil_requirement', 'pic_current_status'])
+  // The requirement sits in the MSIL PPVT cycles, else in the Vendor PPVT cycles; the flow is Vendor → PIC.
+  const mr = def.fields.find((f) => f.key === 'msil_requirement')!
+  assert.deepEqual([mr.showUnderGroupsOf, mr.showUnderGroupsOfElse], ['msil_ppvt', 'vendor_ppvt'])
+  assert.deepEqual(def.flow!.steps.map((x) => x.role), ['Vendor', 'PIC'])
   assert.equal(evaluateAll(def, { scope: 'Vendor scope' }).states.msil_ppvt.visible, false)
 })
 
