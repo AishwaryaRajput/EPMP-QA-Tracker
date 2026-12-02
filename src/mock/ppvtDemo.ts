@@ -7,10 +7,10 @@
  *  1. The Vendor does its PPVT (Vendor PPVT); once submitted it stays as submitted (only cells not filled yet stay open): volumes, Total (calculated), capacity observed, date, Capacity status
  *     (calculated), Quality status, Overall PPVT status (calculated); NG → issue, action plan and target date, which the
  *     vendor later marks closed (late = delay with a reason). The PIC classifies the C/M categories (hidden from the vendor).
- *  2. The PIC marks the scope (mandatory) and does the MSIL PPVT (the same measurements, cards of its own).
- *  3. Both OK → the PIC puts closure comments and closes the activity; no SIC approval.
- *     Anything NG → the PIC's requirement (its own card per round, after the MSIL PPVT):
- *       - Re-PPVT → a new round of both the Vendor PPVT and the MSIL PPVT;
+ *  2. The PIC marks the scope (mandatory); MSIL scope → the PIC does the MSIL PPVT (the same measurements, own cards).
+ *  3. Every PPVT OK → the PIC puts closure comments and closes the activity; no SIC approval.
+ *     Either PPVT not OK → the PIC's requirement (its own card per round, after the MSIL PPVT):
+ *       - Re-PPVT → a new round of the Vendor PPVT and (MSIL scope) the MSIL PPVT;
  *       - Counter Measure Verification → a new round of the Vendor PPVT only;
  *       - OK As It Is → no new round; the PIC closes it with comments and it goes to the SIC for approval.
  * The Vendor never sees the scope, the MSIL PPVT, the PIC's requirement and status, or the C/M categories.
@@ -120,7 +120,7 @@ const fields: FieldDefinition[] = [
     // Re-PPVT or Counter Measure Verification: a new round for the vendor (a blank requirement starts nothing).
     nextRow: { when: oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']), sendBack: 'Next verification round: repeat the PPVT and enter the fresh results.' }
   },
-  // The PIC's own PPVT, after the vendor's, in cards of its own. Never shown to the Vendor.
+  // The PIC's own PPVT (MSIL scope only), after the vendor's, in cards of its own. Never shown to the Vendor.
   {
     ...base, key: 'msil_ppvt', label: 'MSIL PPVT', type: 'table', enteredBy: 'PIC', section: 'Verification cycles',
     columns: [
@@ -129,8 +129,9 @@ const fields: FieldDefinition[] = [
       { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG }
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
+    rules: [{ action: 'show', when: eq(F('scope'), K('MSIL scope')) }],
     // Re-PPVT only: a new round for MSIL too (Counter Measure Verification repeats the vendor's PPVT alone).
-    nextRow: { when: eq(F(NEXT), K('Vendor and MSIL')) }
+    nextRow: { when: AND(eq(F('scope'), K('MSIL scope')), eq(F(NEXT), K('Vendor and MSIL'))) }
   },
   // Each round: the PIC's requirement and countermeasure dates, in cards of its own after the MSIL PPVT.
   {
@@ -181,11 +182,11 @@ const fields: FieldDefinition[] = [
     ...base, key: 'delay_reasons_owed', label: 'Delay reasons owed', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: DELAY_REASON_OWED } }
   },
-  // The latest Vendor PPVT and the latest MSIL PPVT are both OK: no requirement, the PIC closes the activity. Blank until
-  // both are judged.
+  // No as soon as the latest Vendor PPVT or (MSIL scope) the latest MSIL PPVT is judged anything but OK: the requirement
+  // is asked. Yes when the scope is marked and every PPVT it has is OK: the PIC closes the activity. Blank otherwise.
   {
     ...base, key: 'all_ok', label: 'All PPVTs OK', type: 'dropdown', options: ['Yes', 'No'], enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
-    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(OR({vendor_ppvt.overall_status} = "", {msil_ppvt.overall_status} = ""), "", AND({vendor_ppvt.overall_status} = "OK", {msil_ppvt.overall_status} = "OK"), "Yes", "No")' } }
+    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(OR(AND({vendor_ppvt.overall_status} != "", {vendor_ppvt.overall_status} != "OK"), AND({scope} = "MSIL scope", {msil_ppvt.overall_status} != "", {msil_ppvt.overall_status} != "OK")), "No", AND({scope} != "", {vendor_ppvt.overall_status} = "OK", OR({scope} != "MSIL scope", {msil_ppvt.overall_status} = "OK")), "Yes", "")' } }
   },
   { ...base, key: 'requirements_given', label: 'Requirements given', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'msil_requirement' }], where: filled(F('requirement')) } } },
