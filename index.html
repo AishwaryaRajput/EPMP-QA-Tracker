@@ -2,12 +2,65 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
-    <title>qa-activity-tracker</title>
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#2153f5" />
+    <title>EPMP QA Activity Tracker</title>
+    <style>
+      /* Shown until the app starts (and in place of it if it cannot): never a blank page. */
+      #boot { font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #344054; max-width: 560px; margin: 18vh auto 0; padding: 0 24px; text-align: center; }
+      #boot .spin { width: 28px; height: 28px; margin: 0 auto 14px; border: 3px solid #d0d5dd; border-top-color: #2153f5; border-radius: 50%; animation: boot-spin 0.9s linear infinite; }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+      #boot.failed .spin { display: none; }
+      #boot pre { text-align: left; white-space: pre-wrap; word-break: break-word; background: #fef3f2; color: #b42318; border: 1px solid #fecdca; border-radius: 8px; padding: 10px 12px; font-size: 12px; margin: 12px 0; }
+      #boot button { font: inherit; font-weight: 600; color: #fff; background: #2153f5; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; margin: 4px; }
+      #boot button.alt { color: #2153f5; background: #eef4ff; }
+    </style>
+    <script>
+      // Startup guard (plain, old-browser-safe JavaScript): if the app fails to start, show the reason instead of a blank
+      // page, with a way to clear this site's saved prototype data and try again.
+      (function () {
+        var shown = false
+        function show(msg) {
+          if (shown || window.__appStarted) return
+          shown = true
+          var boot = document.getElementById('boot')
+          if (!boot) return
+          boot.className = 'failed'
+          boot.innerHTML = '<p style="font-size:16px;font-weight:600;color:#101828;margin:0 0 4px">The app could not start in this browser</p>' +
+            '<p style="margin:0">Please send this message to the team, or try the buttons below.</p>' +
+            '<pre></pre>' +
+            '<button type="button" id="boot-reset">Reset saved data and reload</button>' +
+            '<button type="button" class="alt" id="boot-reload">Reload</button>' +
+            '<p style="font-size:12px;color:#667085;margin-top:14px">' + navigator.userAgent.replace(/</g, '&lt;') + '</p>'
+          boot.querySelector('pre').textContent = msg
+          document.getElementById('boot-reload').onclick = function () { location.reload() }
+          document.getElementById('boot-reset').onclick = function () {
+            try { for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && /^qa-|tracker|epmp/i.test(k)) localStorage.removeItem(k) } } catch (e) {}
+            try { indexedDB.deleteDatabase('qa-tracker-docs') } catch (e) {}
+            location.reload()
+          }
+        }
+        window.__bootFail = show
+        window.addEventListener('error', function (e) {
+          // A script that did not load (blocked by a filter / extension) or an error before the app started.
+          var t = e && e.target
+          if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) show('Could not load ' + (t.src || t.href) + '\n(blocked by the network, a content blocker or an extension?)')
+          else if (e && e.message) show(e.message + (e.filename ? '\n' + e.filename + ':' + e.lineno : ''))
+        }, true)
+        window.addEventListener('unhandledrejection', function (e) { show(String((e && e.reason && (e.reason.stack || e.reason.message)) || e.reason)) })
+        // Modules not supported (a very old browser): the app's script never runs.
+        var s = document.createElement('script')
+        if (!('noModule' in s)) setTimeout(function () { show('This browser is too old for the app. Please use a current Microsoft Edge, Google Chrome or Safari.') }, 0)
+        // Nothing after 25 s: say so (a slow or filtered network).
+        setTimeout(function () { show('The app is taking too long to start. The page may be blocked or the network slow.') }, 25000)
+      })()
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot"><div class="spin"></div>Loading EPMP QA Activity Tracker…</div></div>
+    <noscript><p style="font-family:sans-serif;text-align:center;margin-top:20vh">Please turn on JavaScript to use the EPMP QA Activity Tracker.</p></noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,40 +1,40 @@
-import { lazy, Suspense } from 'react'
-import { ActivityUpdatePage } from './features/activityupdate/ActivityUpdatePage'
+import { lazy } from 'react'
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AppLayout } from './features/AppLayout'
 import { HomePage } from './features/home/HomePage'
-import { ActivitiesPage } from './features/activities/ActivitiesPage'
-import { BuilderWizard } from './features/builder/BuilderWizard'
-import { ModelsPage } from './features/models/ModelsPage'
-import { SectionTemplatePage } from './features/templates/SectionTemplatePage'
-import { SettingsPage } from './features/settings/SettingsPage'
-import { PicsPage } from './features/pics/PicsPage'
-import { PartsPage } from './features/parts/PartsPage'
-import { ManpowerPage } from './features/manpower/ManpowerPage'
-import { ExceptionsPage } from './features/exceptions/ExceptionsPage'
-import { HistoryTransferPage } from './features/historytransfer/HistoryTransferPage'
-import { PartWorkspacePage } from './features/partworkspace/PartWorkspacePage'
-import { BulkEntryPage } from './features/partworkspace/BulkEntryPage'
-import { LessonsPage } from './features/lessons/LessonsPage'
-import { AuditLogPage } from './features/audit/AuditLogPage'
-import { WbsPage } from './features/wbs/WbsPage'
-import { DependenciesPage } from './features/dependencies/DependenciesPage'
-import { GovernancePage } from './features/governance/GovernancePage'
-import { ProjectsPage } from './features/projects/ProjectsPage'
-import { InitiateProjectPage } from './features/projects/InitiateProjectPage'
-import { ProjectDetailsPage } from './features/projects/ProjectDetailsPage'
-import { ArchetypeDetailsPage } from './features/governance/ArchetypeDetailsPage'
-const DashboardsPage = lazy(() =>
-  import('./features/dashboard/DashboardsPage').then(m => ({ default: m.DashboardsPage })),
-)
-import { WorkspacePage } from './features/workspace/WorkspacePage'
-import { ApplicabilityMatrixPage } from './features/applicability/ApplicabilityMatrixPage'
-import { MyWorkPage } from './features/mywork/MyWorkPage'
-import { VendorPlanningPage } from './features/vendorplanning/VendorPlanningPage'
-import { UsageReportPage } from './features/usage/UsageReportPage'
-import { DataEntryLandingPage } from './features/dataentry/DataEntryLandingPage'
-import { MyWorkGridPage } from './features/mywork/MyWorkGridPage'
 
+/** A page loaded only when it is first opened (keeps the first download small). */
+const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })))
+const ActivityUpdatePage = page(() => import('./features/activityupdate/ActivityUpdatePage'), 'ActivityUpdatePage')
+const ActivitiesPage = page(() => import('./features/activities/ActivitiesPage'), 'ActivitiesPage')
+const BuilderWizard = page(() => import('./features/builder/BuilderWizard'), 'BuilderWizard')
+const ModelsPage = page(() => import('./features/models/ModelsPage'), 'ModelsPage')
+const SectionTemplatePage = page(() => import('./features/templates/SectionTemplatePage'), 'SectionTemplatePage')
+const SettingsPage = page(() => import('./features/settings/SettingsPage'), 'SettingsPage')
+const PicsPage = page(() => import('./features/pics/PicsPage'), 'PicsPage')
+const PartsPage = page(() => import('./features/parts/PartsPage'), 'PartsPage')
+const ManpowerPage = page(() => import('./features/manpower/ManpowerPage'), 'ManpowerPage')
+const ExceptionsPage = page(() => import('./features/exceptions/ExceptionsPage'), 'ExceptionsPage')
+const HistoryTransferPage = page(() => import('./features/historytransfer/HistoryTransferPage'), 'HistoryTransferPage')
+const PartWorkspacePage = page(() => import('./features/partworkspace/PartWorkspacePage'), 'PartWorkspacePage')
+const BulkEntryPage = page(() => import('./features/partworkspace/BulkEntryPage'), 'BulkEntryPage')
+const LessonsPage = page(() => import('./features/lessons/LessonsPage'), 'LessonsPage')
+const AuditLogPage = page(() => import('./features/audit/AuditLogPage'), 'AuditLogPage')
+const WbsPage = page(() => import('./features/wbs/WbsPage'), 'WbsPage')
+const DependenciesPage = page(() => import('./features/dependencies/DependenciesPage'), 'DependenciesPage')
+const GovernancePage = page(() => import('./features/governance/GovernancePage'), 'GovernancePage')
+const ProjectsPage = page(() => import('./features/projects/ProjectsPage'), 'ProjectsPage')
+const InitiateProjectPage = page(() => import('./features/projects/InitiateProjectPage'), 'InitiateProjectPage')
+const ProjectDetailsPage = page(() => import('./features/projects/ProjectDetailsPage'), 'ProjectDetailsPage')
+const ArchetypeDetailsPage = page(() => import('./features/governance/ArchetypeDetailsPage'), 'ArchetypeDetailsPage')
+const WorkspacePage = page(() => import('./features/workspace/WorkspacePage'), 'WorkspacePage')
+const ApplicabilityMatrixPage = page(() => import('./features/applicability/ApplicabilityMatrixPage'), 'ApplicabilityMatrixPage')
+const MyWorkPage = page(() => import('./features/mywork/MyWorkPage'), 'MyWorkPage')
+const VendorPlanningPage = page(() => import('./features/vendorplanning/VendorPlanningPage'), 'VendorPlanningPage')
+const UsageReportPage = page(() => import('./features/usage/UsageReportPage'), 'UsageReportPage')
+const DataEntryLandingPage = page(() => import('./features/dataentry/DataEntryLandingPage'), 'DataEntryLandingPage')
+const MyWorkGridPage = page(() => import('./features/mywork/MyWorkGridPage'), 'MyWorkGridPage')
+const DashboardsPage = page(() => import('./features/dashboard/DashboardsPage'), 'DashboardsPage')
 function NotFound() {
   return (
     <div className="flex flex-col items-center justify-center py-24 text-[var(--color-muted)]">
@@ -69,14 +69,7 @@ export default function App() {
           <Route path="activities/:id" element={<WorkspacePage />} />
           <Route path="builder" element={<Navigate to="/governance?tab=builder" replace />} />
           <Route path="builder/:id" element={<BuilderWizard />} />
-          <Route
-            path="dashboards"
-            element={
-              <Suspense fallback={<div className="p-6 text-[var(--color-muted)]">Loading dashboards…</div>}>
-                <DashboardsPage />
-              </Suspense>
-            }
-          />
+          <Route path="dashboards" element={<DashboardsPage />} />
           <Route path="models" element={<ModelsPage />} />
           <Route path="template" element={<SectionTemplatePage />} />
           <Route path="pics" element={<PicsPage />} />

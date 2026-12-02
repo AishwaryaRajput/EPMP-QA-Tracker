@@ -1,6 +1,6 @@
 import { Toaster, toast } from '../components/Toast'
 import { loadSharedConfig } from './governance/configFile'
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { PersonaSwitcher } from '../components/PersonaSwitcher'
 import { useTableAxisLock } from '../hooks/useIsMobile'
@@ -224,7 +224,10 @@ export function AppLayout() {
         </header>
 
         <main id="main-content" className="flex-1 overflow-x-hidden overflow-y-auto px-4 pb-6 pt-1 lg:px-5">
-          <Outlet context={{ startTour: () => setTourOpen(true) } satisfies AppOutletContext} />
+          {/* Pages load when first opened (App.tsx): a short loading line meanwhile, the menu stays. */}
+          <Suspense fallback={<div className="flex items-center gap-2 p-6 text-[12px] text-[var(--color-muted)]" role="status"><span className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--color-border)] border-t-[var(--color-accent)]" />Loading…</div>}>
+            <Outlet context={{ startTour: () => setTourOpen(true) } satisfies AppOutletContext} />
+          </Suspense>
         </main>
         <Toaster />
         <AiAssistant navCollapsed={navCollapsed} />
