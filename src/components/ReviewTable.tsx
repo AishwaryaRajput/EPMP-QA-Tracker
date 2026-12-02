@@ -42,7 +42,7 @@ interface Props {
   /** No "+ Add" here (e.g. an earlier round's card). */
   hideAdd?: boolean
   /** RowReview.sendEachRow: send this one row to its first reviewer now ("Send to MSIL"). */
-  onSendRow?: (rowIndex: number) => void
+  onSendRow?: (rowIndexes: number[]) => void
 }
 
 /** Chip colours of FieldDefinition.rowStatus tones. */
@@ -119,6 +119,9 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
         return s === idx || laterSentBack || (s > idx && String(row[rv.stages[idx].decisionColumn] ?? '') !== '')
       })
   }, [rows, rv, persona, onlyGroup, groupColumn])
+
+  // "Send all": the rows shown here (e.g. one round's points) that are finished and can go to the reviewer now.
+  const sendable = !locked && onSendRow ? visibleItems.filter(({ row }) => canSendRow(field, row, persona, entryState, rowRule)).map(({ index }) => index) : []
 
   // Columns for this persona: those visible on some row, plus the columns of the stage they decide at while rows await them.
   const shown: TableColumn[] = useMemo(() => {
@@ -329,7 +332,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                           )}
                           {ci === 0 && !locked && onSendRow && canSendRow(field, r, persona, entryState, rowRule) && (
                             // Done with this one: it goes to its reviewer now, the rest stays with the filler.
-                            <button type="button" onClick={() => onSendRow(i)} className="mt-1.5 block whitespace-nowrap rounded border border-[var(--color-primary)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-primary)] hover:bg-blue-50" data-testid="send-row" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${sendTo}`}>
+                            <button type="button" onClick={() => onSendRow([i])} className="mt-1.5 block whitespace-nowrap rounded border border-[var(--color-primary)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-primary)] hover:bg-blue-50" data-testid="send-row" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${sendTo}`}>
                               Send to {sendTo}
                             </button>
                           )}
@@ -376,9 +379,15 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       {deleted && (
         <div role="status" className="border-t border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">{deleted}</div>
       )}
-      {canAddRows && (
-        <div className="border-t border-[var(--color-border)] px-3 py-2">
-          <button type="button" onClick={addRow} className="text-xs font-medium text-[var(--color-primary)] hover:underline">+ Add {noun}</button>
+      {(canAddRows || sendable.length > 1) && (
+        <div className="flex items-center gap-3 border-t border-[var(--color-border)] px-3 py-2">
+          {canAddRows && <button type="button" onClick={addRow} className="text-xs font-medium text-[var(--color-primary)] hover:underline">+ Add {noun}</button>}
+          {sendable.length > 1 && (
+            // Every finished row shown here goes to the reviewer at once; rows not finished stay with the filler.
+            <button type="button" onClick={() => onSendRow!(sendable)} className="ml-auto whitespace-nowrap rounded border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90" data-testid="send-all-rows" title={`Send every finished ${noun} below to ${sendTo}`}>
+              Send all to {sendTo} ({sendable.length})
+            </button>
+          )}
         </div>
       )}
     </div>

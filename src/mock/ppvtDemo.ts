@@ -1,5 +1,5 @@
 /**
- * PPVT Confirmation (Pilot / SOP), as configured by the client in the Activity Builder (configuration export of
+ * PPVT Confirmation (SOP), as configured by the client in the Activity Builder (configuration export of
  * 2 Dec 2026, kept in docs/config-exports/), with readable keys. Only generic, Builder-editable settings are used, so
  * every part of it can be opened and changed in the Builder.
  *

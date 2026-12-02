@@ -132,8 +132,8 @@ export function PartWorkspacePage() {
       if (upcomingOnly && !isUpcoming(resolveTrackedDates(row, model, entry, activity, part))) continue
       out.push({ row, activity, entry })
     }
-    // Order by milestone then activity id for a stable PP → MPP → Pilot flow.
-    const order = ['PP', 'MPP', 'Pilot', 'SOP']
+    // Order by milestone then activity id for a stable PP → MPP → SOP flow.
+    const order = ['PP', 'MPP', 'SOP']
     return out.sort(
       (a, b) =>
         (order.indexOf(a.row.milestoneId) + 1 || 99) - (order.indexOf(b.row.milestoneId) + 1 || 99) ||
@@ -143,8 +143,8 @@ export function PartWorkspacePage() {
 
   const model = useMemo(() => modelRecords.find((m) => m.name === part?.model), [modelRecords, part])
 
-  // Trials (milestones) present among this part's activities, in PP → MPP → Pilot → SOP order.
-  const MS_ORDER = ['PP', 'MPP', 'Pilot', 'SOP']
+  // Trials (milestones) present among this part's activities, in PP → MPP → SOP order.
+  const MS_ORDER = ['PP', 'MPP', 'SOP']
   const trialOptions = useMemo(() => {
     const present = Array.from(new Set(sections.map((s) => s.row.milestoneId)))
     return present.sort((a, b) => (MS_ORDER.indexOf(a) + 1 || 99) - (MS_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b))

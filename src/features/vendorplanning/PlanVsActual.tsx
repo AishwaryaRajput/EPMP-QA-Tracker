@@ -1,5 +1,5 @@
 /**
- * Vendor Planning → "MSIL timeline" view. At the top, every MSIL timeline (the trial MRDs PP, MPP, Pilot, SOP and their
+ * Vendor Planning → "MSIL timeline" view. At the top, every MSIL timeline (the trial MRDs PP, MPP, SOP and their
  * MRD sub-types) sits on one straight line per model, with dashed guides running down through the activities. Under it,
  * each vendor activity shows, on one line, its planned dates as a box (the vendor's plan, else the system window) and
  * what actually happened as a strip through it: from the first work recorded on it to its approval, or to today while it is still open.
@@ -43,15 +43,15 @@ export function actualOf(e: ActivityEntry | undefined, plannedStart?: string): {
 }
 
 /**
- * The MSIL timeline marker of a trial (and of its MRD sub-types): PP and MPP a ring with a centre dot; Pilot / SOP a
+ * The MSIL timeline marker of a trial (and of its MRD sub-types): PP and MPP a ring with a centre dot; SOP a
  * bullseye (rings). Blue up to the next MRD to come, grey after it.
  */
 type MarkTone = 'on' | 'off'
 const TONE = { on: { ring: '#2153f5', fill: '#ffffff', dot: '#2153f5' }, off: { ring: '#98a2b3', fill: '#ffffff', dot: '#98a2b3' } }
-const isPilotSop = (ms: string) => /^(pilot|sop)/i.test(ms)
+const isSop = (ms: string) => /^sop/i.test(ms)
 export function MsilMarkIcon({ ms, tone, size = 16 }: { ms: string; tone: MarkTone; size?: number }) {
   const t = TONE[tone]
-  return isPilotSop(ms) ? (
+  return isSop(ms) ? (
     <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" data-msil-icon="bullseye">
       <circle cx="8" cy="8" r="7" fill={t.fill} stroke={t.ring} strokeWidth="1.3" />
       <circle cx="8" cy="8" r="4.6" fill="none" stroke={t.ring} strokeWidth="1.2" />
@@ -122,7 +122,7 @@ export function PlanVsActual({ rows, models, msOrder }: { rows: PvaRow[]; models
           ))}
         </div>
         <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="PP" tone="on" size={13} />PP / MPP MRD</span>
-        <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="Pilot" tone="on" size={13} />Pilot / SOP MRD</span>
+        <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="SOP" tone="on" size={13} />SOP MRD</span>
         <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="PP" tone="off" size={13} />after the next MRD</span>
         <span className="text-[var(--color-muted)]">(smaller = MRD sub-type)</span>
         <span className="inline-flex items-center gap-1"><span className="inline-block h-3.5 w-7 rounded border border-blue-400 bg-blue-100" />Planned (box)</span>

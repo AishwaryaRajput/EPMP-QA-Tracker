@@ -2,7 +2,7 @@
  * The activity list, generated from "Copy of EPMP Fields.xlsx" (./epmpFields.ts, by tools/gen_epmp_fields.cjs):
  *  - PP trial: pp-1 … pp-18, tracked under the PP milestone
  *  - MPP trial: mpp-1 …, tracked under the MPP milestone
- *  - Pilot/SOP trial: sop-1 …, tracked under the SOP milestone
+ *  - SOP trial: sop-1 …, tracked under the SOP milestone
  * PP01–PP05, PP10 and PP11 keep their hand-built configuration (./ppFieldConfig.ts) for derived tables, validation
  * rules, NG rounds and timeline templates; every other activity takes its fields straight from the sheet.
  */

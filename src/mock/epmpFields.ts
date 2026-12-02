@@ -4,7 +4,7 @@ import type { PpFieldSpec } from './ppFieldConfig'
 export interface EpmpActivitySpec {
   id: string
   name: string
-  /** Trial in the sheet: PP, MPP or Pilot/SOP. */
+  /** Trial: PP, MPP or SOP. */
   trial: string
   /** Milestone the activity is tracked under. */
   milestone: 'PP' | 'MPP' | 'SOP'
@@ -421,7 +421,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-1", name: "OTOP status (ECN cases)", trial: "Pilot/SOP", milestone: "SOP", scope: "ECN",
+    id: "sop-1", name: "OTOP status (ECN cases)", trial: "SOP", milestone: "SOP", scope: "ECN",
     fields: [
       {"k":"ecn_applicable","l":"ECN applicable","t":"yesNo","by":"PIC"},
       {"k":"otop_target_date","l":"OTOP target date","t":"date","by":"System","src":"calculated","vendor":true},
@@ -436,7 +436,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-2", name: "Sheet metal part accuracy status (Pilot/SOP)", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-2", name: "Sheet metal part accuracy status (SOP)", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"applicable_parts","l":"Applicable parts","t":"yesNo","by":"Vendor","val":true},
       {"k":"applicable_parts_count","l":"Applicable parts count","t":"number","by":"System","src":"calculated"},
@@ -453,7 +453,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-3", name: "Part inspection with deviation status (ECN cases)", trial: "Pilot/SOP", milestone: "SOP", scope: "ECN",
+    id: "sop-3", name: "Part inspection with deviation status (ECN cases)", trial: "SOP", milestone: "SOP", scope: "ECN",
     fields: [
       {"k":"inspection_target_date","l":"Inspection target date","t":"date","by":"System","src":"calculated","vendor":true},
       {"k":"inspection_actual_date","l":"Inspection Actual date","t":"date","by":"System","src":"calculated","vendor":true},
@@ -473,7 +473,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-4", name: "MISP revision status (Pilot/SOP)", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-4", name: "MISP revision status (SOP)", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"misp_revision","l":"MISP revision","t":"dropdown","o":["Required","Not required"],"by":"PIC"},
       {"k":"reason","l":"Reason","t":"dropdown","o":["ECN","Learning","Both"],"by":"PIC","src":"dropdown"},
@@ -481,7 +481,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-5", name: "MPP Hinkai trial closure status – QAND & Production", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-5", name: "MPP Hinkai trial closure status – QAND & Production", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"total_hinkai","l":"Total Hinkai","t":"number","by":"PIC","src":"mapping"},
       {"k":"e_hinkai_count","l":"E-Hinkai count","t":"number","by":"PIC"},
@@ -492,7 +492,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-6", name: "BCF status (Body Checking Fixture) (Pilot/SOP)", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-6", name: "BCF status (Body Checking Fixture) (SOP)", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"planned_target_date","l":"Planned / target date","t":"date","by":"System","src":"calculated","vendor":true},
       {"k":"applicable_parts","l":"Applicable parts","t":"yesNo","by":"PIC","src":"mapping"},
@@ -508,7 +508,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-7", name: "PPAP file approval status", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-7", name: "PPAP file approval status", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"ppap_status","l":"PPAP status","t":"dropdown","o":["Approved","Pending"],"by":"System","src":"sap"},
       {"k":"pending_at","l":"Pending at","t":"dropdown","o":["PIC","SIC","DPM","DDVM","DVM","DVM-SMC"],"by":"System","src":"sap"},
@@ -517,7 +517,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-8", name: "Lab testing status (Pilot/SOP)", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-8", name: "Lab testing status (SOP)", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"applicability","l":"Applicability","t":"yesNo","by":"PIC","src":"mapping"},
       {"k":"applicable_count","l":"Applicable count","t":"number","by":"System","src":"calculated"},
@@ -531,7 +531,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-9", name: "Homologation marking confirmation (camera inspection)", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-9", name: "Homologation marking confirmation (camera inspection)", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"homologation_applicable","l":"Homologation applicable","t":"yesNo","by":"PIC"},
       {"k":"regulatory_marking_applicable","l":"Regulatory marking applicable","t":"yesNo","by":"PIC"},
@@ -548,7 +548,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-10", name: "List of limit samples for applicable parts", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-10", name: "List of limit samples for applicable parts", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"applicable_parts","l":"Applicable parts","t":"yesNo","by":"PIC"},
       {"k":"reason_for_limit_sample_applicability","l":"Reason for Limit Sample Applicability","t":"yesNo","by":"PIC"},
@@ -560,7 +560,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-11", name: "IFM mail initiation and checklist completion", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-11", name: "IFM mail initiation and checklist completion", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"ifm_category","l":"IFM category","t":"dropdown","o":["A","B","C","D"],"by":"PIC"},
       {"k":"mail_status","l":"Mail status","t":"dropdown","o":["Mail drafted","Mail sent from DVM-san desk"],"by":"PIC","src":"dropdown"},
@@ -571,14 +571,14 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-12", name: "Part updation in Regulatory App", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-12", name: "Part updation in Regulatory App", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"applicability","l":"Applicability","t":"yesNo","by":"System","src":"mapping"},
       {"k":"uploaded_in_regulatory_app","l":"Uploaded in Regulatory App","t":"yesNo","by":"System","src":"regapp"}
     ]
   },
   {
-    id: "sop-13", name: "Part updation in SMIR system", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-13", name: "Part updation in SMIR system", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"applicability_a_ar_a_ar_f","l":"Applicability – A / AR / A/AR / F","t":"yesNo","by":"System","src":"sap"},
       {"k":"applicability_g_selected_parts","l":"Applicability – G (selected parts)","t":"yesNo","by":"PIC"},
@@ -586,7 +586,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-14", name: "Part updation in CPM portal", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-14", name: "Part updation in CPM portal", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"applicability","l":"Applicability","t":"yesNo","by":"PIC"},
       {"k":"part_category","l":"Part Category","t":"dropdown","o":["A","AR","A/AR","G","F"],"by":"System","src":"sap"},
@@ -595,7 +595,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-15", name: "PPVT confirmation", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-15", name: "PPVT confirmation", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"ppvt_msil_scope","l":"PPVT MSIL Scope","t":"yesNo","by":"PIC"},
       {"k":"ppvt_msil_scope_volume","l":"PPVT MSIL Scope Volume","t":"number","by":"System","src":"sap"},
@@ -606,7 +606,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-16", name: "PPVT confirmation – Vendor PPVT details", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-16", name: "PPVT confirmation – Vendor PPVT details", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"sc","l":"SC","t":"text","by":"PIC"},
       {"k":"pic","l":"PIC","t":"text","by":"System","src":"mapping"},
@@ -640,7 +640,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     ]
   },
   {
-    id: "sop-17", name: "SOP Readiness Confirmation from Supplier", trial: "Pilot/SOP", milestone: "SOP", scope: "Both",
+    id: "sop-17", name: "SOP Readiness Confirmation from Supplier", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"part_category","l":"Part category","t":"dropdown","o":["A","AR","A/AR","G","F"],"by":"System","src":"sap"},
       {"k":"mail_status","l":"Mail status","t":"dropdown","o":["Mail sent","Pending","Reply received"],"by":"PIC","src":"dropdown"},

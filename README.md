@@ -214,16 +214,16 @@ Six activities are seeded (Admin-defined fields and flow only; no dates):
 | `pp-2` | Spec meeting confirmation | ENOVIA/SAP fetched fields, vendor dates |
 | `pp-10` | Sheet metal part accuracy status | Accuracy %, E-Doc deviation, New Part vs ECN split |
 | `mpp-1` | OTOP status | Calculated OTOP status, deviation pop-up |
-| `pilot-12` | SOP readiness (A/AR/F parts) | Large vendor form, mandatory attachment |
-| `pilot-15` | Part updation in SMIR system | SAP-only fetch, no vendor input |
+| `sop-17` | SOP readiness (A/AR/F parts) | Large vendor form, mandatory attachment |
+| `sop-13` | Part updation in SMIR system | SAP-only fetch, no vendor input |
 
 Also seeded:
-- **Models:** Swift, Brezza, Baleno, Grand Vitara, Fronx, Dzire, all with the four mandatory MRDs; optional milestones are partly blank to demonstrate "Awaiting MRD". Baleno is deliberately late.
-- **Milestones:** PP, MPP, Pilot, SOP (mandatory), Jig, Kani, Weld, Engine, Assembly. **Sections:** NP1–NP6.
+- **Models:** Swift, Brezza, Baleno, Grand Vitara, Fronx, Dzire, all with PP, MPP and SOP MRDs; optional milestones are partly blank to demonstrate "Awaiting MRD". Baleno is deliberately late.
+- **Milestones:** PP, MPP, SOP (mandatory), Jig, Kani, Weld, Engine, Assembly. **Sections:** NP1–NP6.
 - **Parts:** 25 across the sections (12 in NP1, 3 of those from Minda Industries), each with a vendor and PIC.
-- **Section Template:** NP1 has six rows, e.g. pp-10 at `PP-23` to `PP+7`. NP3, NP4 and NP5 each have the four Vendor-facing rows (pp-2, pp-10, mpp-1, pilot-12) so Minda has work across sections. These rows are deliberate demo data and stay. NP2 and NP6 have no template, so their parts show nothing until a Section Admin adds rows.
-- **Part applicability:** `pp-10`, `pilot-12` and `pilot-15` allow the PIC to mark parts Not applicable. On `pp-10`, NP1 parts 95100-M82P10 (with a reason) and 34100-M72V00 are marked; on `pilot-15`, 35120-M68P00 was marked and then reversed by the SIC, so the history shows both lines.
-- **Vendor and PIC work:** Minda has 7 parts and 18 activity instances across NP1, NP3, NP4 and NP5, in mixed stages (not started, draft, sent back, submitted, approved), so My Work shows 24 open items in 4 groups. The NP1 PIC has 21 items to enter (pp-1 and pilot-15) and 6 to validate.
+- **Section Template:** NP1 has six rows, e.g. pp-10 at `PP-23` to `PP+7`. NP3, NP4 and NP5 each have the four Vendor-facing rows (pp-2, pp-10, mpp-1, sop-17) so Minda has work across sections. These rows are deliberate demo data and stay. NP2 and NP6 have no template, so their parts show nothing until a Section Admin adds rows.
+- **Part applicability:** `pp-10`, `sop-17` and `sop-13` allow the PIC to mark parts Not applicable. On `pp-10`, NP1 parts 95100-M82P10 (with a reason) and 34100-M72V00 are marked; on `sop-13`, 35120-M68P00 was marked and then reversed by the SIC, so the history shows both lines.
+- **Vendor and PIC work:** Minda has 7 parts and 18 activity instances across NP1, NP3, NP4 and NP5, in mixed stages (not started, draft, sent back, submitted, approved), so My Work shows 24 open items in 4 groups. The NP1 PIC has 21 items to enter (pp-1 and sop-13) and 6 to validate.
 - **Entries:** seeded in varied states (Draft, Submitted, Sent back, Approved, overdue). The demo "today" is fixed at 2026-10-15.
 
 ---|---|---|---|
@@ -231,8 +231,8 @@ Also seeded:
 | `pp-2` | PP | Spec meeting confirmation | ENOVIA/SAP fetched fields, vendor dates, RYG |
 | `pp-10` | PP | Sheet metal part accuracy status | Accuracy %, E-Doc deviation, New Part vs ECN split |
 | `mpp-1` | MPP | OTOP status | Calculated OTOP status, deviation pop-up |
-| `pilot-12` | Pilot/SOP | SOP readiness (A/AR/F parts) | Large vendor form, mandatory attachment |
-| `pilot-15` | Pilot/SOP | Part updation in SMIR system | SAP-only fetch, no vendor input |
+| `sop-17` | SOP | SOP readiness (A/AR/F parts) | Large vendor form, mandatory attachment |
+| `sop-13` | SOP | Part updation in SMIR system | SAP-only fetch, no vendor input |
 
 The mock part list has 25 parts across 6 models (Swift, Brezza, Baleno, Grand Vitara, Fronx, Dzire), 6 vendors, 9 department values (the data mixes categories such as A, AR, F, G with functions such as Electrical, Body, Engine), and a mix of New Part and ECN types. Entries are seeded in varied states (Draft, Submitted, Sent back, Approved, overdue) so dashboards and the inbox look alive on first load.
 

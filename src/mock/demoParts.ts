@@ -1044,7 +1044,7 @@ function seedExceptions(entries: ActivityEntry[], parts: PartRecord[]): DelayRea
   // In progress, awaiting PIC (step 0) — shows in PIC's "needs attention".
   dev(find('71811-M82P00', 'pp-3'), 2, 'Material grade substitution', 0, 'In progress', '2026-11-02', 'Vendor proposes equivalent PP-TD20 in place of specified grade pending approval.', 'EDOC-2026-0417')
   // Sent back — back at PIC (step 0).
-  dev(find('35520-M68P00', 'pp-4'), 3, 'Connector keying mismatch', 0, 'Sent back', '2026-10-30', 'Keying orientation differs from master sample; deviation raised for pilot build.', 'EDOC-2026-0421')
+  dev(find('35520-M68P00', 'pp-4'), 3, 'Connector keying mismatch', 0, 'Sent back', '2026-10-30', 'Keying orientation differs from master sample; deviation raised for SOP build.', 'EDOC-2026-0421')
   // Approved — closed, shows in the register.
   dev(find('84701-M55R10', 'pp-5'), 4, 'Surface finish Ra out of band', 2, 'Approved', '2026-10-20', 'Pin surface Ra 0.9 vs 0.8 max; accepted with monitoring.', 'EDOC-2026-0402')
 
@@ -1090,7 +1090,7 @@ function seedExceptions(entries: ActivityEntry[], parts: PartRecord[]): DelayRea
   // In progress on the vendor, future date.
   act(find('71811-M82P00', 'pp-2'), 2, 'Re-run weld destructive test on 3 coupons', 'Vendor', 'In progress', '2026-10-26', 'Previous coupons failed shear; repeat with corrected fixture.', 'PIC', 'Anita Desai')
   // Open action assigned to the PIC themselves (follow-up).
-  act(find('35520-M68P00', 'pp-3'), 3, 'Schedule joint audit with SIC', 'PIC', 'Open', '2026-10-24', 'Align on pilot readiness before the next milestone.', 'SIC', 'SIC')
+  act(find('35520-M68P00', 'pp-3'), 3, 'Schedule joint audit with SIC', 'PIC', 'Open', '2026-10-24', 'Align on SOP readiness before the next milestone.', 'SIC', 'SIC')
   // Done action — history/register.
   act(find('84701-M55R10', 'pp-1'), 4, 'Update control plan with new Ra limit', 'Vendor', 'Done', '2026-10-13', 'Reflect the approved deviation in the control plan.', 'PIC', 'Suresh Nair')
   // Open action assigned to SIC — SIC "needs attention".

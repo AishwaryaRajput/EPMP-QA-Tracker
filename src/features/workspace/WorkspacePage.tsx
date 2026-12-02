@@ -22,6 +22,7 @@ import { listColumnFields, listCellTexts, listCellTitles } from '../listColumns'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { DEMO_TODAY, fmtDate, fmtOffsetRange, partInScope, rowInScope, toRygStatus, canMarkNotApplicable, canReverseNotApplicable, canPersonaEdit } from '../scope'
 import { isUpcoming, useUpcomingOnly, UpcomingToggle } from '../upcoming'
+import { SearchSelect } from '../../components/SearchSelect'
 
 type TypeFilter = 'All' | 'NewPart' | 'ECN'
 type StatusFilter = 'All' | 'Draft' | 'Submitted' | 'Sent back' | 'Approved' | 'NotStarted'
@@ -429,24 +430,10 @@ export function WorkspacePage() {
 
       {/* Filters row (mobile: an even two-column grid; count and Clear span the full width) */}
       <div className="flex flex-wrap gap-2 mb-3 items-center max-sm:grid max-sm:grid-cols-2 max-sm:[&>select]:w-full max-sm:[&>button]:col-span-2 max-sm:[&>button]:text-left max-sm:[&>span]:col-span-2 max-sm:[&>span]:text-right">
-        <select
-          value={modelFilter}
-          onChange={(e) => setModelFilter(e.target.value)}
-          aria-label="Filter by model"
-          className="border border-[var(--color-border)] rounded px-3 py-1.5 text-sm bg-white text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
-        >
-          <option value="All">All Models</option>
-          {models.map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>
-        <select
-          value={vendorFilter}
-          onChange={(e) => setVendorFilter(e.target.value)}
-          aria-label="Filter by vendor"
-          className="border border-[var(--color-border)] rounded px-3 py-1.5 text-sm bg-white text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
-        >
-          <option value="All">All Vendors</option>
-          {vendors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
+        <SearchSelect value={modelFilter} onChange={setModelFilter} ariaLabel="Filter by model" allLabel="All Models"
+          options={models.map((m) => ({ value: m }))} className="border border-[var(--color-border)] rounded px-3 py-1.5 text-sm bg-white text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]" />
+        <SearchSelect value={vendorFilter} onChange={setVendorFilter} ariaLabel="Filter by vendor" allLabel="All Vendors"
+          options={vendors.map((v) => ({ value: v }))} className="border border-[var(--color-border)] rounded px-3 py-1.5 text-sm bg-white text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]" />
         <select
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}

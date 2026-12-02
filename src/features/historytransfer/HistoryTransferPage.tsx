@@ -7,6 +7,7 @@ import { useWorkParts } from '../../hooks/useWorkParts'
 import { usePersonaStore } from '../../store/personaStore'
 import { getPicOn } from '../../engine'
 import { DEMO_TODAY, partInScope, fmtDate } from '../scope'
+import { SearchSelect } from '../../components/SearchSelect'
 
 const inputCls = 'h-9 w-full rounded-lg border border-[var(--color-border)] bg-[#f9fafb] px-3 text-[11.5px] text-[#344054]'
 
@@ -68,8 +69,8 @@ export function HistoryTransferPage() {
   }, [source, entries, fromPartNo, activities, templateRows])
   const selectedActivityCount = sourceActivities.filter((a) => !excludedRows.has(a.templateRowId)).length
 
-  // Group the source activities by milestone for display (PP → MPP → Pilot → SOP → others).
-  const MS_ORDER = ['PP', 'MPP', 'Pilot', 'SOP']
+  // Group the source activities by milestone for display (PP → MPP → SOP → others).
+  const MS_ORDER = ['PP', 'MPP', 'SOP']
   const activityGroups = useMemo(() => {
     const by = new Map<string, typeof sourceActivities>()
     for (const a of sourceActivities) {
@@ -194,14 +195,10 @@ export function HistoryTransferPage() {
           <div>
             <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">1 · Part whose history is transferred</div>
             <div className="flex flex-wrap items-center gap-2">
-              <select value={srcModel} onChange={(e) => { setSrcModel(e.target.value); if (source && e.target.value !== 'All' && source.model !== e.target.value) onPickSource('') }} className={`${inputCls} w-40`} aria-label="Filter source by model">
-                <option value="All">All models</option>
-                {models.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
-              <select value={srcVendorCode} onChange={(e) => { setSrcVendorCode(e.target.value); if (source && e.target.value !== 'All' && source.vendorCode !== e.target.value) onPickSource('') }} className={`${inputCls} w-56`} aria-label="Filter source by vendor code">
-                <option value="All">All vendor codes</option>
-                {vendorCodes.map(([code, name]) => <option key={code} value={code}>{code} — {name}</option>)}
-              </select>
+              <SearchSelect value={srcModel} onChange={(v) => { setSrcModel(v); if (source && v !== 'All' && source.model !== v) onPickSource('') }} className={`${inputCls} w-40`} ariaLabel="Filter source by model"
+                allLabel="All models" options={models.map((m) => ({ value: m }))} />
+              <SearchSelect value={srcVendorCode} onChange={(v) => { setSrcVendorCode(v); if (source && v !== 'All' && source.vendorCode !== v) onPickSource('') }} className={`${inputCls} w-56`} ariaLabel="Filter source by vendor code"
+                allLabel="All vendor codes" options={vendorCodes.map(([code, name]) => ({ value: code, label: `${code} — ${name}` }))} />
               <PartAttrSelects value={srcAttr} className={`${inputCls} w-44`}
                 onChange={(v) => { setSrcAttr(v); if (source && !matchAttrValues(source, v)) onPickSource('') }} />
               <select value={fromPartNo} onChange={(e) => onPickSource(e.target.value)} className={`${inputCls} min-w-[280px] flex-1`}>

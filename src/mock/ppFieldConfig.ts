@@ -476,7 +476,9 @@ const PP11: PpFieldSpec[] = [
       // Accepted points lead to the re-inspection, not to approval; the PIC adds points at any time.
       approveWhenClosed: false,
       reviewerAddsRows: true,
-      sendEachRow: true
+      sendEachRow: true,
+      // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
+      fillerEditsWhilePending: true
     },
     rowStatus: POINT_ROW_STATUS,
     frules: [{ when: IS_NG, action: 'show' }, { when: IS_NG, action: 'makeMandatory' }]
@@ -591,7 +593,9 @@ const MPP5: PpFieldSpec[] = [
       // Accepted plans lead to the re-audit, not to approval; the PIC adds observations at any time.
       approveWhenClosed: false,
       reviewerAddsRows: true,
-      sendEachRow: true
+      sendEachRow: true,
+      // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
+      fillerEditsWhilePending: true
     },
     rowStatus: POINT_ROW_STATUS
   },
@@ -615,7 +619,7 @@ const MPP5: PpFieldSpec[] = [
   }
 ]
 
-// ── MPP07 / Pilot · Homologation marking confirmation (a flow; camera status as a table, one row per cycle) ─────────
+// ── MPP07 / SOP · Homologation marking confirmation (a flow; camera status as a table, one row per cycle) ─────────
 // PIC fields: Homologation applicable → Regulatory marking applicable; the Vendor's: Camera available.
 // Camera status table (Vendor, the PIC verifies), one row per update / verification cycle, columns appear as they apply:
 //   Camera already considered? No → target date (to consider) + remarks.
@@ -991,7 +995,7 @@ export const PP_FIELD_CONFIG: Record<string, PpActivityConfig> = {
     sendBackWhen: { when: AUDIT_VENDOR_NEEDED, comment: 'Process audit NG: give the action plan and target date for each open observation, or your closure comment and judgment for each carried one, then submit.' },
     approveWhen: ne(F('audit_case_status'), K('Open'))
   },
-  // Homologation marking confirmation: same configuration under MPP and under Pilot / SOP (camera inspection).
+  // Homologation marking confirmation: same configuration under MPP and under SOP (camera inspection).
   'mpp-7': HOMOLOG_CONFIG,
   'sop-9': HOMOLOG_CONFIG,
   // PPVT: the whole flow lives in SOP15; SOP16 ("Vendor PPVT details") is folded into it, so it has no input form.

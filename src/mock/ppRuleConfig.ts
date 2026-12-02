@@ -397,6 +397,8 @@ const PP9: PpFieldSpec[] = [
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
+      // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
+      fillerEditsWhilePending: true,
       // The vendor's plan and target date close the round at once; the PIC objects only if he disagrees.
     },
     frules: [{ when: OR(IS_NON_OT, filled(F('non_ot_rows'))), action: 'show' }, { when: IS_NON_OT, action: 'makeMandatory' }]
@@ -715,6 +717,8 @@ const MPP1: PpFieldSpec[] = [
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
+      // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
+      fillerEditsWhilePending: true,
       // As OT: accepted on submit; the PIC objects only if he disagrees.
     }
   },

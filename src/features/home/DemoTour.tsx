@@ -27,7 +27,7 @@ const TOUR_STEPS: TourStep[] = [
     id: 'persona-mc',
     title: 'Step 1 — Division Model Coordinator enters MRDs',
     body:
-      'Each model has up to nine milestone MRDs. PP, MPP, Pilot and SOP are mandatory; Jig, Kani, Weld, Engine and Assembly can stay blank, and any activity tied to a blank milestone shows "Awaiting MRD" with no RYG until the date is entered. The Baleno MRDs are close to or past the demo date, so some of its NP1 items show Red.',
+      'Each model has up to nine milestone MRDs. PP, MPP and SOP are mandatory; Jig, Kani, Weld, Engine and Assembly can stay blank, and any activity tied to a blank milestone shows "Awaiting MRD" with no RYG until the date is entered. The Baleno MRDs are close to or past the demo date, so some of its NP1 items show Red.',
     persona: 'ModelCoordinator',
     navigateTo: '/models',
     highlight: '[data-tour="nav-models"]',

@@ -581,7 +581,7 @@ function MyWorkPageInner() {
   const opt = (vals: string[]) => Array.from(new Set(vals.filter(Boolean))).sort()
   const modelOptions = useMemo(() => opt(allInstances.map((i) => i.part.model)), [allInstances])
   const deptOptions = useMemo(() => opt(allInstances.map((i) => i.part.department || 'Other')), [allInstances])
-  // Every trial (PP, MPP, Pilot, SOP …) in trial order, also one with no activities yet.
+  // Every trial (PP, MPP, SOP …) in trial order, also one with no activities yet.
   const milestoneOptions = useMemo(() => {
     const ids = [...new Set([...milestones.map((m) => m.id), ...allInstances.map((i) => i.row.milestoneId)])]
     const k = (id: string) => { const n = milestones.findIndex((m) => m.id === id); return n < 0 ? 99 : n }

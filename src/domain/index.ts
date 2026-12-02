@@ -135,6 +135,12 @@ export interface RowReviewRoute {
 export interface RowReview {
   /** The filler sends each row to the first stage on its own, as soon as it is complete ("Send to MSIL"), without submitting the form. */
   sendEachRow?: boolean
+  /**
+   * The filler keeps updating its cells on a row that awaits a decision (e.g. the vendor's action plan status while the
+   * PIC has not yet approved it); the reviewer decides on the latest values and each update is logged on the row.
+   * Once a row is decided (closed) its cells lock as usual.
+   */
+  fillerEditsWhilePending?: boolean
   stages: RowReviewStage[]
   /** false = every row closed does not approve the form (more follows, e.g. a re-inspection); the reviewer approves it. */
   approveWhenClosed?: boolean
@@ -896,7 +902,7 @@ export type MrdSubType = string
 
 /** One "MRD − X" offset the Admin set for a (milestone, sub-type) pair within a technical category. */
 export interface TimelineOffset {
-  milestoneId: string // 'PP' | 'MPP' | 'Pilot'
+  milestoneId: string // 'PP' | 'MPP' | 'SOP'
   subType: MrdSubType
   /** Days before the sub-type's MRD the activity should START (positive X in "MRD − X"). Start date = subTypeMRD − minusDays. */
   minusDays: number
@@ -1022,7 +1028,7 @@ export interface AttributeCatalogueEntry {
   options?: string[]
 }
 
-/** A milestone whose MRD date is entered per model (e.g. PP, MPP, Pilot, SOP, Jig...). */
+/** A milestone whose MRD date is entered per model (e.g. PP, MPP, SOP, Jig...). */
 export interface MilestoneDef {
   id: string // e.g. 'PP'
   label: string
@@ -1042,7 +1048,7 @@ export interface ModelRecord {
   /**
    * MRD dates keyed by milestone or milestone sub-type -> YYYY-MM-DD. A missing key = blank ("Awaiting MRD").
    * Top-level milestone dates use the plain milestone id (e.g. 'PP'). Sub-type MRD dates (Model Coordinator
-   * screen) use the composite key '<milestoneId>:<subType>', e.g. 'PP:Weld', 'MPP:Engine', 'Pilot:ActualQVDate'.
+   * screen) use the composite key '<milestoneId>:<subType>', e.g. 'PP:Weld', 'MPP:Engine', 'SOP:Weld'.
    */
   mrds: Record<string, string>
 }

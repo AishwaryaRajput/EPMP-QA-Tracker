@@ -62,6 +62,7 @@ import {
   approveAllowed,
   fillAfterAcceptOpen,
   entryCellsOpen,
+  logPendingEdits,
   deviationMissing,
   rowsAwaiting,
   raisedAnswers,
@@ -426,7 +427,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     return !issues.some((i) => i.severity === 'block')
   }
   /** Saves through the store's checked path; returns false (and shows why) when a rule blocks it. */
-  function persist(values: Record<string, any>): boolean {
+  function persist(input: Record<string, any>): boolean {
+    // A point updated while it waits for a decision says so in its history (RowReview.fillerEditsWhilePending).
+    const values = logPendingEdits(activity, input, entry?.values, currentPersona)
     const issues = saveChecked(row.id, partNo, values, currentPersona)
     setStoreIssues(issues.map((i) => i.message))
     // Saved: the form takes what the store now holds (calculations, cleared fields, a new cycle).
@@ -438,10 +441,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const blankToNull = (v: unknown) => (v === undefined || v === '' || (Array.isArray(v) && v.length === 0) ? null : v)
   function closeForm() {
     const unsaved = !following && editedRef.current && !isNotApplicable(entry) && activity.fields
-      .filter((f) => !f.dataOnly && canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)))
+      .filter((f) => !f.dataOnly && (canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)) || (!!f.rowReview?.fillerEditsWhilePending && f.enteredBy === currentPersona)))
       .some((f) => JSON.stringify(blankToNull(localValues[f.key])) !== JSON.stringify(blankToNull(entry?.values?.[f.key])))
     if (unsaved) {
-      const issues = saveChecked(row.id, partNo, localValues, currentPersona)
+      const issues = saveChecked(row.id, partNo, logPendingEdits(activity, localValues, entry?.values, currentPersona), currentPersona)
       toast(issues.length === 0 ? `${activity.name} · ${partNo}: your changes were saved as a draft.` : `${activity.name} · ${partNo}: not saved, a rule blocks it (${issues[0].message}).`)
     }
     onClose()
@@ -461,9 +464,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     for (const g of loopsSentWithForm(activity, calculatedValues, extra, currentPersona)) submitGroup(row.id, partNo, g.id, currentPersona)
   }
   /** RowReview.sendEachRow: the filler sends one finished row to its reviewer now (the form's other edits are saved with it). */
-  function sendOneRow(fieldKey: string, rowIndex: number) {
+  function sendRowsNow(fieldKey: string, rowIndexes: number[]) {
     handOverToFiller()
-    const values = startReview(activity, localValues, entry?.values, undefined, { field: fieldKey, rows: [rowIndex] })
+    const values = startReview(activity, localValues, entry?.values, undefined, { field: fieldKey, rows: rowIndexes })
     if (persist(values)) setLocalValues(values)
   }
   /** Saves the form without the submit checks (used by the group-review panel). */
@@ -1053,7 +1056,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               extra={extra}
               inGroupKeys={inGroupKeys}
               saveValues={saveValuesOnly}
-              sendRows={isNa ? undefined : sendOneRow}
+              sendRows={isNa ? undefined : sendRowsNow}
               tableIssues={tableIssues}
             />
           )}
@@ -1877,7 +1880,7 @@ interface FormTabProps {
   inGroupKeys: Set<string>
   saveValues: (values: Record<string, any>) => boolean | void
   /** RowReview.sendEachRow: send one finished row of this table to its reviewer now. */
-  sendRows?: (fieldKey: string, rowIndex: number) => void
+  sendRows?: (fieldKey: string, rowIndexes: number[]) => void
   /** Sum-check messages per table, shown as one line under it. */
   tableIssues?: Record<string, string[]>
   /** The values with calculations applied (for cells the system fills on a new row, e.g. the current round). */
@@ -2110,7 +2113,7 @@ function FormTab({
   // row's totals then need the filler to move that item, e.g. to Agree / Not applicable); the deleted row is kept, with
   // who and when, in `<field>__deleted`, and the rows after it in the group are renumbered.
   /** RowReview.sendEachRow: the filler sends one finished row to its reviewer now (the form's other edits are saved with it). */
-  const sendRow = (field: FieldDefinition) => (field.rowReview?.sendEachRow && sendRows ? (rowIndex: number) => sendRows(field.key, rowIndex) : undefined)
+  const sendRow = (field: FieldDefinition) => (field.rowReview?.sendEachRow && sendRows ? (rowIndexes: number[]) => sendRows(field.key, rowIndexes) : undefined)
   const deleteRow = (field: FieldDefinition) => {
     const d = field.derivedRows
     if (!d || d.from !== 'count' || !d.rowsDeletable || !d.labelColumn) return undefined

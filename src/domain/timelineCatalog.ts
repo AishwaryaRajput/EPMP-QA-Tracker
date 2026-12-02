@@ -31,16 +31,16 @@ export const WELD_ONLY_SUBTYPES: MrdSubType[] = ['Kani', 'Jig']
  * Kani/Jig are Weld-only (see WELD_ONLY_SUBTYPES) but still listed under the milestone that offers them.
  *  PP    : Kani, Jig, Weld, Engine, Transmission, Assembly, Actual QV Date
  *  MPP   : Jig, Weld, Engine, Transmission, Assembly, Actual QV Date   (no Kani)
- *  Pilot : Jig (on basis of change content), Weld, Engine, Transmission
+ *  SOP   : Jig (on basis of change content), Weld, Engine, Transmission
  */
 export const MILESTONE_SUBTYPES: Record<string, MrdSubType[]> = {
   PP: ['Kani', 'Jig', 'Weld', 'Engine', 'Transmission', 'Assembly', 'ActualQVDate'],
   MPP: ['Jig', 'Weld', 'Engine', 'Transmission', 'Assembly', 'ActualQVDate'],
-  Pilot: ['Jig', 'Weld', 'Engine', 'Transmission']
+  SOP: ['Jig', 'Weld', 'Engine', 'Transmission']
 }
 
 /** The milestones that carry timeline sub-types, in display order. */
-export const TIMELINE_MILESTONES: string[] = ['PP', 'MPP', 'Pilot']
+export const TIMELINE_MILESTONES: string[] = ['PP', 'MPP', 'SOP']
 
 /** Sub-types applicable under a milestone for a given category (Weld-only ones are hidden for other categories). */
 export function subTypesFor(milestoneId: string, category: TechnicalCategory | null): MrdSubType[] {

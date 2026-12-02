@@ -1,8 +1,8 @@
 /**
  * Model timeline: a small icon placed next to a model name. Clicking it opens a Gantt of the model's MRDs:
- * one row per trial (PP, MPP, Pilot, SOP …) with a bar for its run-up (from the previous trial) and its MRD marker, the
+ * one row per trial (PP, MPP, SOP …) with a bar for its run-up (from the previous trial) and its MRD marker, the
  * trial's MRD sub-types (Weld, Jig …) beneath it, and a red line for today. Markers as on the Vendor Planning MSIL
- * timeline: a ring for PP / MPP, a bullseye for Pilot / SOP; blue up to the next MRD to come, grey after it.
+ * timeline: a ring for PP / MPP, a bullseye for SOP; blue up to the next MRD to come, grey after it.
  */
 import { useMemo, useState } from 'react'
 import { Modal } from '../../components'
@@ -88,7 +88,7 @@ function ModelTimeline({ model, onClose }: { model: string; onClose: () => void 
         <div data-model-timeline-chart>
           <div className="mb-2 flex flex-wrap items-center gap-3 text-[10.5px] text-[#475467]">
             <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="PP" tone="on" size={13} />PP / MPP MRD</span>
-            <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="Pilot" tone="on" size={13} />Pilot / SOP MRD</span>
+            <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="SOP" tone="on" size={13} />SOP MRD</span>
             <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="PP" tone="off" size={13} />after the next MRD</span>
             <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-5 rounded-sm bg-indigo-200" />Run-up from the previous trial</span>
             <span className="text-[var(--color-muted)]">(smaller = MRD sub-type)</span>
@@ -114,7 +114,7 @@ function ModelTimeline({ model, onClose }: { model: string; onClose: () => void 
                     <div className="relative" style={{ width }} title={`${r.label}: ${fmtDate(r.date)}`}>
                       {months.map((m) => <div key={m.left} className="absolute inset-y-0 border-l border-[#eef2f7]" style={{ left: m.left }} />)}
                       {bl !== null && dx > bl && <div className="absolute rounded-sm bg-indigo-200" style={{ left: bl, width: dx - bl, top: 12, height: 8 }} />}
-                      {/* As on the MSIL timeline: ring (PP / MPP) or bullseye (Pilot / SOP); smaller for a sub-type; grey after the next MRD. */}
+                      {/* As on the MSIL timeline: ring (PP / MPP) or bullseye (SOP); smaller for a sub-type; grey after the next MRD. */}
                       {(() => { const tone = !nextDate || r.date <= nextDate ? 'on' : 'off'; const size = r.sub ? 12 : 16; return (
                         <div className="absolute" style={{ left: dx - size / 2, top: (r.sub ? 26 : 32) / 2 - size / 2 }} data-mrd-icon={tone}><MsilMarkIcon ms={r.ms} tone={tone} size={size} /></div>
                       ) })()}

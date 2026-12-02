@@ -25,12 +25,12 @@ import type { Project } from '../domain/projects'
 export const SEED_SECTIONS: Section[] = ['NP1', 'NP2', 'NP3', 'NP4', 'NP5', 'NP6'].map((id) => ({ id, label: id }))
 
 /**
- * Seeds every PP/MPP/Pilot sub-type MRD from the milestone's base date: each sub-type sits a few days around the
- * base so activities configured against a sub-type have a real date. (PP/MPP/Pilot no longer have an own date in
- * the UI, but the plain keys are kept too so activities without a timeline template still resolve.)
+ * Seeds every PP/MPP/SOP sub-type MRD from the milestone's base date: each sub-type sits a few days around the
+ * base so activities configured against a sub-type have a real date. (The plain keys are kept too so activities
+ * without a timeline template still resolve.)
  */
-function subTypeSeed(pp: string, mpp: string, pilot: string): Record<string, string> {
-  const base: Record<string, string> = { PP: pp, MPP: mpp, Pilot: pilot }
+function subTypeSeed(pp: string, mpp: string, sop: string): Record<string, string> {
+  const base: Record<string, string> = { PP: pp, MPP: mpp, SOP: sop }
   const out: Record<string, string> = {}
   const offsets: Record<string, number> = { Kani: -6, Jig: -4, Weld: -2, Engine: 0, Transmission: 2, Assembly: 4, ActualQVDate: 6 }
   for (const ms of Object.keys(MILESTONE_SUBTYPES)) {
@@ -47,26 +47,26 @@ function addDaysLocal(date: string, days: number): string {
 }
 
 /**
- * Seed models. SOP is filled on every model; PP/MPP/Pilot carry sub-type MRDs (plus a plain base key kept for
+ * Seed models. SOP is filled on every model; PP/MPP/SOP carry sub-type MRDs (plus a plain base key kept for
  * backward compatibility). The optional milestones (Jig, Kani, Weld, Engine, Assembly) are filled on some models
  * and left blank on others so "Awaiting MRD" can be demonstrated.
  */
 const BASE_MODELS: ModelRecord[] = [
-  { name: 'Swift', mrds: { PP: '2026-10-24', MPP: '2026-11-05', Pilot: '2026-11-25', SOP: '2026-12-15', Jig: '2026-10-30', Weld: '2026-11-10', ...subTypeSeed('2026-10-24', '2026-11-05', '2026-11-25') } },
-  { name: 'Brezza', mrds: { PP: '2026-10-26', MPP: '2026-11-08', Pilot: '2026-11-28', SOP: '2026-12-18', Engine: '2026-11-12', Assembly: '2026-11-20', ...subTypeSeed('2026-10-26', '2026-11-08', '2026-11-28') } },
-  { name: 'Baleno', mrds: { PP: '2026-10-12', MPP: '2026-10-16', Pilot: '2026-11-05', SOP: '2026-11-30', ...subTypeSeed('2026-10-12', '2026-10-16', '2026-11-05') } },
+  { name: 'Swift', mrds: { PP: '2026-10-24', MPP: '2026-11-05', SOP: '2026-12-15', Jig: '2026-10-30', Weld: '2026-11-10', ...subTypeSeed('2026-10-24', '2026-11-05', '2026-12-15') } },
+  { name: 'Brezza', mrds: { PP: '2026-10-26', MPP: '2026-11-08', SOP: '2026-12-18', Engine: '2026-11-12', Assembly: '2026-11-20', ...subTypeSeed('2026-10-26', '2026-11-08', '2026-12-18') } },
+  { name: 'Baleno', mrds: { PP: '2026-10-12', MPP: '2026-10-16', SOP: '2026-11-30', ...subTypeSeed('2026-10-12', '2026-10-16', '2026-11-30') } },
   {
     name: 'Grand Vitara',
-    mrds: { PP: '2026-11-02', MPP: '2026-11-16', Pilot: '2026-12-05', SOP: '2026-12-28', Jig: '2026-11-10', Kani: '2026-11-12', Weld: '2026-11-18', Engine: '2026-11-22', Assembly: '2026-12-01', ...subTypeSeed('2026-11-02', '2026-11-16', '2026-12-05') }
+    mrds: { PP: '2026-11-02', MPP: '2026-11-16', SOP: '2026-12-28', Jig: '2026-11-10', Kani: '2026-11-12', Weld: '2026-11-18', Engine: '2026-11-22', Assembly: '2026-12-01', ...subTypeSeed('2026-11-02', '2026-11-16', '2026-12-28') }
   },
-  { name: 'Fronx', mrds: { PP: '2026-10-22', MPP: '2026-11-04', Pilot: '2026-11-24', SOP: '2026-12-14', Jig: '2026-10-28', ...subTypeSeed('2026-10-22', '2026-11-04', '2026-11-24') } },
-  { name: 'Dzire', mrds: { PP: '2026-10-20', MPP: '2026-11-02', Pilot: '2026-11-22', SOP: '2026-12-12', Kani: '2026-11-05', ...subTypeSeed('2026-10-20', '2026-11-02', '2026-11-22') } }
+  { name: 'Fronx', mrds: { PP: '2026-10-22', MPP: '2026-11-04', SOP: '2026-12-14', Jig: '2026-10-28', ...subTypeSeed('2026-10-22', '2026-11-04', '2026-12-14') } },
+  { name: 'Dzire', mrds: { PP: '2026-10-20', MPP: '2026-11-02', SOP: '2026-12-12', Kani: '2026-11-05', ...subTypeSeed('2026-10-20', '2026-11-02', '2026-12-12') } }
 ]
 export const SEED_MODELS: ModelRecord[] = BASE_MODELS
 
 /**
  * NP1 template rows, timed as in the client's "Development time plan" (NP1, except Engine / TM): start by and complete
- * by, in calendar days from the MRD of the activity's milestone (PP, MPP or Pilot/SOP). MRD is the deciding date: every
+ * by, in calendar days from the MRD of the activity's milestone (PP, MPP or SOP). MRD is the deciding date: every
  * plan ends before it (1 month = 30 days). IFM alone runs past it by design (complete by SOP + 3 months).
  */
 const M = 30
@@ -103,18 +103,18 @@ export const PLAN_OFFSETS: Record<string, { startOffset: number; endOffset: numb
   'mpp-10': { startOffset: -2 * M, endOffset: -1 * M }, // spare kit part development
   'mpp-11': { startOffset: -45, endOffset: -20 },
   'mpp-12': { startOffset: -2 * M, endOffset: -20 }, // SOR adherence (SOR observation closure)
-  // Pilot / SOP
+  // SOP
   'sop-1': { startOffset: -2 * M, endOffset: -1 * M },
   'sop-2': { startOffset: -2 * M, endOffset: -1 * M },
   'sop-3': { startOffset: -2 * M, endOffset: -20 },
   'sop-4': { startOffset: -2 * M, endOffset: -20 },
   'sop-5': { startOffset: -45, endOffset: -15 }, // MPP Hinkai closure
-  'sop-6': { startOffset: -2 * M, endOffset: -20 }, // BCF (Pilot)
+  'sop-6': { startOffset: -2 * M, endOffset: -20 }, // BCF (SOP)
   'sop-7': { startOffset: -2 * M, endOffset: -1 * M }, // PPAP
   'sop-8': { startOffset: -2 * M, endOffset: -1 * M },
   'sop-9': { startOffset: -2 * M, endOffset: -1 * M },
   'sop-10': { startOffset: -2 * M, endOffset: -1 * M }, // limit sample approval
-  'sop-11': { startOffset: -15, endOffset: 3 * M }, // IFM: Pilot MRD − 15 days … SOP + 3 months
+  'sop-11': { startOffset: -15, endOffset: 3 * M }, // IFM: SOP MRD − 15 days … SOP + 3 months
   'sop-12': { startOffset: -2 * M, endOffset: -1 * M },
   'sop-13': { startOffset: -2 * M, endOffset: -1 * M },
   'sop-14': { startOffset: -2 * M, endOffset: -1 * M },
@@ -178,13 +178,13 @@ export const UNCONFIGURED = {
 export const SEED_ARCHETYPE_ID = 'ARC-001'
 /** Seed milestones of the archetype, with their planned dates (own date + MRD types). SOP's own date is required. */
 const SEED_MS: { id: string; required: boolean }[] = [
-  { id: 'PP', required: false }, { id: 'MPP', required: false }, { id: 'Pilot', required: false }, { id: 'SOP', required: true },
+  { id: 'PP', required: false }, { id: 'MPP', required: false }, { id: 'SOP', required: true },
 ]
 export const SEED_ARCHETYPES: ProjectArchetype[] = [
   {
     id: SEED_ARCHETYPE_ID,
     name: 'Vehicle Development – QA',
-    description: 'QA activities for a new vehicle model: Prototype (PP), Mass Pre-Production (MPP) and Pilot/SOP trials.',
+    description: 'QA activities for a new vehicle model: Prototype (PP), Mass Pre-Production (MPP) and SOP trials.',
     active: true,
     // Milestone rows (ids = milestone ids, so model MRD keys like 'PP:Weld' resolve), each followed by its activities.
     wbs: SEED_MS.flatMap((ms) => [

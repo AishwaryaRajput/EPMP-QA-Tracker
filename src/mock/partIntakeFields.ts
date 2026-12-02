@@ -63,10 +63,10 @@ export const INTAKE_FIELDS: IntakeField[] = [
   { key: 'changed_at', label: 'Changed At', source: 'SAP', display: true, system: true, type: 'time', remarks: 'Time of last action', filter: false, primary: false }
 ]
 
-/** Trial the part is in today: the first milestone (PP, MPP, Pilot, SOP) whose MRD has not passed, else "Completed". */
+/** Trial the part is in today: the first milestone (PP, MPP, SOP) whose MRD has not passed, else "Completed". */
 export function trialStatusFor(mrds: Record<string, string> | undefined, today: string): string {
   if (!mrds) return '—'
-  for (const m of ['PP', 'MPP', 'Pilot', 'SOP']) {
+  for (const m of ['PP', 'MPP', 'SOP']) {
     const d = mrds[m]
     if (d && d >= today) return m
   }

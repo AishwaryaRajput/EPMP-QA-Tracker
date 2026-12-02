@@ -361,7 +361,7 @@ function TileDetails({ kind, items, color, onPick, onOpen, trials }: {
   trials?: string[]
 }) {
   const { partReleases, partAcks, models: modelRecs } = useQAStore()
-  // The model's next trial (PP, MPP, Pilot, SOP) whose date has not passed (the trial only; no date shown).
+  // The model's next trial (PP, MPP, SOP) whose date has not passed (the trial only; no date shown).
   const upcoming = (model: string): { label: string; date?: string } => {
     const mrds = modelRecs.find((m) => m.name === model)?.mrds
     const t = trialStatusFor(mrds, DEMO_TODAY)

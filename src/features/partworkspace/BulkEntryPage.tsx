@@ -78,7 +78,7 @@ export function BulkEntryPage() {
     return out
   }, [entries, activities, parts, templateRows, models, filters, partFilter, upcomingOnly, matchPart])
 
-  const order = ['PP', 'MPP', 'Pilot', 'SOP']
+  const order = ['PP', 'MPP', 'SOP']
 
   // The flat, ordered list of activities (template rows) present in the data, each with its PIC columns.
   const activityCols = useMemo<ActivityCols[]>(() => {

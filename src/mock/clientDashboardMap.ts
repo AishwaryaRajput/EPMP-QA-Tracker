@@ -33,24 +33,5 @@ export const CLIENT_DASHBOARD_BY_ACTIVITY: Record<string, string> = {
   'mpp-8': 'set-parts-semi-finished-status.html',
   'mpp-9': 'misp-revision.html',
   'mpp-10': 'spare-kit-part-status.html',
-  'mpp-11': 'part-list-deviation-special-parts-mpp.html',
-
-  // ── Pilot / SOP phase ──
-  'pilot-1': 'otop-status-ecn-cases.html',
-  'pilot-2': 'sheet-metal-parts-accuracy-status-sop.html',
-  'pilot-3': 'part-inspection-deviation-status-sop.html',
-  'pilot-4': 'mpp-trial-hinkai-monitoring-closure.html',
-  'pilot-5': 'bcf-status-sop.html',
-  'pilot-6': 'ppvt-confirmation.html',
-  'pilot-7': 'ppap-file-approval-status.html',
-  'pilot-8': 'lab-testing-status-sop.html',
-  'pilot-9': 'homologation-status-sop.html',
-  'pilot-10': 'list-of-limit-sample.html',
-  'pilot-11': 'ifm-mail-initiation-checklist.html',
-  'pilot-12': 'sop-readiness.html',
-  'pilot-14': 'part-updation-regulatory-app.html',
-  'pilot-15': 'part-updation-smir-system.html',
-  'pilot-16': 'part-updation-cpm-system.html',
-  'pilot-17': 'misp-revision.html',
-  'pilot-18': 'ppvt-confirmation.html'
+  'mpp-11': 'part-list-deviation-special-parts-mpp.html'
 }

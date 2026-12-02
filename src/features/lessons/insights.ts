@@ -296,7 +296,7 @@ export function buildActivityHeatMap({ entries, parts, activities, templateRows 
   const partByNo = new Map(parts.map((p) => [p.partNo, p]))
   const rowById = new Map(templateRows.map((r) => [r.id, r]))
   const actById = new Map(activities.map((a) => [a.id, a]))
-  const order = ['PP', 'MPP', 'Pilot', 'SOP']
+  const order = ['PP', 'MPP', 'SOP']
 
   const buckets = new Map<string, Map<string, HeatRow>>() // vendor -> activityId -> row
   const activityUse = new Map<string, { label: string; ms: string }>()
@@ -342,7 +342,7 @@ export function buildVendorActivityHeatMap(
   const partByNo = new Map(parts.map((p) => [p.partNo, p]))
   const rowById = new Map(templateRows.map((r) => [r.id, r]))
   const actById = new Map(activities.map((a) => [a.id, a]))
-  const order = ['PP', 'MPP', 'Pilot', 'SOP']
+  const order = ['PP', 'MPP', 'SOP']
   const byAct = new Map<string, HeatRow>()
   const actMeta = new Map<string, { label: string; ms: string }>()
   for (const e of entries) {

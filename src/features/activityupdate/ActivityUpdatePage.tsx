@@ -82,7 +82,7 @@ export function ActivityUpdatePanel({ instances, partCount, trials, fill }: {
       ms.set(i.activity.id, [...(ms.get(i.activity.id) ?? []), i])
       byMs.set(i.row.milestoneId, ms)
     }
-    // Every trial is listed (PP, MPP, Pilot, SOP …), also one with no activities for this selection.
+    // Every trial is listed (PP, MPP, SOP …), also one with no activities for this selection.
     for (const ms of trials ?? milestones.map((m) => m.id)) if (!byMs.has(ms)) byMs.set(ms, new Map())
     return [...byMs.entries()]
       .sort(([a], [b]) => msOrder(a) - msOrder(b))

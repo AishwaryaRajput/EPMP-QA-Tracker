@@ -398,10 +398,6 @@ export function evaluateCalculatedFields(
     }
   }
 
-  // Pilot/SOP #15: Applicability – A / AR / A/AR / F (target-only; not part of the source engine)
-  if (def.id === 'pilot-15' && def.fields.some((f) => f.key === 'applicability_a_ar_a_ar_f' && f.source === 'calculated')) {
-    updatedValues['applicability_a_ar_a_ar_f'] = ['A', 'AR', 'A/AR', 'F'].includes(part.department || '') ? 'Y' : 'N'
-  }
 
   return applyCalcFields(def, updatedValues, { ...extra, mrd: milestoneMrd, today: currentDate ?? extra?.today, part: part as unknown as Record<string, any> })
 }

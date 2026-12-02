@@ -305,7 +305,7 @@ export function ModelsPage() {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-xs">
             <thead>
-              {/* Group row: PP / MPP / Pilot span their sub-type columns */}
+              {/* Group row: PP / MPP / SOP span their sub-type columns */}
               <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface)]">
                 <th rowSpan={2} className="px-4 py-2 text-left font-semibold text-[var(--color-text)] min-w-[110px] align-bottom">Model</th>
                 <th rowSpan={2} className="px-3 py-2 text-left font-medium text-[var(--color-muted)] align-bottom whitespace-nowrap">Project</th>

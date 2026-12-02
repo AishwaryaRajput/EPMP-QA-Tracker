@@ -12,7 +12,7 @@ import type { FilteredInstance, InstanceStatus } from '../../engine'
 import { EMPTY_FILTERS } from '../dashboard/drill'
 import { DEMO_TODAY, fmtDate } from '../scope'
 
-const MS_ORDER = ['PP', 'MPP', 'Pilot', 'SOP']
+const MS_ORDER = ['PP', 'MPP', 'SOP']
 
 export type NodeKind = 'part' | 'milestone' | 'activity' | 'task'
 
@@ -78,7 +78,7 @@ export function WbsPage() {
     [entries, activities, parts, templateRows, models, model, attrFilter]
   )
 
-  // Build the tree: Part → Milestone (PP / MPP / Pilot / SOP) → Activity → Task. A milestone has one date (the model's
+  // Build the tree: Part → Milestone (PP / MPP / SOP) → Activity → Task. A milestone has one date (the model's
   // date for that trial), so it has no start and shows as a dot / vertical line, not a bar.
   const tree = useMemo<WbsNode[]>(() => {
     const k = (id: string) => { const n = msDefs.findIndex((m) => m.id === id); return n >= 0 ? n : 50 + (MS_ORDER.indexOf(id) + 1 || 49) }

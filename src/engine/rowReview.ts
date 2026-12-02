@@ -178,7 +178,8 @@ export function cellEditable(field: FieldDefinition, col: TableColumn, row: Row,
   if (rv?.reviewerAddsRows && rv.stages.some((s) => s.role === persona)) return rowStage(row, rv) < 0 || objectable(field, row, persona, rule)
   // Filled by its owner after the row was accepted, whatever the entry's state (columnVisible checked the acceptance).
   if (col.fillAfterAccept) return true
-  if (rv && rowStage(row, rv) >= 0) return false // the Vendor's columns lock once the row is submitted
+  // The Vendor's columns lock once the row is submitted, unless the table lets them keep updating a row still pending.
+  if (rv && rowStage(row, rv) >= 0) return !!rv.fillerEditsWhilePending && rowStage(row, rv) < rv.stages.length
   return entryState === undefined || entryState === 'Draft' || entryState === 'Sent back'
 }
 
@@ -450,6 +451,37 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
     })
   }
   return next
+}
+
+/**
+ * RowReview.fillerEditsWhilePending: on save, a row still awaiting a decision whose filler cells changed since `prev`
+ * (the stored values) gets an "Updated" entry naming the cells, so the reviewer sees what changed before deciding.
+ * Returns new values (the same object when nothing applies).
+ */
+export function logPendingEdits(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, prev: Record<string, any> | undefined, persona: string, at: string = nowIso()): Record<string, any> {
+  let out = values
+  const show = (v: unknown) => (isBlank(v) ? '—' : String(v))
+  for (const f of reviewFields(def)) {
+    const rv = f.rowReview!
+    if (!rv.fillerEditsWhilePending || !Array.isArray(values[f.key])) continue
+    const before: Row[] = Array.isArray(prev?.[f.key]) ? prev![f.key] : []
+    const cols = (f.columns ?? []).filter((c) => columnStage(rv, c.key) < 0 && c.enteredBy !== 'System' && !c.calc && !c.autoFill)
+    let changed = false
+    const rows = (values[f.key] as Row[]).map((r, i) => {
+      const old = before[i]
+      const s = rowStage(r, rv)
+      // Only a row that was already pending when stored (not one being sent now) and is still pending.
+      if (!old || s < 0 || s >= rv.stages.length || rowStage(old, rv) !== s) return r
+      const changes = cols.filter((c) => cellOwner(f, c, r) === persona && show(old[c.key]) !== show(r[c.key])).map((c) => ({ column: c.label, from: show(old[c.key]), to: show(r[c.key]) }))
+      if (!changes.length) return r
+      changed = true
+      const o: Row = { ...r }
+      pushLog(o, { at, by: persona, action: 'Updated', text: `while awaiting ${rv.outsideView?.reviewersAs ?? rv.stages[s].role}`, changes })
+      return o
+    })
+    if (changed) out = { ...out, [f.key]: rows }
+  }
+  return out
 }
 
 /**

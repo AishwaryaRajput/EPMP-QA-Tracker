@@ -45,8 +45,8 @@ export interface FieldRendererProps {
   onAddToGroup?: (groupName: string) => void
   /** derivedRows.rowsDeletable: delete one generated row (lowers its count). */
   onDeleteRow?: (rowIndex: number) => string | undefined
-  /** RowReview.sendEachRow: send one row to its reviewer now. */
-  onSendRow?: (rowIndex: number) => void
+  /** RowReview.sendEachRow: send these rows to their reviewer now (one, or "Send all"). */
+  onSendRow?: (rowIndexes: number[]) => void
   /** Tables: a new row with the cells the system fills (TableColumn.autoFill). */
   newRow?: () => Record<string, any>
   /** Review tables grouped by a column: what to show under each group (e.g. that round's re-inspection). */

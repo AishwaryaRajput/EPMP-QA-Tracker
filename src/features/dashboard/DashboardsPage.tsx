@@ -28,6 +28,7 @@ import { DEFAULT_CHART_PROPS, applyChartChange, chartTitle, stackedBarToChart } 
 import { DEMO_TODAY, rowInScope } from '../scope'
 import { clientDashboardUrl } from './clientDashboards'
 import { DownloadMenu } from '../export/DownloadMenu'
+import { SearchSelect } from '../../components/SearchSelect'
 
 const ReactGridLayout = WidthProvider(GridLayout)
 
@@ -694,36 +695,15 @@ export function DashboardsPage() {
             {/* Model */}
             <div>
               <label className="block text-[10px] font-semibold text-[var(--color-muted)] mb-1">MODEL</label>
-              <select
-                value={filters.model}
-                onChange={(e) => setFilters({ ...filters, model: e.target.value })}
-                className="w-full border border-[var(--color-border)] rounded px-2 py-1.5 text-xs bg-white text-[var(--color-text)] focus:outline-none"
-              >
-                <option value="All">All Models</option>
-                {models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect value={filters.model} onChange={(v) => setFilters({ ...filters, model: v })} ariaLabel="Model" allLabel="All Models"
+                options={models.map((m) => ({ value: m }))} className="w-full border border-[var(--color-border)] rounded px-2 py-1.5 text-xs bg-white text-[var(--color-text)] focus:outline-none" />
             </div>
 
             {/* Vendor */}
             <div>
               <label className="block text-[10px] font-semibold text-[var(--color-muted)] mb-1">VENDOR</label>
-              <select
-                value={scope.vendor ?? filters.vendor}
-                onChange={(e) => setFilters({ ...filters, vendor: e.target.value })}
-                disabled={!!scope.vendor}
-                className="w-full border border-[var(--color-border)] rounded px-2 py-1.5 text-xs bg-white text-[var(--color-text)] focus:outline-none disabled:bg-surface disabled:text-muted"
-              >
-                <option value="All">All Vendors</option>
-                {vendors.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect value={scope.vendor ?? filters.vendor} onChange={(v) => setFilters({ ...filters, vendor: v })} disabled={!!scope.vendor} ariaLabel="Vendor" allLabel="All Vendors"
+                options={vendors.map((v) => ({ value: v }))} className="w-full border border-[var(--color-border)] rounded px-2 py-1.5 text-xs bg-white text-[var(--color-text)] focus:outline-none disabled:bg-surface disabled:text-muted" />
             </div>
 
             {/* Part Category / Fuel Type (Part Intake attributes) */}

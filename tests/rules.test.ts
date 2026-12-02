@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 104)
+  assert.equal(STORE_VERSION, 105)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2007,4 +2007,44 @@ t('Rounds by timeline (client, Nov 28): a new timeline accepted opens the next r
   const v6 = calc(joinRows(pi, carryRows(pi, re, { ...v5, reinspection: [...v5.reinspection, newRowFor(re, 'System', v5)] }, extra), extra))
   assert.deepEqual(v6.ng_rows.filter((r: any) => r.round === 4).map((r: any) => [r.point_no, r.pt_first_due, r.pt_due]), [[2, '2026-11-25', '2026-12-20']])
   assert.equal(v6.reinspection[2].target_date, '2026-12-20')
+})
+
+t('NG points (Part inspection, Process audit, OT, OTOP): the vendor keeps updating a point pending with MSIL, each update logged; locked once decided; several points sent at once', async () => {
+  const { logPendingEdits, startReview, canSendRow } = await import('../src/engine')
+  for (const id of ['pp-11', 'mpp-5', 'pp-9', 'mpp-1']) {
+    const def = SEED_ACTIVITIES.find((a) => a.id === id)!
+    const f = def.fields.find((x) => x.rowReview?.sendEachRow)!
+    assert.ok(f, `${id} has a point table`)
+    assert.equal(f.rowReview!.fillerEditsWhilePending, true, id)
+  }
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const f = def.fields.find((x) => x.key === 'ng_rows')!
+  const col = (k: string) => f.columns!.find((c) => c.key === k)!
+  const point = { round: 1, point_no: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'Hole offset', date: '2026-11-20', plan: 'Rework die' }
+  // Pending with the PIC (stage 0): the vendor's plan and timeline stay open, even on a submitted form; the PIC's decision too.
+  const pending = { ...point, _stage: 0 }
+  for (const st of ['Submitted', 'Draft']) {
+    assert.equal(cellEditable(f, col('plan'), pending, 'Vendor', st), true, `plan open while pending (${st})`)
+    assert.equal(cellEditable(f, col('date'), pending, 'Vendor', st), true, `timeline open while pending (${st})`)
+  }
+  assert.equal(cellEditable(f, col('pic_decision'), pending, 'PIC', 'Submitted'), true)
+  assert.equal(cellEditable(f, col('pic_decision'), pending, 'Vendor', 'Submitted'), false, 'never the PIC decision')
+  // Decided (accepted): locked again.
+  assert.equal(cellEditable(f, col('plan'), { ...point, _stage: 1, _outcome: 'Accepted', pic_decision: 'Accept' }, 'Vendor', 'Submitted'), false)
+  // The update is logged on the row for the PIC, with what changed.
+  const prev = { ng_rows: [pending] }
+  const out = logPendingEdits(def, { ng_rows: [{ ...pending, plan: 'Rework die; trial 2 done' }] }, prev, 'Vendor', '2026-11-01T10:00:00Z')
+  const last = out.ng_rows[0]._log.at(-1)
+  assert.equal(last.action, 'Updated')
+  assert.deepEqual(last.changes, [{ column: 'Action plan', from: 'Rework die', to: 'Rework die; trial 2 done' }])
+  assert.equal(logPendingEdits(def, prev, prev, 'Vendor'), prev, 'nothing changed: nothing logged')
+  // A row being sent now is not an "update" (its own "Sent" entry names the changes).
+  assert.equal(logPendingEdits(def, { ng_rows: [pending] }, { ng_rows: [point] }, 'Vendor').ng_rows[0]._log, undefined)
+  // Send all: every finished point goes to MSIL in one go; one not finished stays.
+  const rows = [point, { ...point, point_no: 2 }, { ...point, point_no: 3, plan: '' }]
+  const rule = rowRuleFor(def, { ng_rows: rows }, {})
+  const sendable = rows.map((r, i) => (canSendRow(f, r, 'Vendor', 'Draft', rule) ? i : -1)).filter((i) => i >= 0)
+  assert.deepEqual(sendable, [0, 1])
+  const sent = startReview(def, { ng_rows: rows }, undefined, '2026-11-01T10:00:00Z', { field: 'ng_rows', rows: sendable })
+  assert.deepEqual(sent.ng_rows.map((r: any) => r._stage ?? -1), [0, 0, -1])
 })
