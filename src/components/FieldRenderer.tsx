@@ -367,7 +367,8 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
   },
 
   table: {
-    preview: ({ field, value, currentPersona, entryState, allValues, rowRule }) => {
+    preview: ({ field: f0, value, currentPersona, entryState, allValues, rowRule }) => {
+      const field = forPersona(f0, currentPersona)
       if (field.pivotSummary) return <></>
       if (usesTableRules(field)) {
         return (
@@ -408,7 +409,8 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
         </FieldWrapper>
       )
     },
-    editor: ({ field, value, onChange, disabled, currentPersona, entryState, onDecideRow, allValues, rowRule, onAddToGroup, onDeleteRow, onSendRow, newRow, afterGroup, onlyRow, onlyGroup, hideAdd, hideLabel }) => {
+    editor: ({ field: f0, value, onChange, disabled, currentPersona, entryState, onDecideRow, allValues, rowRule, onAddToGroup, onDeleteRow, onSendRow, newRow, afterGroup, onlyRow, onlyGroup, hideAdd, hideLabel }) => {
+      const field = forPersona(f0, currentPersona)
       if (field.pivotSummary) return <></>
       if (usesTableRules(field)) {
         return (
@@ -597,6 +599,12 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
 }
 
 /** Convenience: get renderer entry, falling back to text if unknown */
+/** A table as the persona sees it: the Vendor never gets its columns marked hiddenFromVendor (e.g. the PIC's categories). */
+function forPersona(field: FieldDefinition, persona: string | undefined): FieldDefinition {
+  if (persona !== 'Vendor' || !(field.columns ?? []).some((c) => c.hiddenFromVendor)) return field
+  return { ...field, columns: (field.columns ?? []).filter((c) => !c.hiddenFromVendor) }
+}
+
 export function getFieldRenderer(type: string): FieldRendererEntry {
   return fieldRendererRegistry[type] ?? fieldRendererRegistry['text']
 }

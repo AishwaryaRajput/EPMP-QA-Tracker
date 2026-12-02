@@ -814,7 +814,7 @@ const SENT_NEXT = 'Next verification cycle: repeat the PPVT and enter the fresh 
 const PPVT_DEMO_SAMPLES: PpvtSample[] = [
   // Just started: the vendor has entered the volumes, nothing measured yet (statuses blank).
   { partNo: '38500-M74K00', values: { scope: 'Vendor scope', vendor_ppvt: [{ current_volume: 800, other_volume: 150 }] }, state: 'Draft', history: () => [] },
-  // Vendor scope, PPVT OK on capacity and quality; waiting for the PIC's requirement.
+  // Vendor scope, PPVT OK on capacity and quality: no requirement asked, the cycles end (the PIC approves).
   { partNo: '17400-M55R30', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 950, obs: 1000, date: '2026-10-10', quality: 'OK' })], msil_requirement: [{}] }, state: 'Submitted',
     history: () => [{ timestamp: '2026-10-11T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
   // Vendor scope, Both NG (600 vs 775; quality NG) with plans; waiting for the PIC's requirement. Both actions are past

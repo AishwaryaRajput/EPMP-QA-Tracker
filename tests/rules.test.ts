@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 108)
+  assert.equal(STORE_VERSION, 110)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2092,4 +2092,36 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   assert.equal(calc({ current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }, '2026-11-20').action_status, undefined, 'no action asked: blank')
   const as = def.fields.find((f) => f.key === 'action_status')!
   assert.deepEqual([as.showInPartList, as.notifyOnChange?.roles], [true, ['PIC']])
+})
+
+t('PPVT: the C/M categories are the PIC\'s in the Vendor PPVT (hidden from the vendor), none in the MSIL PPVT; no requirement when the cycle\'s PPVTs are all OK (the cycles end)', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const { rowsToStart } = await import('../src/engine')
+  const col = (t: string, k: string) => def.fields.find((f) => f.key === t)!.columns!.find((c) => c.key === k)
+  for (const k of ['capacity_cm_category', 'quality_cm_category']) {
+    assert.deepEqual([col('vendor_ppvt', k)?.enteredBy, col('vendor_ppvt', k)?.hiddenFromVendor], ['PIC', true], k)
+    assert.equal(col('msil_ppvt', k), undefined, `no ${k} in the MSIL PPVT`)
+  }
+  const ok = { current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }
+  const ng = { ...ok, capacity_observed: 400 }
+  const reqVisible = (v: any) => {
+    const x = evaluateCalculatedFields(def, v, part, undefined)
+    const st = evaluateAll(def, x).states.msil_requirement
+    const rule = rowRuleFor(def, x, {})
+    const rows = x.msil_requirement ?? [{}]
+    return { table: st?.visible !== false, asked: rows.map((r: any) => columnVisible(def.fields.find((f) => f.key === 'msil_requirement')!, col('msil_requirement', 'requirement')!, r, 'PIC', rule)), cycle: x.cycle_status, starts: rowsToStart(def, x, {}).length }
+  }
+  // Vendor scope: the Vendor PPVT OK → no requirement, closed; NG → asked, open.
+  assert.deepEqual(reqVisible({ scope: 'Vendor scope', vendor_ppvt: [ok] }), { table: false, asked: [false], cycle: 'Closed', starts: 0 })
+  assert.deepEqual(reqVisible({ scope: 'Vendor scope', vendor_ppvt: [ng] }), { table: true, asked: [true], cycle: 'Open', starts: 0 })
+  // MSIL scope: both must be OK; either NG → asked.
+  assert.deepEqual(reqVisible({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [ok] }).table, false)
+  assert.equal(reqVisible({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [ok] }).cycle, 'Closed')
+  assert.deepEqual(reqVisible({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [ng] }).table, true)
+  assert.deepEqual(reqVisible({ scope: 'MSIL scope', vendor_ppvt: [ng], msil_ppvt: [ok] }).table, true)
+  // Not measured yet: asked later (not judged OK).
+  assert.equal(reqVisible({ scope: 'Vendor scope', vendor_ppvt: [{ current_volume: 500 }] }).cycle, 'Open')
+  // Cycle 1 NG → Re-PPVT; cycle 2 OK: cycle 1's requirement stays shown, none asked for cycle 2, closed.
+  const two = reqVisible({ scope: 'Vendor scope', vendor_ppvt: [ng, ok], msil_requirement: [{ requirement: 'Re-PPVT', current_status: 's' }, {}] })
+  assert.deepEqual(two, { table: true, asked: [true, false], cycle: 'Closed', starts: 0 })
 })

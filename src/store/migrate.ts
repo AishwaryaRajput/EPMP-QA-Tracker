@@ -16,7 +16,9 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 108
+export const STORE_VERSION = 110
+// v110: PPVT: C/M categories are the PIC's (Vendor PPVT, hidden from the vendor), none in the MSIL PPVT; no requirement when all PPVTs are OK — reseeded.
+// v109: PPVT Confirmation: the vendor's cycle cards are "Vendor PPVT" / "Re-Vendor PPVT n" — reseeded.
 // v108: PPVT action status for the PIC (part list column, notified on change) — reseeded.
 // v107: PPVT actions: the vendor marks the capacity / quality action closed; late = delay with a reason (sample closures) — reseeded.
 // v106: PPVT Confirmation from the client's second export (Dec 2): flow Vendor → PIC; one requirement table (PIC) in the MSIL PPVT cycles, else the Vendor PPVT cycles; a case-level Current Status — reseeded.

@@ -2238,7 +2238,7 @@ export const useQAStore = create<QAStoreState>()(
     {
       name: 'qa-tracker-store',
       // Stale data is dropped, not migrated: a persisted state of an older version (the old target store was at v48) is
-      // discarded and the seeds are used. The v47 → v108 chain in ./migrate (migrateStore) is kept for the rules tests only.
+      // discarded and the seeds are used. The v47 → v110 chain in ./migrate (migrateStore) is kept for the rules tests only.
       version: STORE_VERSION,
       migrate: () => ({})
     }

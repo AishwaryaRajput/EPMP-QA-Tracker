@@ -28,6 +28,7 @@ import { AND, F, K, OR, TODAY, blank, eq, filled, gt, le, ne, oneOf, val } from 
 export const PPVT_DEMO_ID = 'sop-15d'
 
 const OK_NG = ['OK', 'NG']
+const ASKED: ConditionNode = OR(ne(F('all_ok'), K('Yes')), filled(F('requirement')))
 const NEXT = 'next_cycle'
 const base = { mandatory: false, source: 'manual' as const, validatedBy: null, showOnDashboard: false }
 const formula = (expr: string, decimals = 2): TableColumn['calc'] => ({ rules: [], else: { kind: 'formula', expr, decimals } })
@@ -93,8 +94,7 @@ const measureCols = (): TableColumn[] => [
   { key: 'overall_status', label: 'Overall PPVT Status', type: 'dropdown', options: ['Both NG', 'Quality NG', 'Capacity NG', 'OK'], enteredBy: 'System',
     calc: formula('IFS(OR({capacity_status} = "", {quality_status} = ""), "", AND({capacity_status} = "NG", {quality_status} = "NG"), "Both NG", AND({capacity_status} = "OK", {quality_status} = "NG"), "Quality NG", AND({capacity_status} = "NG", {quality_status} = "OK"), "Capacity NG", "OK")') },
   { key: 'capacity_issue', label: 'Capacity NG Issue', type: 'longText', showRule: CAP_NG },
-  { key: 'shortage', label: 'Shortage / Day', type: 'number', enteredBy: 'System', showRule: CAP_NG, calc: formula('{total_volume} - {capacity_observed}') },
-  { key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, showRule: CAP_NG }
+  { key: 'shortage', label: 'Shortage / Day', type: 'number', enteredBy: 'System', showRule: CAP_NG, calc: formula('{total_volume} - {capacity_observed}') }
 ]
 
 const fields: FieldDefinition[] = [
@@ -104,17 +104,19 @@ const fields: FieldDefinition[] = [
     ...base, key: 'vendor_ppvt', label: 'Vendor PPVT', type: 'table', enteredBy: 'Vendor', visibleToVendor: true, section: 'Verification cycles',
     columns: [
       ...measureCols(),
+      // The PIC classifies the countermeasures (the vendor does not see the categories).
+      { key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: CAP_NG },
       { key: 'capacity_action_plan', label: 'Capacity Action Plan', type: 'longText', showRule: CAP_NG, requiredRule: CAP_NG },
       { key: 'capacity_target_date', label: 'Capacity Action Target Date', type: 'date', showRule: CAP_NG, requiredRule: CAP_NG },
       ...actionCols('capacity', 'Capacity', CAP_NG),
       { key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG, requiredRule: QUAL_NG },
-      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, showRule: QUAL_NG, requiredRule: QUAL_NG },
+      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: QUAL_NG },
       { key: 'quality_action_plan', label: 'Quality Action Plan', type: 'longText', showRule: QUAL_NG, requiredRule: QUAL_NG },
       { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG, requiredRule: QUAL_NG },
       { key: 'quality_target_date', label: 'Quality Action Target Date', type: 'date', showRule: QUAL_NG, requiredRule: QUAL_NG },
       ...actionCols('quality', 'Quality', QUAL_NG)
     ],
-    maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'PPVT', groupTitles: { first: 'PPVT', next: 'Re-PPVT {n}' },
+    maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'Vendor PPVT', groupTitles: { first: 'Vendor PPVT', next: 'Re-Vendor PPVT {n}' },
     // An earlier cycle stays open for the vendor while its action is not closed (closure, delay reason); the vendor can
     // close an action whenever it is done, also while the form is with the PIC.
     earlierRowsOpenWhile: ACTION_OPEN,
@@ -128,7 +130,6 @@ const fields: FieldDefinition[] = [
     columns: [
       ...measureCols(),
       { key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG },
-      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, showRule: QUAL_NG },
       { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG }
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
@@ -140,9 +141,12 @@ const fields: FieldDefinition[] = [
   {
     ...base, key: 'msil_requirement', label: 'Re-PPVT/ Countermeasure Verification/ OK As it Is', type: 'table', enteredBy: 'PIC',
     section: 'Verification cycles', showUnderGroupsOf: 'msil_ppvt', showUnderGroupsOfElse: 'vendor_ppvt', groupOffset: 0,
+    // Not asked when the cycle's PPVTs are all OK (Vendor PPVT, and the MSIL PPVT in MSIL scope); a requirement already
+    // given in an earlier cycle stays shown.
+    rules: [{ action: 'show', when: OR(ne(F('all_ok'), K('Yes')), gt(F('requirements_given'), K(0))) }],
     columns: [
-      { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', required: true, hiddenFromVendor: true },
-      { key: 'current_status', label: 'Current Status', type: 'longText', enteredBy: 'PIC', required: true, hiddenFromVendor: true },
+      { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: ASKED },
+      { key: 'current_status', label: 'Current Status', type: 'longText', enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: ASKED },
       { key: 'capacity_cm_actual_date', label: 'Actual Date of Capacity NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting(), requiredRule: acting() },
       { key: 'quality_cm_actual_date', label: 'Actual Date of Quality NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting(), requiredRule: acting() }
     ],
@@ -180,6 +184,13 @@ const fields: FieldDefinition[] = [
     ...base, key: 'delay_reasons_owed', label: 'Delay reasons owed', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: DELAY_REASON_OWED } }
   },
+  // The latest cycle's PPVTs are all OK (Vendor PPVT, and the MSIL PPVT in MSIL scope): no requirement, the cycles end.
+  {
+    ...base, key: 'all_ok', label: 'All PPVTs OK', type: 'dropdown', options: ['Yes', 'No'], enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'formula', expr: 'IF(AND({vendor_ppvt.overall_status} = "OK", OR({scope} != "MSIL scope", {msil_ppvt.overall_status} = "OK")), "Yes", "No")' } }
+  },
+  { ...base, key: 'requirements_given', label: 'Requirements given', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'msil_requirement' }], where: filled(F('requirement')) } } },
   // Who gets the next cycle, from the scope and the latest requirement (a formula, editable in the Builder).
   {
     ...base, key: NEXT, label: 'Next cycle', type: 'dropdown', options: ['Vendor and MSIL', 'MSIL only', 'None'], enteredBy: 'System', source: 'calculated',
@@ -190,7 +201,7 @@ const fields: FieldDefinition[] = [
   {
     ...base, key: 'cycle_status', label: 'Cycle status', type: 'dropdown', options: ['Open', 'Closed'], enteredBy: 'System', source: 'calculated',
     section: 'Result', hiddenFromForm: true, showOnDashboard: true, kpiRole: 'status', showInPartList: true,
-    calc: { rules: [], else: { kind: 'formula', expr: 'IF({msil_requirement.requirement} = "", "Open", IF({next_cycle} = "None", "Closed", "Open"))' } }
+    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(AND({all_ok} = "Yes", {msil_requirement.requirement} = ""), "Closed", {msil_requirement.requirement} = "", "Open", {next_cycle} = "None", "Closed", "Open")' } }
   }
 ]
 
