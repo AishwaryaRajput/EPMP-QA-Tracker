@@ -79,7 +79,7 @@ function PreviewValue({ value, fallback = '—' }: { value: any; fallback?: stri
 function FieldWrapper({ label, children, className = '', hideLabel }: { label: string; children: React.ReactNode; className?: string; hideLabel?: boolean }) {
   return (
     <div className={`flex flex-col gap-0.5 ${className}`}>
-      <label className={hideLabel ? 'sr-only' : 'text-xs font-medium text-[var(--color-muted)] uppercase tracking-wide'}>{label}</label>
+      <label className={hideLabel ? 'sr-only' : 'field-label text-xs font-medium text-[var(--color-muted)] uppercase tracking-wide'}>{label}</label>
       <div>{children}</div>
     </div>
   )

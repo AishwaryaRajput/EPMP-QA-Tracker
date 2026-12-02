@@ -1,5 +1,5 @@
 import { ModelTimelineButton } from '../models/ModelTimeline'
-import { TrialName, trialLabelOf } from '../trialLabel'
+import { TrialName } from '../trialLabel'
 import { Icon as FbIcon } from '../../components/Icon'
 import { toast } from '../../components/Toast'
 import { picLabel } from '../../domain/people'
@@ -26,9 +26,7 @@ import {
   getMilestoneMrd,
   enteredDates,
   getPicOn,
-  getReleaseState,
   taskOf,
-  latestReturn,
   actionRyg,
   calculateRYG,
   isNotApplicable,
@@ -119,7 +117,7 @@ function followStore(before: Record<string, any>, next: Record<string, any>, loc
 }
 
 export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose, embedTab }: PartDetailDrawerProps) {
-  const { entries, activities, models, picAssignments, parts, partReleases, partAcks, delayReasons, saveChecked, submitGroup, transitionEntryState, markEntryNg, logAudit, documents, setNotApplicable, releasePart, setVendorTimeline, addAction, updateAction, deleteAction, addDeviation, advanceDeviation, masterLists, raiseConfiguredDeviation, setBundleOwn } = useQAStore()
+  const { entries, activities, models, picAssignments, parts, partReleases, partAcks, delayReasons, saveChecked, submitGroup, transitionEntryState, markEntryNg, logAudit, documents, setNotApplicable, setVendorTimeline, addAction, updateAction, deleteAction, addDeviation, advanceDeviation, masterLists, raiseConfiguredDeviation, setBundleOwn } = useQAStore()
   const { currentPersona } = usePersonaStore()
 
   const part = parts.find((p) => p.partNo === partNo)
@@ -183,7 +181,6 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const [myFieldsOnly, setMyFieldsOnlyState] = useState(() => { try { return localStorage.getItem('form-my-fields') === '1' } catch { return false } })
   const setMyFieldsOnly = (on: boolean) => { setMyFieldsOnlyState(on); try { localStorage.setItem('form-my-fields', on ? '1' : '0') } catch { /* private mode */ } }
   const [naDialog, setNaDialog] = useState<'mark' | 'reverse' | null>(null)
-  const [releaseComment, setReleaseComment] = useState('')
   const [delayOpenReq, setDelayOpenReq] = useState(0)
   const submitAfterReason = useRef(false)
   const doSubmitRef = useRef<() => void>(() => {})
@@ -829,17 +826,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
 
   const currentPic = getPicOn(part, picAssignments, DEMO_TODAY)
 
-  // Release-to-vendor gate. Only the PIC (and SIC/DPM who cover for the PIC) can release/recall.
-  const rstate = getReleaseState(part.partNo, partReleases, partAcks)
-  const released = rstate === 'Released' || rstate === 'Acknowledged'
-  const returnInfo = rstate === 'Returned' ? latestReturn(part.partNo, partAcks) : undefined
-  const canRelease = currentPersona === 'PIC' || currentPersona === 'SIC' || currentPersona === 'DPM'
-
-  function handleRelease(next: boolean) {
-    const actorName = currentPersona === 'PIC' ? currentPic.name || undefined : undefined
-    releasePart({ partNo: part!.partNo, released: next, by: currentPersona, actorName, comment: releaseComment })
-    setReleaseComment('')
-  }
+  // Release / recall is done on Part Allocation, not on this form.
 
   // Vendor planned timeline. Shown only for activities the Admin opened for it.
   const vtAllowed = activity.allowVendorPlannedTimeline === true
@@ -998,12 +985,35 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               open={!isNa}
             />
           )}
-          {activeTab === 'form' && excelColumns.length > 0 && excelCanFill && (
-            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs">
-              <span className="mr-auto text-[var(--color-muted)]">Fill this form from Excel: download the template, fill it in, upload it, then review and submit.</span>
-              <Button variant="secondary" size="sm" disabled={excelBusy} onClick={downloadExcelTemplate}>Download Excel template</Button>
-              <Button variant="secondary" size="sm" disabled={excelBusy} onClick={() => excelInput.current?.click()}>Upload Excel</Button>
-              <input ref={excelInput} type="file" accept=".xlsx" className="hidden" aria-label="Upload filled Excel template" onChange={(e) => uploadExcel(e.target.files?.[0])} />
+          {/* One toolbar: applicability, Excel fill and the field filter. */}
+          {activeTab === 'form' && ((activity.showApplicability && !isNa) || (excelColumns.length > 0 && excelCanFill) || (!(isNa && activity.showApplicability) && canFilterMine)) && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--color-muted)]" data-form-toolbar>
+              {activity.showApplicability && !isNa && (
+                <span className="inline-flex items-center gap-1" data-testid="applicability-line" title="Set on the Applicability screen">
+                  Applicability <span className="rounded-full bg-[#dcfce7] px-2 py-0.5 font-semibold text-[#166534]">Yes</span>
+                </span>
+              )}
+              {excelColumns.length > 0 && excelCanFill && (
+                <span className="inline-flex items-center gap-1.5" title="Download the template, fill it in, upload it, then review and submit.">
+                  Excel
+                  <Button variant="secondary" size="sm" disabled={excelBusy} onClick={downloadExcelTemplate}>Download template</Button>
+                  <Button variant="secondary" size="sm" disabled={excelBusy} onClick={() => excelInput.current?.click()}>Upload Excel</Button>
+                  <input ref={excelInput} type="file" accept=".xlsx" className="hidden" aria-label="Upload filled Excel template" onChange={(e) => uploadExcel(e.target.files?.[0])} />
+                </span>
+              )}
+              {!(isNa && activity.showApplicability) && canFilterMine && (
+                <span className="ml-auto inline-flex items-center gap-1.5" data-my-fields-filter>
+                  Show
+                  <span role="group" aria-label="Fields shown" className="inline-flex overflow-hidden rounded-md border border-[var(--color-border)]">
+                    {([[false, `All fields (${visibleFields.length})`], [true, `Fields I fill (${mineKeys.size})`]] as const).map(([on, label]) => (
+                      <button key={String(on)} type="button" aria-pressed={myFieldsOnly === on} onClick={() => setMyFieldsOnly(on)}
+                        className={`px-2 py-0.5 ${myFieldsOnly === on ? 'bg-[var(--color-primary)] text-white' : 'bg-white text-[var(--color-text)] hover:bg-[var(--color-surface)]'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </span>
+                </span>
+              )}
             </div>
           )}
           {activeTab === 'form' && excelReport && <UploadReport summary={excelReport} onClose={() => setExcelReport(null)} />}
@@ -1026,19 +1036,6 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               </ul>
             </div>
           )}
-          {activeTab === 'form' && !(isNa && activity.showApplicability) && canFilterMine && (
-            <div className="mb-2 flex items-center justify-end gap-2 text-xs text-[var(--color-muted)]" data-my-fields-filter>
-              <span>Show</span>
-              <div role="group" aria-label="Fields shown" className="inline-flex overflow-hidden rounded-md border border-[var(--color-border)]">
-                {([[false, `All fields (${visibleFields.length})`], [true, `Fields I fill (${mineKeys.size})`]] as const).map(([on, label]) => (
-                  <button key={String(on)} type="button" aria-pressed={myFieldsOnly === on} onClick={() => setMyFieldsOnly(on)}
-                    className={`px-2.5 py-1 ${myFieldsOnly === on ? 'bg-[var(--color-primary)] text-white' : 'bg-white text-[var(--color-text)] hover:bg-[var(--color-surface)]'}`}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           {activeTab === 'form' && !(isNa && activity.showApplicability) && myFieldsOnly && canFilterMine && mineKeys.size === 0 && (
             <p className="mb-3 rounded-lg border border-dashed border-[var(--color-border)] px-3 py-4 text-center text-xs text-[var(--color-muted)]">
               No fields on this form are filled by {currentPersona}. Choose “All fields” to see the form.
@@ -1047,8 +1044,6 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           {activeTab === 'form' && !(isNa && activity.showApplicability) && !(myFieldsOnly && canFilterMine && mineKeys.size === 0) && (
             <FormTab
               part={part}
-              milestoneLabel={trialLabelOf(row.milestoneId)}
-              milestoneMrd={milestoneMrd}
               entry={entry}
               localValues={localValues}
               calcValues={calculatedValues}
@@ -1337,89 +1332,82 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       <div className="fixed inset-0 z-40 bg-black/30" onClick={closeForm} />
 
       <div className="fixed top-0 right-0 z-50 h-full w-full max-w-5xl lg:w-[75vw] bg-white shadow-2xl flex flex-col max-lg:h-[100dvh] max-lg:overflow-y-auto">
-        {/* Header (mobile: scrolls away with the form) */}
-        <div className="border-b border-[var(--color-border)] px-5 py-4 flex-shrink-0 max-sm:px-4">
-          <div className="flex items-start justify-between">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 mb-1">
-                {isNa && (
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[#cbd5e1] bg-[#f1f5f9] px-2 py-1 text-[10px] font-medium text-[#475569]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#94a3b8]" />
-                    Not applicable
+        {/* Header (mobile: scrolls away with the form): one title row and one meta line. */}
+        <div className="border-b border-[var(--color-border)] px-4 py-2 flex-shrink-0 max-sm:px-3" data-form-header>
+          <div className="flex items-center gap-2">
+            <h2 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] font-semibold text-[var(--color-text)] max-sm:flex-wrap max-sm:gap-1.5" title={activity.name}>
+              <span className="min-w-0 truncate max-sm:w-full">{activity.name}</span>
+              <span className="flex-none rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-primary"><TrialName id={row.milestoneId} /></span>
+              {isNa && (
+                <span className="inline-flex flex-none items-center gap-1.5 rounded-md border border-[#cbd5e1] bg-[#f1f5f9] px-2 py-0.5 text-[10px] font-medium text-[#475569]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#94a3b8]" />
+                  Not applicable
+                </span>
+              )}
+              {!isNa && <span className="flex-none"><StatusPill
+                status={
+                  entryState === 'Submitted' ? 'Submitted'
+                  : entryState === 'Sent back' ? 'SentBack'
+                  : entryState === 'Approved' ? 'Approved'
+                  : 'Draft'
+                }
+                size="sm"
+              /></span>}
+              {/* The next step from the activity's flow (same as the Task column in My Work). */}
+              {(() => {
+                const task = taskOf(
+                  { activity, entry, part, status: entry ? entry.validationState : 'NotStarted', notApplicable: isNa },
+                  { releases: partReleases, acks: partAcks }
+                )
+                return task ? (
+                  <span className="inline-flex flex-none items-center gap-1 rounded-md border border-[#bfdbfe] bg-secondary px-2 py-0.5 text-[10.5px] font-normal text-primary" title="Next step in this activity's flow">
+                    <span className="text-[var(--color-muted)]">Task</span> <strong className="font-semibold">{task}</strong>
                   </span>
-                )}
-                {!isNa && <StatusPill
-                  status={
-                    entryState === 'Submitted' ? 'Submitted'
-                    : entryState === 'Sent back' ? 'SentBack'
-                    : entryState === 'Approved' ? 'Approved'
-                    : 'Draft'
-                  }
-                  size="sm"
-                />}
-                <span className="text-xs text-[var(--color-muted)]">{part.type === 'NewPart' ? 'New Part' : 'ECN'}</span>
-                {/* The next step from the activity's flow (same as the Task column in My Work). */}
-                {(() => {
-                  const task = taskOf(
-                    { activity, entry, part, status: entry ? entry.validationState : 'NotStarted', notApplicable: isNa },
-                    { releases: partReleases, acks: partAcks }
-                  )
-                  return task ? (
-                    <span className="inline-flex items-center gap-1 rounded-md border border-[#bfdbfe] bg-secondary px-2 py-0.5 text-[10.5px] text-primary" title="Next step in this activity's flow">
-                      <span className="text-[var(--color-muted)]">Task</span> <strong className="font-semibold">{task}</strong>
-                    </span>
-                  ) : null
-                })()}
-              </div>
-              {/* The activity this form is for, then the part. */}
-              <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold text-[var(--color-text)]" title={activity.name}>
-                <span className="truncate">{activity.name}</span>
-                <span className="flex-none rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-primary"><TrialName id={row.milestoneId} /></span>
-              </h2>
-              <p className="mt-0.5 truncate text-[12px] text-[#344054]" title={`${part.partName} · ${part.partNo}`}>
-                {part.partName}{bundled.length ? ` (${bundled.length + 1})` : ''} <span className={`font-mono text-xs text-[var(--color-muted)] ${bundled.length ? MAIN_PART_CLS : ''}`}>· {part.partNo}</span>
-              </p>
-            </div>
-            <div className="ml-4 flex flex-shrink-0 items-center gap-2">
+                ) : null
+              })()}
+            </h2>
+            <div className="flex flex-shrink-0 items-center gap-2">
               <PersonaSwitcher />
               <button
                 onClick={closeForm}
-                className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-white text-[var(--color-text)] hover:bg-[var(--color-surface)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#bfdbfe]"
+                className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-white text-[var(--color-text)] hover:bg-[var(--color-surface)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#bfdbfe]"
                 aria-label="Close"
                 title="Close"
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
               </button>
             </div>
           </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-2 text-xs text-[var(--color-muted)]">
-            <span className="inline-flex items-center gap-0.5">Model: <strong className="text-[var(--color-text)]">{part.model}</strong><ModelTimelineButton model={part.model} /></span>
-            <span>Vendor: <strong className="text-[var(--color-text)]">{part.vendorName}</strong></span>
-            <span>Dept: <strong className="text-[var(--color-text)]">{part.department}</strong></span>
-            <span>Section: <strong className="text-[var(--color-text)]">{part.section}</strong></span>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[var(--color-muted)]" data-form-meta>
+            <span className="text-[#344054]" title={`${part.partName} · ${part.partNo}`}>
+              <strong className="font-semibold">{part.partName}</strong>{' '}
+              <span className={`font-mono ${bundled.length ? MAIN_PART_CLS : ''}`}>{part.partNo}</span>
+            </span>
+            {bundled.length > 0 && (
+              <button type="button" onClick={() => setBundleOpen((v) => !v)} aria-expanded={bundleOpen} data-bundle-toggle
+                className="rounded border border-[var(--color-border)] px-1.5 py-0 font-semibold text-[var(--color-accent)] hover:bg-[var(--color-surface)]">
+                {bundleOpen ? '−' : '+'} Bundled ({bundled.length + 1})
+              </button>
+            )}
+            <span>{part.type === 'NewPart' ? 'New Part' : 'ECN'}</span>
             <span>
-              PIC:{' '}
-              <strong className="text-[var(--color-text)]">{currentPic.name ? picLabel(currentPic.name) : 'Unassigned'}</strong>
-              {currentPic.assignment && (
-                <span className="ml-1 text-[10px]">
-                  (assigned from {fmtDate(currentPic.assignment.effectiveFrom)})
-                </span>
-              )}
+              <TrialName id={row.milestoneId} /> MRD <strong className="text-[var(--color-text)]">{milestoneMrd ? fmtDate(milestoneMrd) : 'Awaiting MRD'}</strong>
             </span>
             <span>
-              <TrialName id={row.milestoneId} /> MRD:{' '}
-              <strong className="text-[var(--color-text)]">{milestoneMrd ? fmtDate(milestoneMrd) : 'Awaiting MRD'}</strong>
-            </span>
-            <span>
-              Planned:{' '}
-              <strong className="text-[var(--color-text)]">
+              Planned <strong className="text-[var(--color-text)]">
                 {dates.status === 'resolved' ? `${fmtDate(dates.start)} → ${fmtDate(dates.end)}` : 'Awaiting MRD'}
               </strong>
+            </span>
+            <span className="inline-flex items-center gap-0.5">Model <strong className="text-[var(--color-text)]">{part.model}</strong><ModelTimelineButton model={part.model} /></span>
+            <span>Vendor <strong className="text-[var(--color-text)]">{part.vendorName}</strong></span>
+            <span>{part.department} / {part.section}</span>
+            <span title={currentPic.assignment ? `Assigned from ${fmtDate(currentPic.assignment.effectiveFrom)}` : undefined}>
+              PIC <strong className="text-[var(--color-text)]">{currentPic.name ? picLabel(currentPic.name) : 'Unassigned'}</strong>
             </span>
           </div>
           {/* Bundling: a bundled part follows its main part (or has its own data); a main part lists its bundled parts. */}
           {mainNo && (
-            <div className={`mt-2 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-[11px] ${following ? 'border-[#bfdbfe] bg-secondary text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`} data-bundle-note>
+            <div className={`mt-1.5 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1 text-[11px] ${following ? 'border-[#bfdbfe] bg-secondary text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`} data-bundle-note>
               <span className="min-w-0 flex-1">
                 Bundled with main part <strong className="font-mono">{mainNo}</strong>.{' '}
                 {following ? 'It shows the main part\'s data, which applies to it automatically.' : 'It has its own data for this activity.'}
@@ -1431,14 +1419,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               )}
             </div>
           )}
-          {bundled.length > 0 && (
-            <div className="mt-2 rounded-lg border border-[var(--color-border)] text-[11px]" data-bundle-list>
-              <button type="button" onClick={() => setBundleOpen((v) => !v)} aria-expanded={bundleOpen}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left font-semibold text-[#344054] hover:bg-[var(--color-surface)]">
-                <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[var(--color-primary)] text-[13px] font-bold leading-none text-white" aria-hidden="true">{bundleOpen ? '−' : '+'}</span>
-                Bundled part numbers ({bundled.length + 1})
-                <span className="font-normal text-[var(--color-muted)]">· data filled here applies to them too</span>
-              </button>
+          {bundled.length > 0 && bundleOpen && (
+            <div className="mt-1.5 max-h-40 overflow-y-auto rounded-md border border-[var(--color-border)] text-[11px]" data-bundle-list>
               {bundleOpen && (
                 <ul className="divide-y divide-[var(--color-border)] border-t border-[var(--color-border)]">
                   {/* The main part is one of its own bundled parts: listed first, in bold (it is this form). */}
@@ -1467,70 +1449,13 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
         </div>
 
         {/* Tabs */}
-        <div className="px-5 pt-3 flex-shrink-0 border-b border-[var(--color-border)] max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-sm:px-4">
-          <Tabs items={tabs} activeId={activeTab} onChange={setActiveTab} className="max-lg:flex-nowrap" />
+        <div className="px-4 pt-1 flex-shrink-0 border-b border-[var(--color-border)] max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-sm:px-3">
+          <Tabs items={tabs} activeId={activeTab} onChange={setActiveTab} size="sm" className="max-lg:flex-nowrap" />
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 max-lg:flex-none max-lg:overflow-visible max-sm:p-4">
-          {/* Release-to-vendor gate */}
-          {released ? (
-            <div
-              className={`mb-4 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2.5 text-sm ${
-                rstate === 'Acknowledged' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-blue-200 bg-blue-50 text-blue-900'
-              }`}
-            >
-              <span className="font-medium">
-                {rstate === 'Acknowledged' ? 'Released to vendor · acknowledged' : 'Released to vendor · awaiting acknowledgement'}
-              </span>
-              <span className={`text-xs ${rstate === 'Acknowledged' ? 'text-emerald-700' : 'text-blue-700'}`}>
-                {rstate === 'Acknowledged'
-                  ? 'The vendor has accepted this part and can act on it.'
-                  : 'The vendor must acknowledge or return this part before working on it.'}
-              </span>
-              {canRelease && (
-                <div className="ml-auto flex items-center gap-2">
-                  <input
-                    value={releaseComment}
-                    onChange={(e) => setReleaseComment(e.target.value)}
-                    placeholder="Reason for recall (optional)"
-                    className="h-8 rounded-lg border border-emerald-200 bg-white px-2 text-[10.5px] text-[#344054] placeholder-[var(--color-muted)]"
-                  />
-                  <Button variant="secondary" size="sm" onClick={() => handleRelease(false)}>
-                    Recall
-                  </Button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div
-              className={`mb-4 rounded-lg border px-3 py-2.5 text-sm ${
-                rstate === 'Returned' ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-900'
-              }`}
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{rstate === 'Returned' ? 'Returned by vendor' : 'Not yet released to vendor'}</span>
-                <span className={`text-xs ${rstate === 'Returned' ? 'text-red-700' : 'text-amber-700'}`}>
-                  {rstate === 'Returned'
-                    ? `Reason: ${returnInfo?.reason ?? '—'}. Fix the details and release it again.`
-                    : 'Review the details above. The vendor can’t see this part until you release it. You can still do your own updates.'}
-                </span>
-              </div>
-              {canRelease && (
-                <div className="mt-2 flex items-center gap-2">
-                  <input
-                    value={releaseComment}
-                    onChange={(e) => setReleaseComment(e.target.value)}
-                    placeholder="Note (optional) — e.g. vendor code verified"
-                    className="h-8 flex-1 rounded-lg border border-amber-200 bg-white px-2 text-[10.5px] text-[#344054] placeholder-[var(--color-muted)]"
-                  />
-                  <Button variant="primary" size="sm" onClick={() => handleRelease(true)}>
-                    {rstate === 'Returned' ? 'Release again' : 'Release to vendor'}
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
+        <div className="flex-1 overflow-y-auto px-4 pt-2 pb-3 max-lg:flex-none max-lg:overflow-visible max-sm:px-3">
+          {/* Release / recall lives on Part Allocation, not on the form. */}
           <DelayReasonBlock
             activity={activity} row={row} partNo={partNo} partName={part?.partName ?? partNo} entry={entry}
             plannedEnd={plannedEnd} ryg={String(rygNow)} notApplicable={naNow} openRequest={delayOpenReq}
@@ -1645,13 +1570,6 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               Closed — this form is read-only.
             </div>
           )}
-          {activity.showApplicability && activeTab === 'form' && !isNa && (
-            <div className="mb-3 flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs" data-testid="applicability-line">
-              <span className="font-medium">Applicability:</span>
-              <span className="rounded-full bg-[#dcfce7] px-2 py-0.5 font-semibold text-[#166534]">Yes</span>
-              <span className="text-[var(--color-muted)]">set on the Applicability screen</span>
-            </div>
-          )}
           {isNa && entry?.notApplicable && (
             <div className="mb-4 rounded-lg border border-[#cbd5e1] bg-[#f1f5f9] px-3 py-2.5 text-sm text-[#334155]" data-testid="applicability-no">
               <div className="font-medium">{activity.showApplicability ? 'Applicability: No — the other fields are not shown' : 'Not applicable for this part'}</div>
@@ -1666,15 +1584,15 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
         </div>
 
         {/* Footer */}
-        <div className="border-t border-[var(--color-border)] px-5 py-3 flex-shrink-0 max-lg:sticky max-lg:bottom-0 max-lg:mt-auto max-lg:bg-white max-sm:px-4">
+        <div className="border-t border-[var(--color-border)] px-4 py-2 flex flex-shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 max-lg:sticky max-lg:bottom-0 max-lg:mt-auto max-lg:bg-white max-sm:px-3" data-form-footer>
           {following && (
-            <p className="mb-2 text-xs text-[var(--color-muted)]" data-bundle-footer>
+            <p className="w-full text-[11px] text-[var(--color-muted)]" data-bundle-footer>
               Follows main part <strong className="font-mono text-[var(--color-text)]">{mainNo}</strong>: work this activity there, or use <strong>Edit for this part</strong> above to give this part its own data.
             </p>
           )}
           {/* Reviewer decision submission (PIC, SIC, DPM) */}
           {(rowReviewActive || objections.rows.length > 0) && !isNa && !following && (currentPersona === 'PIC' || currentPersona === 'SIC' || currentPersona === 'DPM') && (
-            <div className="mb-3 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
               {(decisionInfo.awaiting.length > 0 || objections.rows.length > 0) && (
                 <Button
                   variant="primary"
@@ -1691,23 +1609,22 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 <p className="text-[10.5px] text-[var(--color-muted)]">No points are waiting for your decision.</p>
               )}
               {isSubmitted && isVendorActivity && reviewField?.rowReview?.stages[0]?.role === currentPersona && (
-                <div className="pt-1">
+                <div>
                   <Button variant="danger" size="sm" onClick={() => setShowSendBackModal(true)}><FbIcon name="undo" size={14} className="mr-1" />Send whole form back to vendor</Button>
                 </div>
               )}
             </div>
           )}
           {isPic && isSubmitted && !rowReviewActive && objections.rows.length === 0 && (
-            <div className="mb-3">
-              <label className="text-xs font-medium text-[var(--color-muted)] block mb-1">
-                Comment (optional)
-              </label>
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <label htmlFor="pic-approve-comment" className="sr-only">Comment (optional)</label>
               <input
+                id="pic-approve-comment"
                 type="text"
                 value={picComment}
                 onChange={(e) => setPicComment(e.target.value)}
-                placeholder="Add a comment…"
-                className="w-full border border-[var(--color-border)] rounded px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)] mb-2"
+                placeholder="Comment (optional)…"
+                className="h-8 min-w-[12rem] flex-1 border border-[var(--color-border)] rounded px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
               />
               <div className="flex flex-wrap gap-2">
                 {canApprove && <Button variant="primary" size="sm" onClick={handleApprove} disabled={!!loopBlock}><FbIcon name="check" size={14} className="mr-1" />Approve</Button>}
@@ -1720,11 +1637,11 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                   </Button>
                 )}
               </div>
-              {loopBlock && loopsAwaitingFiller(activity, calculatedValues, extra, currentPersona).length === 0 && <p className="mt-1 text-[10.5px] font-medium text-rose-600">Approve is blocked. {loopBlock}</p>}
+              {loopBlock && loopsAwaitingFiller(activity, calculatedValues, extra, currentPersona).length === 0 && <p className="w-full text-[10.5px] font-medium text-rose-600">Approve is blocked. {loopBlock}</p>}
             </div>
           )}
           {activity.trackNgRounds && openNgRound && entryState !== 'Approved' && !isNa && (
-            <p className="mb-2 rounded-md bg-[#fef2f2] px-2.5 py-1.5 text-[10.5px] text-[#b91c1c]">
+            <p className="w-full rounded-md bg-[#fef2f2] px-2.5 py-1 text-[10.5px] text-[#b91c1c]">
               NG round {openNgRound.round} open — vendor to resubmit{openNgRound.targetDate ? ` by ${fmtDate(openNgRound.targetDate)}` : ''}. “{openNgRound.reason}”
             </p>
           )}
@@ -1738,7 +1655,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
 
           {/* Vendor / entering persona actions */}
           {(canVendorEdit || canPicEnter) && (
-            <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="flex gap-2">
                 <Button variant="secondary" size="sm" onClick={handleSave}>Save draft</Button>
                 <Button variant="primary" size="sm" onClick={handleSubmit} disabled={!!submitBlockReason}>{closesOnSubmit ? 'Close activity' : 'Submit'}</Button>
@@ -1753,7 +1670,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           {!canVendorEdit && !canPicEnter && !isNa && !following && !(rowReviewActive && decisionInfo.awaiting.length > 0 && currentPersona !== 'Vendor') && ((!rowReviewActive && visibleFields.some((f) => canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)))) ||
             // The reviewer's own columns of the filler's table (e.g. the PIC's side of a Vendor | PIC split).
             (currentPersona !== 'Vendor' && visibleFields.some((f) => f.type === 'table' && !f.rowReview && !conditionalState[f.key]?.readOnly && (f.columns ?? []).some((c) => c.enteredBy === currentPersona))) || fillAfterAcceptOpen(activity, localValues, currentPersona) || (rowReviewActive && entryCellsOpen(activity, localValues, currentPersona, entry?.validationState)) || (rowReviewActive && visibleFields.some((f) => f.type !== 'table' && canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key))))) && (
-            <div className="mb-2">
+            <div>
               {/* A correction that goes back for review (a rejected or open loop this role fills) is a resubmission. */}
               {(() => {
                 const resend = loopsSentWithForm(activity, calculatedValues, extra, currentPersona)
@@ -1769,7 +1686,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
             </div>
           )}
           {(showMarkNa || showReverseNa) && (
-            <div className="flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-2">
               {showMarkNa && (
                 <Button variant="secondary" size="sm" onClick={() => setNaDialog('mark')}>
                   Mark Not applicable
@@ -1784,7 +1701,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           )}
 
           {entryState === 'Approved' && !isNa && (
-            <p className="mt-2 text-sm text-[#047857] font-medium"><FbIcon name="check-circle" size={16} className="mr-1" />Entry approved</p>
+            <p className="text-xs text-[#047857] font-medium"><FbIcon name="check-circle" size={14} className="mr-1" />Entry approved</p>
           )}
 
           {!isWaitingForVendor && !isPic && !canVendorEdit && !canPicEnter && entryState !== 'Approved' && !showReverseNa && (
@@ -1875,8 +1792,6 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
 
 interface FormTabProps {
   part: PartRecord | undefined
-  milestoneLabel: string
-  milestoneMrd: string | undefined
   entry: ActivityEntry | undefined
   localValues: Record<string, any>
   visibleFields: FieldDefinition[]
@@ -1904,8 +1819,6 @@ interface FormTabProps {
 
 function FormTab({
   part,
-  milestoneLabel,
-  milestoneMrd,
   entry,
   localValues,
   visibleFields,
@@ -2169,17 +2082,7 @@ function FormTab({
   }, [entry])
 
   return (
-    <div className="space-y-4">
-      {/* Common part info */}
-      <div className="bg-[var(--color-surface)] rounded-lg p-3 text-xs text-[var(--color-muted)] grid grid-cols-2 gap-x-4 gap-y-1">
-        <div><span className="font-medium">Part No:</span> <span className="font-mono">{part?.partNo}</span></div>
-        <div><span className="font-medium">Model:</span> {part?.model}</div>
-        <div><span className="font-medium">Vendor:</span> {part?.vendorName}</div>
-        <div><span className="font-medium">Department:</span> {part?.department}</div>
-        <div><span className="font-medium">{milestoneLabel} MRD:</span> {milestoneMrd ? fmtDate(milestoneMrd) : 'Awaiting MRD'}</div>
-        <div><span className="font-medium">Type:</span> {part?.type === 'NewPart' ? 'New Part' : 'ECN'}</div>
-      </div>
-
+    <div className="space-y-3" data-form-fields>
       {visibleFields.map((field, fieldIdx) => {
         // Round cards: drawn once, where the first of their tables sits on the form.
         const rounds = roundHost(field)
@@ -2253,7 +2156,7 @@ function FormTab({
         }
 
         return (
-          <div key={field.key}>
+          <div key={field.key} className={isMandatory ? 'req-field' : undefined}>
             {title}
             {groupHere && !following && (
               <GroupReviewPanel g={groupHere} activity={activity} entry={entry} templateRowId={templateRowId} partNo={partNo} persona={currentPersona} localValues={localValues} conditionalState={conditionalState as any} saveValues={saveValues} part={part} extra={extra} />
@@ -2361,9 +2264,10 @@ function FormTab({
                 )
             )}
 
+            {/* Where a value comes from: shown only when it is not typed in (calculated / fetched). */}
+            {field.source && field.source !== 'manual' && (
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               <SourceBadge source={field.source as any} size="sm" />
-              {isMandatory && <span className="text-xs text-destructive" title="Required">*</span>}
 
               {isFetchedSource(field.source) && (
                 <div className="flex items-center gap-1.5 ml-auto">
@@ -2386,6 +2290,7 @@ function FormTab({
                 </div>
               )}
             </div>
+            )}
 
             {isFetchedSource(field.source) && fs?.error && (
               <p className="text-[10.5px] text-[var(--color-muted)] mt-0.5 italic">

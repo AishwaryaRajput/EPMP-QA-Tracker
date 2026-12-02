@@ -11,10 +11,12 @@ interface TabsProps {
   activeId: string
   onChange: (id: string) => void
   className?: string
+  /** 'sm': a slimmer strip for dense screens (the activity form). */
+  size?: 'md' | 'sm'
 }
 
 /** EPMP tab bar: white rounded strip, active tab is a pale-blue pill with a blue border. */
-export function Tabs({ items, activeId, onChange, className = '' }: TabsProps) {
+export function Tabs({ items, activeId, onChange, className = '', size = 'md' }: TabsProps) {
   // Pivot: when the strip scrolls sideways (phones), the selected tab slides to the centre so its
   // neighbours on both sides come into view.
   const ref = useRef<HTMLDivElement | null>(null)
@@ -27,7 +29,7 @@ export function Tabs({ items, activeId, onChange, className = '' }: TabsProps) {
   return (
     <div
       ref={ref}
-      className={`relative flex w-fit max-w-full flex-wrap gap-1 overflow-x-auto rounded-xl bg-white p-1.5 [scrollbar-width:none] ${className}`}
+      className={`relative flex w-fit max-w-full flex-wrap gap-1 overflow-x-auto rounded-xl bg-white ${size === 'sm' ? 'p-0.5' : 'p-1.5'} [scrollbar-width:none] ${className}`}
       role="tablist"
     >
       {items.map((item) => {
@@ -38,7 +40,7 @@ export function Tabs({ items, activeId, onChange, className = '' }: TabsProps) {
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(item.id)}
-            className={`flex-none whitespace-nowrap rounded-lg border px-4 py-2.5 text-[10.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#bfdbfe] ${
+            className={`flex-none whitespace-nowrap rounded-lg border ${size === 'sm' ? 'px-3 py-1' : 'px-4 py-2.5'} text-[10.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#bfdbfe] ${
               isActive
                 ? 'border-[#bfdbfe] bg-[var(--color-secondary)] text-[var(--color-primary)]'
                 : 'border-transparent text-[var(--color-muted)] hover:bg-[#f4f4f7]'
