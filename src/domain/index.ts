@@ -588,6 +588,11 @@ export interface FieldDefinition {
   /** With lockEarlierRows: an earlier row stays editable until every cell it requires is filled (e.g. an earlier round's re-inspection date and evidence). */
   earlierRowsOpenUntilDone?: boolean
   /**
+   * With lockEarlierRows: an earlier row also stays editable while this row condition holds (e.g. a PPVT cycle whose
+   * capacity / quality action is not closed yet: its closure and delay reason can still be entered).
+   */
+  earlierRowsOpenWhile?: ConditionNode
+  /**
    * For a `table` field: a column whose value is each row's status (e.g. "Overdue", "Closed on time"), shown as a
    * coloured chip and counted in each round's header and on My Work. `onTime` / `late` = the values the on-time %
    * counts. Tones: neutral / accent / success / warning / danger.

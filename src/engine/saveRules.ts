@@ -112,8 +112,9 @@ export function validateSave(
       const mine = (f.columns ?? []).filter((c) => (c.required || c.requiredRule) && (c.enteredBy ?? f.enteredBy) === opts.persona)
       // A cell its row lock keeps closed (TableColumn.lockRule, e.g. waiting for MSIL's decisions) is not owed yet.
       const reqOn = (c: (typeof mine)[number], r: Record<string, any>) => (c.required || (!!c.requiredRule && rowRule(c.requiredRule, r))) && (!c.showRule || rowRule(c.showRule, r)) && !(c.lockRule && rowRule(c.lockRule, r))
-      // Earlier rows of a "latest row only" table are history: only the latest one can still be completed.
-      const bad = rows.map((r, i) => ({ sl: r?._sl ?? i + 1, miss: isBlankExtraRow(f, r, i) || (f.lockEarlierRows && i < rows.length - 1) ? [] : mine.filter((c) => reqOn(c, r) && isBlank(r?.[c.key])).map((c) => (c.group ? `${c.group} ${c.label}` : c.label)) })).filter((x) => x.miss.length)
+      // Earlier rows of a "latest row only" table are history: only the latest one can still be completed, and an
+      // earlier one that is still open (earlierRowsOpenWhile, e.g. an action's closure or delay reason owed).
+      const bad = rows.map((r, i) => ({ sl: r?._sl ?? i + 1, miss: isBlankExtraRow(f, r, i) || (f.lockEarlierRows && i < rows.length - 1 && !(f.earlierRowsOpenWhile && rowRule(f.earlierRowsOpenWhile, r))) ? [] : mine.filter((c) => reqOn(c, r) && isBlank(r?.[c.key])).map((c) => (c.group ? `${c.group} ${c.label}` : c.label)) })).filter((x) => x.miss.length)
       if (bad.length) issues.push({ field: f.key, message: `${f.label}: fill ${bad[0].miss.join(', ')} on row ${bad.map((x) => x.sl).join(', ')}`, severity: 'block' })
     }
   }

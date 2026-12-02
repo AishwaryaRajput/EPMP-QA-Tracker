@@ -1620,7 +1620,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           })()}
           {activeTab === 'form' && entryState === 'Sent back' && !isNa && (() => {
             // Why the form came back: the last send-back, with its comment, so the correction can be made and resubmitted.
-            const sb = [...(entry?.history ?? [])].reverse().find((h) => h.action === 'Sent back')
+            // Handed back just now by the form's own values (ActivityDefinition.sendBackWhen): its configured reason.
+            const sb = vendorTurn && storedEntry?.validationState !== 'Sent back'
+              ? { persona: undefined, actorName: undefined, comment: activity.sendBackWhen?.comment }
+              : [...(entry?.history ?? [])].reverse().find((h) => h.action === 'Sent back')
             return (
               <div className="mb-3 rounded-lg border border-[#fcd34d] bg-[#fffbeb] px-3 py-2 text-xs text-[#92400e]" data-testid="sent-back-banner">
                 <span className="font-semibold">Sent back{sb?.persona ? ` by ${outsideAs ?? (sb.actorName || sb.persona)}` : ''}</span>{sb?.comment ? `: ${sb.comment}` : ''} — correct and submit again.

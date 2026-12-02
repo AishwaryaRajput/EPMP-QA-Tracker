@@ -807,6 +807,9 @@ const ppvtRow = (m: Meas, ng: { capIssue?: string; capCm?: string; capPlan?: str
 })
 const CAP = { capIssue: 'Line short of the daily volume on the bottleneck station.', capCm: '2.Additional Working Hours but not three shift', capPlan: 'Second shift on the bottleneck station.', capDate: '2026-11-10' }
 const QUAL = { qIssue: 'Dimensional variation on 6 of 200 parts.', qCm: 'Process Correction', qPlan: 'Fixture re-set; hourly check for 3 lots.', rej: 3, qDate: '2026-11-12' }
+/** The vendor's closure of an action: closed on a date, or still open with the reason for delay. */
+const CAP_DONE = (on: string, why?: string) => ({ capacity_action_status: 'Closed', capacity_closed_on: on, ...(why ? { capacity_delay_reason: why, capacity_delay_remark: 'Second shift operator training took a week longer.' } : {}) })
+const QUAL_DONE = (on: string, why?: string) => ({ quality_action_status: 'Closed', quality_closed_on: on, ...(why ? { quality_delay_reason: why, quality_delay_remark: 'Fixture spares came late from the tool room.' } : {}) })
 const SENT_NEXT = 'Next verification cycle: repeat the PPVT and enter the fresh results.'
 const PPVT_DEMO_SAMPLES: PpvtSample[] = [
   // Just started: the vendor has entered the volumes, nothing measured yet (statuses blank).
@@ -814,16 +817,17 @@ const PPVT_DEMO_SAMPLES: PpvtSample[] = [
   // Vendor scope, PPVT OK on capacity and quality; waiting for the PIC's requirement.
   { partNo: '17400-M55R30', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 950, obs: 1000, date: '2026-10-10', quality: 'OK' })], msil_requirement: [{}] }, state: 'Submitted',
     history: () => [{ timestamp: '2026-10-11T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
-  // Vendor scope, Both NG (600 vs 775; quality NG) with plans; waiting for the PIC's requirement.
-  { partNo: '31100-M74LD0', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL })], msil_requirement: [{}] }, state: 'Submitted',
+  // Vendor scope, Both NG (600 vs 775; quality NG) with plans; waiting for the PIC's requirement. Both actions are past
+  // their target dates and still open: the capacity delay is explained, the quality one is not yet (back to the vendor).
+  { partNo: '31100-M74LD0', values: { scope: 'Vendor scope', vendor_ppvt: [{ ...ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL }), capacity_action_status: 'Open', capacity_delay_reason: 'Others', capacity_delay_remark: 'Second shift operator training took a week longer.' }], msil_requirement: [{}] }, state: 'Submitted',
     history: () => [{ timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
   // Vendor scope, Capacity NG → PIC: Re-PPVT → Re-PPVT 1 opened; back with the vendor (countermeasure date owed).
-  { partNo: '35520-M68P00', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 500, obs: 440, date: '2026-10-01', quality: 'OK' }, CAP), {}],
+  { partNo: '35520-M68P00', values: { scope: 'Vendor scope', vendor_ppvt: [{ ...ppvtRow({ cur: 500, obs: 440, date: '2026-10-01', quality: 'OK' }, CAP), ...CAP_DONE('2026-11-08') }, {}],
     msil_requirement: [{ requirement: 'Re-PPVT', current_status: 'Second shift planned from 20 Oct.' }, {}], msil_ppvt: [{}] }, state: 'Sent back',
     history: (pic) => [{ timestamp: '2026-10-02T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-05T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Re-PPVT.' }, { timestamp: '2026-10-05T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
   // Vendor scope, Quality NG → PIC: Counter Measure Verification → cycle 2 OK → OK As It Is: closed, approved.
   { partNo: '39100-M74F01', values: { scope: 'Vendor scope',
-    vendor_ppvt: [ppvtRow({ cur: 600, obs: 650, date: '2026-09-26', quality: 'NG' }, QUAL), ppvtRow({ cur: 600, obs: 660, date: '2026-10-09', quality: 'OK' })],
+    vendor_ppvt: [{ ...ppvtRow({ cur: 600, obs: 650, date: '2026-09-26', quality: 'NG' }, QUAL), ...QUAL_DONE('2026-10-02') }, ppvtRow({ cur: 600, obs: 660, date: '2026-10-09', quality: 'OK' })],
     msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Fixture re-set on 2 Oct.', quality_cm_actual_date: '2026-10-02', capacity_cm_actual_date: '2026-10-02' }, { requirement: 'OK As It Is', current_status: 'Verified and OK.' }], msil_ppvt: [{}, {}] }, state: 'Approved',
     history: (pic) => [{ timestamp: '2026-09-27T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved' }] },
   // MSIL scope, both PPVTs in parallel: vendor OK, MSIL capacity NG; waiting for the PIC's requirement.
@@ -834,7 +838,7 @@ const PPVT_DEMO_SAMPLES: PpvtSample[] = [
     msil_requirement: [{ requirement: 'Re-PPVT', current_status: 'Paint line cycle time 20% over plan.' }, {}] }, state: 'Submitted',
     history: (pic) => [{ timestamp: '2026-10-07T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-09T15:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'MSIL PPVT capacity NG; requirement: Re-PPVT (MSIL cycle 2).' }] },
   // MSIL scope, PIC: Counter Measure Verification → no new cycle (MSIL scope repeats only on Re-PPVT): closed.
-  { partNo: '84701-M55R10', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 1200, obs: 1300, date: '2026-10-02', quality: 'NG' }, QUAL)], msil_ppvt: [ppvtRow({ cur: 1200, obs: 1280, date: '2026-10-03', quality: 'NG' }, QUAL)],
+  { partNo: '84701-M55R10', values: { scope: 'MSIL scope', vendor_ppvt: [{ ...ppvtRow({ cur: 1200, obs: 1300, date: '2026-10-02', quality: 'NG' }, QUAL), ...QUAL_DONE('2026-11-18', 'Others') }], msil_ppvt: [ppvtRow({ cur: 1200, obs: 1280, date: '2026-10-03', quality: 'NG' }, QUAL)],
     msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Countermeasure verified at the vendor.', quality_cm_actual_date: '2026-10-12', capacity_cm_actual_date: '2026-10-12' }] }, state: 'Submitted',
     history: () => [{ timestamp: '2026-10-04T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] }
 ]

@@ -13,6 +13,9 @@
  *    the actual dates of the capacity / quality countermeasure. One table for both scopes: inside the MSIL PPVT cards in
  *    MSIL scope, else inside the Vendor PPVT cards (FieldDefinition.showUnderGroupsOfElse).
  *  - Current Status (PIC): a remark for the case as a whole.
+ *  - Each capacity / quality action (Vendor): marked Closed with its date; not closed by the target date (or closed
+ *    after it) is a delay, and the vendor gives the reason for delay. Such a form goes back to the vendor (sendBackWhen),
+ *    and an earlier cycle stays open for the vendor until its actions are closed (earlierRowsOpenWhile).
  * Next cycle (calculated, nothing while the requirement is blank): Vendor scope + Re-PPVT or Counter Measure
  * Verification → a new cycle for the Vendor (and MSIL); MSIL scope + Re-PPVT → a new cycle for MSIL only; anything else
  * → the cycle ends. Cycle status (Open / Closed, not on the form) feeds the part list, dashboards and approval.
@@ -20,7 +23,7 @@
  * The Vendor never sees the scope, the MSIL PPVT or the PIC's requirement and status.
  */
 import type { ActivityDefinition, ConditionNode, FieldDefinition, TableColumn } from '../domain'
-import { F, K, OR, eq, ne, oneOf } from '../domain/ruleDsl'
+import { AND, F, K, OR, TODAY, blank, eq, filled, gt, le, ne, oneOf, val } from '../domain/ruleDsl'
 
 export const PPVT_DEMO_ID = 'sop-15d'
 
@@ -32,6 +35,46 @@ const CAP_NG = oneOf(F('capacity_status'), ['NG'])
 const QUAL_NG = oneOf(F('quality_status'), ['NG'])
 const CAP_CM = ['1.Additional Facility Installed', '2.Additional Working Hours but not three shift', '3. Additional Shift - "Third SHIFT"', '4.Already working in Three Shift Working', '5. process optimisation', '6. Additional manpower deployed', '7.Vendor efficiency more than 80%', '8. Others']
 const QUAL_CM = ['Part Correction', 'Process Correction', 'Both']
+
+/**
+ * A vendor action against its target date (capacity or quality countermeasure): the vendor marks it Closed with the date
+ * it closed; the system shows where it stands (Open / Delayed / Closed on time / Closed late). Not closed by the target
+ * date, or closed after it: a delay, and the vendor gives the reason for delay (with a remark).
+ */
+const ACTION_STATES = ['Open', 'Delayed', 'Closed on time', 'Closed late']
+const actionCols = (p: 'capacity' | 'quality', label: string, ng: ConditionNode): TableColumn[] => {
+  const target = F(`${p}_target_date`), status = F(`${p}_action_status`), closedOn = F(`${p}_closed_on`)
+  const closed = eq(status, K('Closed'))
+  const delayed = oneOf(F(`${p}_action_state`), ['Delayed', 'Closed late'])
+  return [
+    { key: `${p}_action_status`, label: `${label} Action Status`, type: 'dropdown', options: ['Open', 'Closed'], showRule: AND(ng, filled(target)) },
+    { key: `${p}_closed_on`, label: `${label} Action Closed On`, type: 'date', showRule: AND(ng, closed), requiredRule: AND(ng, closed) },
+    {
+      key: `${p}_action_state`, label: `${label} Action Delay Status`, type: 'dropdown', options: ACTION_STATES, enteredBy: 'System', showRule: AND(ng, filled(target)),
+      calc: {
+        rules: [
+          { when: AND(ng, filled(target), closed, filled(closedOn), le(closedOn, target)), value: val('Closed on time') },
+          { when: AND(ng, filled(target), closed, filled(closedOn)), value: val('Closed late') },
+          { when: AND(ng, filled(target), gt(TODAY, target)), value: val('Delayed') },
+          { when: AND(ng, filled(target)), value: val('Open') }
+        ],
+        else: val('')
+      }
+    },
+    { key: `${p}_delay_reason`, label: `${label} Reason for Delay`, type: 'dropdown', optionsFrom: 'delay-reasons', showRule: AND(ng, delayed), requiredRule: AND(ng, delayed) },
+    { key: `${p}_delay_remark`, label: `${label} Delay Remark`, type: 'longText', showRule: AND(ng, delayed), requiredRule: AND(ng, delayed) }
+  ]
+}
+/** The row still has a capacity / quality action that is not closed: its cycle stays open for the vendor. */
+const ACTION_OPEN = OR(
+  AND(CAP_NG, filled(F('capacity_target_date')), ne(F('capacity_action_status'), K('Closed'))),
+  AND(QUAL_NG, filled(F('quality_target_date')), ne(F('quality_action_status'), K('Closed')))
+)
+/** A delayed action whose reason for delay is not given yet. */
+const DELAY_REASON_OWED = OR(
+  AND(oneOf(F('capacity_action_state'), ['Delayed', 'Closed late']), blank(F('capacity_delay_reason'))),
+  AND(oneOf(F('quality_action_state'), ['Delayed', 'Closed late']), blank(F('quality_delay_reason')))
+)
 
 /** The measurements, the same for the Vendor and the PIC. */
 const measureCols = (): TableColumn[] => [
@@ -60,13 +103,19 @@ const fields: FieldDefinition[] = [
       ...measureCols(),
       { key: 'capacity_action_plan', label: 'Capacity Action Plan', type: 'longText', showRule: CAP_NG, requiredRule: CAP_NG },
       { key: 'capacity_target_date', label: 'Capacity Action Target Date', type: 'date', showRule: CAP_NG, requiredRule: CAP_NG },
+      ...actionCols('capacity', 'Capacity', CAP_NG),
       { key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG, requiredRule: QUAL_NG },
       { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, showRule: QUAL_NG, requiredRule: QUAL_NG },
       { key: 'quality_action_plan', label: 'Quality Action Plan', type: 'longText', showRule: QUAL_NG, requiredRule: QUAL_NG },
       { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG, requiredRule: QUAL_NG },
-      { key: 'quality_target_date', label: 'Quality Action Target Date', type: 'date', showRule: QUAL_NG, requiredRule: QUAL_NG }
+      { key: 'quality_target_date', label: 'Quality Action Target Date', type: 'date', showRule: QUAL_NG, requiredRule: QUAL_NG },
+      ...actionCols('quality', 'Quality', QUAL_NG)
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'PPVT', groupTitles: { first: 'PPVT', next: 'Re-PPVT {n}' },
+    // An earlier cycle stays open for the vendor while its action is not closed (closure, delay reason); the vendor can
+    // close an action whenever it is done, also while the form is with the PIC.
+    earlierRowsOpenWhile: ACTION_OPEN,
+    alwaysEditable: true,
     // Only once the PIC asked for it (a blank requirement starts nothing).
     nextRow: { when: eq(F(NEXT), K('Vendor and MSIL')), sendBack: 'Next verification cycle: repeat the PPVT and enter the fresh results.' }
   },
@@ -99,6 +148,11 @@ const fields: FieldDefinition[] = [
   },
   // The case's current status (PIC), added by the client on Dec 2.
   { ...base, key: 'pic_current_status', label: 'Current Status', type: 'text', enteredBy: 'PIC', section: 'Verification cycles' },
+  // Delayed actions (any cycle) whose reason for delay the vendor still owes: the form goes back to the vendor for it.
+  {
+    ...base, key: 'delay_reasons_owed', label: 'Delay reasons owed', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: DELAY_REASON_OWED } }
+  },
   // Who gets the next cycle, from the scope and the latest requirement (a formula, editable in the Builder).
   {
     ...base, key: NEXT, label: 'Next cycle', type: 'dropdown', options: ['Vendor and MSIL', 'MSIL only', 'None'], enteredBy: 'System', source: 'calculated',
@@ -128,6 +182,8 @@ export const PPVT_DEMO: ActivityDefinition = {
   published: true,
   showSectionTitles: true,
   fields,
+  // An action past its target date without a reason for delay: back to the vendor (notified) to give it.
+  sendBackWhen: { when: gt(F('delay_reasons_owed'), K(0)), comment: 'Capacity / quality action not closed by its target date: mark it closed or give the reason for delay.' },
   // Approve once the cycles have ended.
   approveWhen: ne(F('cycle_status'), K('Open')),
   flow: {

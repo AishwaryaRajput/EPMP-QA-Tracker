@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 106)
+  assert.equal(STORE_VERSION, 107)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2053,4 +2053,36 @@ t('NG points (Part inspection, Process audit, OT, OTOP): the vendor keeps updati
   assert.deepEqual(sendable, [0, 1])
   const sent = startReview(def, { ng_rows: rows }, undefined, '2026-11-01T10:00:00Z', { field: 'ng_rows', rows: sendable })
   assert.deepEqual(sent.ng_rows.map((r: any) => r._stage ?? -1), [0, 0, -1])
+})
+
+t('PPVT actions: the vendor marks a capacity / quality action closed; not closed by its target date (or closed after it) is a delay with a reason owed; the form goes back to the vendor until it is given; an earlier cycle stays open until its actions close', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const { sendBackDue, earlierRowOpen, validateSave } = await import('../src/engine')
+  const vp = def.fields.find((f) => f.key === 'vendor_ppvt')!
+  const base = { current_volume: 500, capacity_observed: 440, ppvt_actual_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10' }
+  const calc = (r: any, today: string) => evaluateCalculatedFields(def, { scope: 'Vendor scope', vendor_ppvt: [r] }, part, undefined, today, { today })
+  const state = (r: any, today: string) => calc(r, today).vendor_ppvt[0].capacity_action_state
+  assert.equal(state(base, '2026-11-05'), 'Open', 'before the target date')
+  assert.equal(state(base, '2026-11-11'), 'Delayed', 'target date passed, not closed')
+  assert.equal(state({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-09' }, '2026-11-20'), 'Closed on time')
+  assert.equal(state({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-12' }, '2026-11-20'), 'Closed late')
+  // A delay asks for the reason (and remark) and sends the form back to the vendor until it is given.
+  const extra = (today: string) => ({ today })
+  const v1 = calc(base, '2026-11-11')
+  assert.equal(v1.delay_reasons_owed, 1)
+  assert.equal(sendBackDue(def, v1, extra('2026-11-11')), true)
+  const issues = validateSave(def, { validationState: 'Draft' } as any, v1, part, extra('2026-11-11'), { persona: 'Vendor', mandatory: true }).issues.map((i) => i.message).join(' | ')
+  assert.match(issues, /Capacity Reason for Delay/)
+  const v2 = calc({ ...base, capacity_delay_reason: 'Others', capacity_delay_remark: 'z' }, '2026-11-11')
+  assert.equal(v2.delay_reasons_owed, 0)
+  assert.equal(sendBackDue(def, v2, extra('2026-11-11')), false)
+  // On time: no reason asked.
+  assert.equal(calc({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-09' }, '2026-11-20').delay_reasons_owed, 0)
+  // An earlier cycle stays editable while its action is open, and locks once it is closed.
+  const rule = rowRuleFor(def, v1, extra('2026-11-11'))
+  assert.equal(earlierRowOpen(vp, v1.vendor_ppvt[0], rule), true)
+  const closedRow = calc({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-09' }, '2026-11-20').vendor_ppvt[0]
+  assert.equal(earlierRowOpen(vp, closedRow, rowRuleFor(def, { vendor_ppvt: [closedRow] }, extra('2026-11-20'))), false)
+  // The vendor can close an action while the form is with the PIC.
+  assert.equal(vp.alwaysEditable, true)
 })

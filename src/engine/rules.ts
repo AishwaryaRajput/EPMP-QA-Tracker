@@ -976,7 +976,10 @@ export function carryRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>
  * by a rule at some point, e.g. once its date comes) and shows is blank? Then it stays editable although later rows exist.
  */
 export function earlierRowOpen(field: FieldDefinition, row: Record<string, any> | undefined, rule?: (c: ConditionNode, r: Record<string, any>) => boolean): boolean {
-  if (!field.earlierRowsOpenUntilDone || !row) return false
+  if (!row) return false
+  // FieldDefinition.earlierRowsOpenWhile: open while its condition holds on the row (e.g. an action not closed yet).
+  if (field.earlierRowsOpenWhile && rule?.(field.earlierRowsOpenWhile, row)) return true
+  if (!field.earlierRowsOpenUntilDone) return false
   return (field.columns ?? []).some((c) => c.enteredBy !== 'System' && !c.calc && !c.autoFill && (c.required || !!c.requiredRule) && (!c.showRule || !!rule?.(c.showRule, row)) && isBlank(row[c.key]))
 }
 
