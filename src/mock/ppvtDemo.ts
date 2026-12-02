@@ -147,8 +147,6 @@ const fields: FieldDefinition[] = [
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'requirement',
     nextRow: { when: oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']) }
   },
-  // The case's current status (PIC), added by the client on Dec 2.
-  { ...base, key: 'pic_current_status', label: 'Current Status', type: 'text', enteredBy: 'PIC', section: 'Verification cycles' },
   // The PIC's comments when closing the activity (all OK, or OK As It Is).
   {
     ...base, key: 'closure_comments', label: 'Closure comments', type: 'longText', enteredBy: 'PIC', section: 'Closure',
