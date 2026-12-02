@@ -1,26 +1,19 @@
 /**
  * PPVT Confirmation (SOP), as configured by the client in the Activity Builder (configuration exports of 2 Dec 2026,
- * kept in docs/config-exports/), with readable keys. Only generic, Builder-editable settings are used, so every part
- * of it can be opened and changed in the Builder.
+ * kept in docs/config-exports/) and the client's flow of Dec 2, with readable keys. Only generic, Builder-editable
+ * settings are used, so every part of it can be opened and changed in the Builder.
  *
- * Verification cycles, one card each. The Vendor and the PIC fill in parallel:
- *  - Vendor PPVT (Vendor): this model's volume, the other model's volume, Total volume (calculated), capacity observed,
- *    PPVT actual date, Capacity status (calculated: observed < total → NG), Quality status (OK / NG), Overall PPVT status
- *    (calculated: OK / Capacity NG / Quality NG / Both NG); Capacity NG → issue, shortage / day (calculated), c/m
- *    category, action plan, target date; Quality NG → issue, c/m category, action plan, rejection %, target date.
- *  - Scope (PIC): Vendor scope / MSIL scope. MSIL scope → the PIC's own MSIL PPVT (the same measurements), its own cards.
- *  - Re-PPVT / Countermeasure Verification / OK As It Is (each cycle, the PIC's only): requirement, current status and
- *    the actual dates of the capacity / quality countermeasure. One table for both scopes: inside the MSIL PPVT cards in
- *    MSIL scope, else inside the Vendor PPVT cards (FieldDefinition.showUnderGroupsOfElse).
- *  - Current Status (PIC): a remark for the case as a whole.
- *  - Each capacity / quality action (Vendor): marked Closed with its date; not closed by the target date (or closed
- *    after it) is a delay, and the vendor gives the reason for delay. Such a form goes back to the vendor (sendBackWhen),
- *    and an earlier cycle stays open for the vendor until its actions are closed (earlierRowsOpenWhile).
- * Next cycle (calculated, nothing while the requirement is blank): Vendor scope + Re-PPVT or Counter Measure
- * Verification → a new cycle for the Vendor (and MSIL); MSIL scope + Re-PPVT → a new cycle for MSIL only; anything else
- * → the cycle ends. Cycle status (Open / Closed, not on the form) feeds the part list, dashboards and approval.
- * Flow (client, Dec 2): Vendor entry → PIC validation.
- * The Vendor never sees the scope, the MSIL PPVT or the PIC's requirement and status.
+ * Rounds, one card each:
+ *  1. The Vendor does its PPVT (Vendor PPVT): volumes, Total (calculated), capacity observed, date, Capacity status
+ *     (calculated), Quality status, Overall PPVT status (calculated); NG → issue, action plan and target date, which the
+ *     vendor later marks closed (late = delay with a reason). The PIC classifies the C/M categories (hidden from the vendor).
+ *  2. The PIC marks the scope (mandatory) and does the MSIL PPVT (the same measurements, cards of its own).
+ *  3. Both OK → the PIC puts closure comments and closes the activity; no SIC approval.
+ *     Anything NG → the PIC's requirement (in that round's Vendor PPVT card):
+ *       - Re-PPVT → a new round of both the Vendor PPVT and the MSIL PPVT;
+ *       - Counter Measure Verification → a new round of the Vendor PPVT only;
+ *       - OK As It Is → no new round; the PIC closes it with comments and it goes to the SIC for approval.
+ * The Vendor never sees the scope, the MSIL PPVT, the PIC's requirement and status, or the C/M categories.
  */
 import type { ActivityDefinition, ConditionNode, FieldDefinition, TableColumn } from '../domain'
 import { AND, F, K, OR, TODAY, blank, eq, filled, gt, le, ne, oneOf, val } from '../domain/ruleDsl'
@@ -28,7 +21,7 @@ import { AND, F, K, OR, TODAY, blank, eq, filled, gt, le, ne, oneOf, val } from 
 export const PPVT_DEMO_ID = 'sop-15d'
 
 const OK_NG = ['OK', 'NG']
-const ASKED: ConditionNode = OR(ne(F('all_ok'), K('Yes')), filled(F('requirement')))
+const ASKED: ConditionNode = OR(eq(F('all_ok'), K('No')), filled(F('requirement')))
 const NEXT = 'next_cycle'
 const base = { mandatory: false, source: 'manual' as const, validatedBy: null, showOnDashboard: false }
 const formula = (expr: string, decimals = 2): TableColumn['calc'] => ({ rules: [], else: { kind: 'formula', expr, decimals } })
@@ -98,7 +91,8 @@ const measureCols = (): TableColumn[] => [
 ]
 
 const fields: FieldDefinition[] = [
-  { ...base, key: 'scope', label: 'Scope', type: 'dropdown', options: ['Vendor scope', 'MSIL scope'], enteredBy: 'PIC', section: 'Setup', showOnDashboard: true, kpiRole: 'category', showInPartList: true },
+  // The PIC marks the scope (mandatory) once the vendor's PPVT is in.
+  { ...base, key: 'scope', label: 'Scope', type: 'dropdown', options: ['Vendor scope', 'MSIL scope'], enteredBy: 'PIC', section: 'Setup', mandatory: true, showOnDashboard: true, kpiRole: 'category', showInPartList: true },
   // The Vendor's PPVT: one row per cycle; its rows are the cycle cards.
   {
     ...base, key: 'vendor_ppvt', label: 'Vendor PPVT', type: 'table', enteredBy: 'Vendor', visibleToVendor: true, section: 'Verification cycles',
@@ -121,10 +115,10 @@ const fields: FieldDefinition[] = [
     // close an action whenever it is done, also while the form is with the PIC.
     earlierRowsOpenWhile: ACTION_OPEN,
     alwaysEditable: true,
-    // Only once the PIC asked for it (a blank requirement starts nothing).
-    nextRow: { when: eq(F(NEXT), K('Vendor and MSIL')), sendBack: 'Next verification cycle: repeat the PPVT and enter the fresh results.' }
+    // Re-PPVT or Counter Measure Verification: a new round for the vendor (a blank requirement starts nothing).
+    nextRow: { when: oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']), sendBack: 'Next verification round: repeat the PPVT and enter the fresh results.' }
   },
-  // The PIC's own PPVT (MSIL scope only), in cards of its own. Never shown to the Vendor.
+  // The PIC's own PPVT, after the vendor's, in cards of its own. Never shown to the Vendor.
   {
     ...base, key: 'msil_ppvt', label: 'MSIL PPVT', type: 'table', enteredBy: 'PIC', section: 'Verification cycles',
     columns: [
@@ -133,28 +127,33 @@ const fields: FieldDefinition[] = [
       { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG }
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
-    rules: [{ action: 'show', when: eq(F('scope'), K('MSIL scope')) }],
-    nextRow: { when: OR(eq(F(NEXT), K('Vendor and MSIL')), eq(F(NEXT), K('MSIL only'))) }
+    // Re-PPVT only: a new round for MSIL too (Counter Measure Verification repeats the vendor's PPVT alone).
+    nextRow: { when: eq(F(NEXT), K('Vendor and MSIL')) }
   },
-  // Each cycle: the PIC's requirement, status and countermeasure dates. In the MSIL PPVT cards (MSIL scope), else in
-  // the Vendor PPVT cards (Vendor scope, where the MSIL PPVT is hidden).
+  // Each round: the PIC's requirement, status and countermeasure dates, inside the Vendor PPVT card of that round (every
+  // new round has one; the MSIL PPVT repeats only on Re-PPVT).
   {
     ...base, key: 'msil_requirement', label: 'Re-PPVT/ Countermeasure Verification/ OK As it Is', type: 'table', enteredBy: 'PIC',
-    section: 'Verification cycles', showUnderGroupsOf: 'msil_ppvt', showUnderGroupsOfElse: 'vendor_ppvt', groupOffset: 0,
-    // Not asked when the cycle's PPVTs are all OK (Vendor PPVT, and the MSIL PPVT in MSIL scope); a requirement already
-    // given in an earlier cycle stays shown.
-    rules: [{ action: 'show', when: OR(ne(F('all_ok'), K('Yes')), gt(F('requirements_given'), K(0))) }],
+    section: 'Verification cycles', showUnderGroupsOf: 'vendor_ppvt', groupOffset: 0,
+    // Asked only when something is not OK (both PPVTs judged); a requirement given in an earlier round stays shown.
+    rules: [{ action: 'show', when: OR(eq(F('all_ok'), K('No')), gt(F('requirements_given'), K(0))) }],
     columns: [
       { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: ASKED },
       { key: 'current_status', label: 'Current Status', type: 'longText', enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: ASKED },
-      { key: 'capacity_cm_actual_date', label: 'Actual Date of Capacity NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting(), requiredRule: acting() },
-      { key: 'quality_cm_actual_date', label: 'Actual Date of Quality NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting(), requiredRule: acting() }
+      // Optional: a round may have no capacity (or quality) NG; the vendor gives each action's closed-on date anyway.
+      { key: 'capacity_cm_actual_date', label: 'Actual Date of Capacity NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting() },
+      { key: 'quality_cm_actual_date', label: 'Actual Date of Quality NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting() }
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'requirement',
-    nextRow: { when: OR(eq(F(NEXT), K('Vendor and MSIL')), eq(F(NEXT), K('MSIL only'))) }
+    nextRow: { when: oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']) }
   },
   // The case's current status (PIC), added by the client on Dec 2.
   { ...base, key: 'pic_current_status', label: 'Current Status', type: 'text', enteredBy: 'PIC', section: 'Verification cycles' },
+  // The PIC's comments when closing the activity (all OK, or OK As It Is).
+  {
+    ...base, key: 'closure_comments', label: 'Closure comments', type: 'longText', enteredBy: 'PIC', section: 'Closure',
+    rules: [{ action: 'show', when: eq(F('cycle_status'), K('Closed')) }, { action: 'makeMandatory', when: eq(F('cycle_status'), K('Closed')) }]
+  },
   // The vendor's actions across the cycles, for the PIC's part list, dashboards and notifications (not on the form).
   { ...base, key: 'capacity_actions_open', label: 'Capacity actions open', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: CAP_OPEN } } },
@@ -184,24 +183,32 @@ const fields: FieldDefinition[] = [
     ...base, key: 'delay_reasons_owed', label: 'Delay reasons owed', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: DELAY_REASON_OWED } }
   },
-  // The latest cycle's PPVTs are all OK (Vendor PPVT, and the MSIL PPVT in MSIL scope): no requirement, the cycles end.
+  // The latest Vendor PPVT and the latest MSIL PPVT are both OK: no requirement, the PIC closes the activity. Blank until
+  // both are judged.
   {
     ...base, key: 'all_ok', label: 'All PPVTs OK', type: 'dropdown', options: ['Yes', 'No'], enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
-    calc: { rules: [], else: { kind: 'formula', expr: 'IF(AND({vendor_ppvt.overall_status} = "OK", OR({scope} != "MSIL scope", {msil_ppvt.overall_status} = "OK")), "Yes", "No")' } }
+    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(OR({vendor_ppvt.overall_status} = "", {msil_ppvt.overall_status} = ""), "", AND({vendor_ppvt.overall_status} = "OK", {msil_ppvt.overall_status} = "OK"), "Yes", "No")' } }
   },
   { ...base, key: 'requirements_given', label: 'Requirements given', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'msil_requirement' }], where: filled(F('requirement')) } } },
-  // Who gets the next cycle, from the scope and the latest requirement (a formula, editable in the Builder).
+  // Who gets the next round, from the latest requirement (a formula, editable in the Builder): Re-PPVT → Vendor and
+  // MSIL; Counter Measure Verification → Vendor only; OK As It Is (or none) → no new round.
   {
-    ...base, key: NEXT, label: 'Next cycle', type: 'dropdown', options: ['Vendor and MSIL', 'MSIL only', 'None'], enteredBy: 'System', source: 'calculated',
+    ...base, key: NEXT, label: 'Next round', type: 'dropdown', options: ['Vendor and MSIL', 'Vendor only', 'None'], enteredBy: 'System', source: 'calculated',
     section: 'Result', hiddenFromForm: true,
-    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(AND({scope} != "MSIL scope", OR({msil_requirement.requirement} = "Re-PPVT", {msil_requirement.requirement} = "Counter Measure Verification")), "Vendor and MSIL", AND({scope} = "MSIL scope", {msil_requirement.requirement} = "Re-PPVT"), "MSIL only", "None")' } }
+    calc: { rules: [], else: { kind: 'formula', expr: 'IFS({msil_requirement.requirement} = "Re-PPVT", "Vendor and MSIL", {msil_requirement.requirement} = "Counter Measure Verification", "Vendor only", "None")' } }
   },
-  // Open until the PIC's latest requirement ends the cycles (not on the form: part list, dashboards, approval).
+  // Open until all PPVTs are OK or the PIC's latest requirement ends the rounds (part list, dashboards, approval).
   {
     ...base, key: 'cycle_status', label: 'Cycle status', type: 'dropdown', options: ['Open', 'Closed'], enteredBy: 'System', source: 'calculated',
     section: 'Result', hiddenFromForm: true, showOnDashboard: true, kpiRole: 'status', showInPartList: true,
-    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(AND({all_ok} = "Yes", {msil_requirement.requirement} = ""), "Closed", {msil_requirement.requirement} = "", "Open", {next_cycle} = "None", "Closed", "Open")' } }
+    calc: {
+      rules: [
+        { when: AND(eq(F('all_ok'), K('Yes')), blank(F('msil_requirement.requirement'))), value: val('Closed') },
+        { when: eq(F('msil_requirement.requirement'), K('OK As It Is')), value: val('Closed') }
+      ],
+      else: val('Open')
+    }
   }
 ]
 
@@ -213,7 +220,7 @@ export const PPVT_DEMO: ActivityDefinition = {
   name: 'PPVT Confirmation',
   scope: 'Both',
   ownerPersona: 'PIC',
-  description: 'PPVT in verification cycles: the Vendor\'s PPVT and, for MSIL scope, the PIC\'s MSIL PPVT in parallel; the PIC\'s requirement decides the next cycle.',
+  description: 'PPVT in rounds: the Vendor\'s PPVT, then the PIC\'s MSIL PPVT. Both OK: the PIC closes it. Else the PIC\'s requirement: Re-PPVT (both again), Counter Measure Verification (the vendor again) or OK As It Is (closed, to the SIC).',
   allowNotApplicable: true,
   outsideView: { roles: ['Vendor'], reviewersAs: 'MSIL' },
   deviationFlow: ['PIC', 'SIC', 'DPM'],
@@ -226,8 +233,10 @@ export const PPVT_DEMO: ActivityDefinition = {
   approveWhen: ne(F('cycle_status'), K('Open')),
   flow: {
     steps: [
-      { stepIndex: 0, role: 'Vendor', label: 'Vendor Entry', allowedOutcomes: ['Submit'] },
-      { stepIndex: 1, role: 'PIC', label: 'PIC Validation', allowedOutcomes: ['Approve', 'Send back', 'Submit'] }
+      { stepIndex: 0, role: 'Vendor', label: 'Vendor PPVT', allowedOutcomes: ['Submit'] },
+      { stepIndex: 1, role: 'PIC', label: 'PIC: MSIL PPVT and closure', allowedOutcomes: ['Approve', 'Send back', 'Submit'] },
+      // Only a case closed "OK As It Is" goes to the SIC; all PPVTs OK is closed by the PIC alone.
+      { stepIndex: 2, role: 'SIC', label: 'SIC approval', allowedOutcomes: ['Approve', 'Send back'], skipWhen: ne(F('msil_requirement.requirement'), K('OK As It Is')) }
     ]
   }
 }

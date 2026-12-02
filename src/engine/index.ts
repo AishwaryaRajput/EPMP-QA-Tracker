@@ -3,7 +3,7 @@ import type { PersonaId } from '../store/personaStore'
 import { picLabel, SIC_BY_SECTION, vendorLabel } from '../domain/people'
 import { isLiveActivity, makeEntryId } from '../domain'
 import { subTypeMrdKey, deriveTechnicalCategory } from '../domain/timelineCatalog'
-import { applyCalcFields, cascadeRisk, deviationPending, deviationStage, evaluateFieldStates, raisedAnswers, RULE_TODAY, type CascadeRisk, type DeviationStage } from './rules'
+import { buildRuleCtx, evalCondition, applyCalcFields, cascadeRisk, deviationPending, deviationStage, evaluateFieldStates, raisedAnswers, RULE_TODAY, type CascadeRisk, type DeviationStage } from './rules'
 import type { RuleExtra } from './rules'
 export * from './rules'
 export * from './saveRules'
@@ -608,10 +608,14 @@ export function transitionEntry(
     }
   } else if (action === 'Approve') {
     if (entry.validationState === 'Submitted') {
-      if (entry.currentStepIndex === def.flow.steps.length - 1) {
+      // The next step that applies (ApprovalStep.skipWhen); none left: approved.
+      const skip = (i: number) => { const w = def.flow.steps[i]?.skipWhen; return !!w && evalCondition(w, buildRuleCtx(def, applyCalcFields(def, entry.values ?? {}, {}), {})) }
+      let next = entry.currentStepIndex + 1
+      while (next < def.flow.steps.length && skip(next)) next++
+      if (next >= def.flow.steps.length) {
         updatedEntry.validationState = 'Approved'
       } else {
-        updatedEntry.currentStepIndex += 1
+        updatedEntry.currentStepIndex = next
       }
       updatedEntry.history.push({
         timestamp: now,

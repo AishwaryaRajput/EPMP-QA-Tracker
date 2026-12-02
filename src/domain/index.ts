@@ -720,6 +720,11 @@ export interface ApprovalStep {
   role: PersonaId
   label: string
   allowedOutcomes: ('Approve' | 'Edit' | 'Send back' | 'Submit')[]
+  /**
+   * The step is skipped when this holds on the form's values: the approval before it is final (e.g. PPVT goes to the
+   * SIC only when the PIC closed it "OK As It Is"; all PPVTs OK is closed by the PIC alone).
+   */
+  skipWhen?: ConditionNode
 }
 
 export interface ApprovalFlow {

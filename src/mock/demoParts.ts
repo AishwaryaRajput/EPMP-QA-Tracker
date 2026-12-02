@@ -278,7 +278,8 @@ export function buildDemoData(
         // Drop values of hidden fields; repeat because hiding one field can hide fields that depend on it.
         for (let pass = 0; pass < 4; pass++) {
           const cond = evaluateConditionalRules(def.fields, values)
-          const hidden = def.fields.filter((f) => cond[f.key] && !cond[f.key].visible && f.key in values)
+          // Only entered values a rule hides (calculated and "not on the form" fields stay: other rules read them).
+      const hidden = def.fields.filter((f) => cond[f.key] && !cond[f.key].visible && f.key in values && !f.hiddenFromForm && f.source !== 'calculated')
           if (hidden.length === 0) break
           for (const f of hidden) delete values[f.key]
         }
@@ -406,6 +407,8 @@ interface PpvtSample {
   values: Record<string, any>
   state: ActivityEntry['validationState']
   history: (pic: string) => HistoryLog[]
+  /** Workflow step the entry is at (default: the last step when submitted / approved). */
+  step?: number
 }
 
 const PPVT_NEXT = 'Next verification cycle: repeat the PPVT (steps 1 and 2) and enter the fresh results.'
@@ -810,37 +813,51 @@ const QUAL = { qIssue: 'Dimensional variation on 6 of 200 parts.', qCm: 'Process
 /** The vendor's closure of an action: closed on a date, or still open with the reason for delay. */
 const CAP_DONE = (on: string, why?: string) => ({ capacity_action_status: 'Closed', capacity_closed_on: on, ...(why ? { capacity_delay_reason: why, capacity_delay_remark: 'Second shift operator training took a week longer.' } : {}) })
 const QUAL_DONE = (on: string, why?: string) => ({ quality_action_status: 'Closed', quality_closed_on: on, ...(why ? { quality_delay_reason: why, quality_delay_remark: 'Fixture spares came late from the tool room.' } : {}) })
+/** The PIC's MSIL PPVT measurements (total volume, capacity observed, date, quality). */
+const msilRow = (cur: number, obs: number, date: string, quality: string) => ({ current_volume: cur, capacity_observed: obs, ppvt_actual_date: date, quality_status: quality })
 const SENT_NEXT = 'Next verification cycle: repeat the PPVT and enter the fresh results.'
 const PPVT_DEMO_SAMPLES: PpvtSample[] = [
-  // Just started: the vendor has entered the volumes, nothing measured yet (statuses blank).
-  { partNo: '38500-M74K00', values: { scope: 'Vendor scope', vendor_ppvt: [{ current_volume: 800, other_volume: 150 }] }, state: 'Draft', history: () => [] },
-  // Vendor scope, PPVT OK on capacity and quality: no requirement asked, the cycles end (the PIC approves).
-  { partNo: '17400-M55R30', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 950, obs: 1000, date: '2026-10-10', quality: 'OK' })], msil_requirement: [{}] }, state: 'Submitted',
+  // Just started: the vendor has entered the volumes, nothing measured yet.
+  { partNo: '38500-M74K00', values: { vendor_ppvt: [{ current_volume: 800, other_volume: 150 }] }, state: 'Draft', history: () => [] },
+  // Vendor PPVT OK and submitted; the PIC has marked the scope, the MSIL PPVT is still to do.
+  { partNo: '17400-M55R30', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 950, obs: 1000, date: '2026-10-10', quality: 'OK' })] }, state: 'Submitted', step: 1,
     history: () => [{ timestamp: '2026-10-11T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
-  // Vendor scope, Both NG (600 vs 775; quality NG) with plans; waiting for the PIC's requirement. Both actions are past
-  // their target dates and still open: the capacity delay is explained, the quality one is not yet (back to the vendor).
-  { partNo: '31100-M74LD0', values: { scope: 'Vendor scope', vendor_ppvt: [{ ...ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL }), capacity_action_status: 'Open', capacity_delay_reason: 'Others', capacity_delay_remark: 'Second shift operator training took a week longer.' }], msil_requirement: [{}] }, state: 'Submitted',
+  // Vendor PPVT Both NG (600 vs 775; quality NG), MSIL PPVT capacity NG: the PIC's requirement is asked. The vendor's
+  // actions are past their target dates: capacity explained, quality not yet (back to the vendor for the reason).
+  { partNo: '31100-M74LD0', values: { scope: 'Vendor scope',
+    vendor_ppvt: [{ ...ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL }), capacity_action_status: 'Open', capacity_delay_reason: 'Others', capacity_delay_remark: 'Second shift operator training took a week longer.' }],
+    msil_ppvt: [msilRow(775, 640, '2026-10-12', 'OK')] }, state: 'Submitted', step: 1,
     history: () => [{ timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
-  // Vendor scope, Capacity NG → PIC: Re-PPVT → Re-PPVT 1 opened; back with the vendor (countermeasure date owed).
-  { partNo: '35520-M68P00', values: { scope: 'Vendor scope', vendor_ppvt: [{ ...ppvtRow({ cur: 500, obs: 440, date: '2026-10-01', quality: 'OK' }, CAP), ...CAP_DONE('2026-11-08') }, {}],
-    msil_requirement: [{ requirement: 'Re-PPVT', current_status: 'Second shift planned from 20 Oct.' }, {}], msil_ppvt: [{}] }, state: 'Sent back',
+  // Capacity NG on both → PIC: Re-PPVT → a new round for the vendor and MSIL; back with the vendor.
+  { partNo: '35520-M68P00', values: { scope: 'Vendor scope',
+    vendor_ppvt: [{ ...ppvtRow({ cur: 500, obs: 440, date: '2026-10-01', quality: 'OK' }, CAP), ...CAP_DONE('2026-11-08') }, {}],
+    msil_ppvt: [msilRow(500, 450, '2026-10-03', 'OK'), {}],
+    msil_requirement: [{ requirement: 'Re-PPVT', current_status: 'Second shift planned from 20 Oct.' }, {}] }, state: 'Sent back',
     history: (pic) => [{ timestamp: '2026-10-02T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-05T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Re-PPVT.' }, { timestamp: '2026-10-05T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
-  // Vendor scope, Quality NG → PIC: Counter Measure Verification → cycle 2 OK → OK As It Is: closed, approved.
-  { partNo: '39100-M74F01', values: { scope: 'Vendor scope',
+  // Vendor quality NG, MSIL OK → PIC: Counter Measure Verification → the vendor's round 2 OK → all OK: the PIC closed
+  // it with comments (no SIC).
+  { partNo: '39100-M74F01', values: { scope: 'MSIL scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 600, obs: 650, date: '2026-09-26', quality: 'NG' }, QUAL), ...QUAL_DONE('2026-10-02') }, ppvtRow({ cur: 600, obs: 660, date: '2026-10-09', quality: 'OK' })],
-    msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Fixture re-set on 2 Oct.', quality_cm_actual_date: '2026-10-02', capacity_cm_actual_date: '2026-10-02' }, { requirement: 'OK As It Is', current_status: 'Verified and OK.' }], msil_ppvt: [{}, {}] }, state: 'Approved',
-    history: (pic) => [{ timestamp: '2026-09-27T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved' }] },
-  // MSIL scope, both PPVTs in parallel: vendor OK, MSIL capacity NG; waiting for the PIC's requirement.
-  { partNo: '82810-M82P30', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 640, obs: 700, date: '2026-10-12', quality: 'OK' })], msil_ppvt: [ppvtRow({ cur: 640, obs: 580, date: '2026-10-13', quality: 'OK' }, CAP)], msil_requirement: [{}] }, state: 'Submitted',
+    msil_ppvt: [msilRow(600, 655, '2026-09-28', 'OK')],
+    msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Fixture re-set on 2 Oct.', quality_cm_actual_date: '2026-10-02' }, {}],
+    closure_comments: 'Countermeasure verified; capacity and quality OK on both PPVTs.' }, state: 'Approved', step: 1,
+    history: (pic) => [{ timestamp: '2026-09-27T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-10T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'All PPVTs OK.' }] },
+  // Vendor PPVT OK, MSIL PPVT capacity NG: the PIC's requirement is asked.
+  { partNo: '82810-M82P30', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 640, obs: 700, date: '2026-10-12', quality: 'OK' })], msil_ppvt: [msilRow(640, 580, '2026-10-13', 'OK')] }, state: 'Submitted', step: 1,
     history: () => [{ timestamp: '2026-10-12T15:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
-  // MSIL scope, PIC: Re-PPVT → a new cycle for MSIL only (Re-MSIL PPVT 1).
-  { partNo: '71811-M82P00', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 520, obs: 540, date: '2026-10-06', quality: 'OK' })], msil_ppvt: [ppvtRow({ cur: 520, obs: 430, date: '2026-10-08', quality: 'OK' }, CAP), {}],
-    msil_requirement: [{ requirement: 'Re-PPVT', current_status: 'Paint line cycle time 20% over plan.' }, {}] }, state: 'Submitted',
-    history: (pic) => [{ timestamp: '2026-10-07T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-09T15:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'MSIL PPVT capacity NG; requirement: Re-PPVT (MSIL cycle 2).' }] },
-  // MSIL scope, PIC: Counter Measure Verification → no new cycle (MSIL scope repeats only on Re-PPVT): closed.
-  { partNo: '84701-M55R10', values: { scope: 'MSIL scope', vendor_ppvt: [{ ...ppvtRow({ cur: 1200, obs: 1300, date: '2026-10-02', quality: 'NG' }, QUAL), ...QUAL_DONE('2026-11-18', 'Others') }], msil_ppvt: [ppvtRow({ cur: 1200, obs: 1280, date: '2026-10-03', quality: 'NG' }, QUAL)],
-    msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Countermeasure verified at the vendor.', quality_cm_actual_date: '2026-10-12', capacity_cm_actual_date: '2026-10-12' }] }, state: 'Submitted',
-    history: () => [{ timestamp: '2026-10-04T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] }
+  // Vendor capacity NG, MSIL OK → PIC: Counter Measure Verification → only the vendor's PPVT repeats (no new MSIL round).
+  { partNo: '71811-M82P00', values: { scope: 'MSIL scope',
+    vendor_ppvt: [{ ...ppvtRow({ cur: 520, obs: 430, date: '2026-10-06', quality: 'OK' }, CAP), ...CAP_DONE('2026-11-06') }, {}],
+    msil_ppvt: [msilRow(520, 540, '2026-10-08', 'OK')],
+    msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Verify the second shift at the vendor.' }, {}] }, state: 'Sent back',
+    history: (pic) => [{ timestamp: '2026-10-07T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-09T15:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Counter Measure Verification.' }, { timestamp: '2026-10-09T15:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
+  // Quality NG on both → PIC: OK As It Is → closed by the PIC with comments; now with the SIC for approval.
+  { partNo: '84701-M55R10', values: { scope: 'Vendor scope',
+    vendor_ppvt: [{ ...ppvtRow({ cur: 1200, obs: 1300, date: '2026-10-02', quality: 'NG' }, QUAL), ...QUAL_DONE('2026-11-18', 'Others') }],
+    msil_ppvt: [msilRow(1200, 1280, '2026-10-03', 'NG')],
+    msil_requirement: [{ requirement: 'OK As It Is', current_status: 'Rejection within the accepted limit for this part.' }],
+    closure_comments: 'Accepted as it is: 3% rejection within limit; SIC to approve.' }, state: 'Submitted', step: 2,
+    history: (pic) => [{ timestamp: '2026-10-04T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-11-20T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'OK As It Is.' }] }
 ]
 
 /** Writes the PPVT examples onto their parts' sop-15 entry (made if missing); the vendor's planned dates are kept. */
@@ -864,7 +881,8 @@ function seedPpvt(entries: ActivityEntry[], parts: PartRecord[], actById: Map<st
     }
     for (let pass = 0; pass < 4; pass++) {
       const cond = evaluateConditionalRules(def.fields, values)
-      const hidden = def.fields.filter((f) => cond[f.key] && !cond[f.key].visible && f.key in values)
+      // Only entered values a rule hides (calculated and "not on the form" fields stay: other rules read them).
+      const hidden = def.fields.filter((f) => cond[f.key] && !cond[f.key].visible && f.key in values && !f.hiddenFromForm && f.source !== 'calculated')
       if (hidden.length === 0) break
       for (const f of hidden) delete values[f.key]
     }
@@ -882,7 +900,7 @@ function seedPpvt(entries: ActivityEntry[], parts: PartRecord[], actById: Map<st
       values,
       validationState: s.state,
       history,
-      currentStepIndex: s.state === 'Approved' || s.state === 'Submitted' ? lastStep : 0,
+      currentStepIndex: s.step ?? (s.state === 'Approved' || s.state === 'Submitted' ? lastStep : 0),
       updatedAt: NOW,
       updatedBy: s.state === 'Submitted' || s.state === 'Draft' ? 'Vendor' : 'PIC'
     }
