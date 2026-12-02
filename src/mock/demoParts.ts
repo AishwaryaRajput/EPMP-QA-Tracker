@@ -44,6 +44,8 @@ interface DemoPartSeed {
   fresh?: boolean
   /** Bundled part: its main part number (same part name; the main part's data applies to it). */
   main?: string
+  /** Sample data only for these activities (e.g. the Process audit examples); the part's other activities are not started. */
+  only?: string[]
 }
 
 // Every sample part is Minda's (V1001), the vendor the Vendor persona stands for, so the vendor sees all the examples.
@@ -87,6 +89,32 @@ function bundle(main: string, partNos: string[]): DemoPartSeed[] {
   const m = DEMO_PARTS_BASE.find((p) => p.partNo === main)!
   return partNos.map((partNo) => ({ ...m, partNo, main }))
 }
+/** Parts for the Process audit examples (Minda, NP1, released and acknowledged). */
+const PA_PART_LIST: [string, string, string, string, string][] = [
+  ['82110-M74A10', 'Door Trim Panel FR LH', 'Swift', 'Interior', 'Rahul Verma'],
+  ['82120-M74A10', 'Door Trim Panel FR RH', 'Swift', 'Interior', 'Rahul Verma'],
+  ['37980-M74A20', 'Wiper Motor Assy FR', 'Swift', 'Electrical', 'Rahul Verma'],
+  ['35810-M74A30', 'Tail Lamp Assy LH', 'Swift', 'Lighting', 'Rahul Verma'],
+  ['84540-M74A40', 'Inner Mirror Assy', 'Swift', 'Interior', 'Rahul Verma'],
+  ['75410-M74A50', 'Glove Box Lid', 'Swift', 'Interior', 'Rahul Verma'],
+  ['37210-M74A60', 'Horn Assy Low', 'Swift', 'Electrical', 'Rahul Verma'],
+  ['72110-M82B10', 'Front Grille Upper', 'Brezza', 'Body', 'Anita Desai'],
+  ['72120-M82B20', 'Front Grille Lower', 'Brezza', 'Body', 'Anita Desai'],
+  ['77210-M82B30', 'Roof Rail LH', 'Brezza', 'Body', 'Anita Desai'],
+  ['77220-M82B30', 'Roof Rail RH', 'Brezza', 'Body', 'Anita Desai'],
+  ['83910-M82B40', 'Door Weatherstrip FR LH', 'Brezza', 'Body', 'Anita Desai'],
+  ['74310-M82B50', 'Centre Armrest Assy', 'Brezza', 'Interior', 'Anita Desai'],
+  ['13780-M68C10', 'Air Cleaner Assy', 'Baleno', 'Engine', 'Suresh Nair'],
+  ['15410-M68C20', 'Fuel Tank Strap', 'Baleno', 'Engine', 'Suresh Nair'],
+  ['17710-M68C30', 'Radiator Hose Upper', 'Baleno', 'Engine', 'Suresh Nair'],
+  ['33920-M68C40', 'Ignition Coil Assy', 'Baleno', 'Electrical', 'Suresh Nair'],
+  ['09180-M55D10', 'Oil Seal Crank Front', 'Dzire', 'Engine', 'Suresh Nair'],
+  ['11560-M55D20', 'Timing Chain Tensioner', 'Dzire', 'Engine', 'Suresh Nair'],
+  ['36670-M55D30', 'Battery Cable Assy', 'Dzire', 'Electrical', 'Suresh Nair']
+]
+const PA_PARTS: DemoPartSeed[] = PA_PART_LIST.map(([partNo, partName, model, department, pic], i) => ({
+  partNo, partName, model, vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic, type: i % 4 === 3 ? 'ECN' : 'NewPart', release: 'ack', only: ['mpp-5']
+}))
 const DEMO_PARTS: DemoPartSeed[] = [
   ...DEMO_PARTS_BASE,
   // Bundling: colour / variant part numbers bundled with a main part. Same part name, vendor, PIC and model as the main
@@ -94,6 +122,8 @@ const DEMO_PARTS: DemoPartSeed[] = [
   ...bundle('31100-M74LD0', ['31100-M74LD0-ZCD', '31100-M74LD0-ZJ3']),
   ...bundle('71811-M82P00', ['71811-M82P00-ZNC', '71811-M82P00-ZQN', '71811-M82P00-ZMV']),
   ...bundle('84701-M55R10', ['84701-M55R10-A01']),
+  // 20 more Process audit examples, all with the PIC (PIC data entry): see PROCESS_AUDIT_SAMPLES.
+  ...PA_PARTS,
 ]
 /** The bundled part in the sample that has its own data for one activity (the rest follow their main part). */
 const OWN_DATA_PART = '71811-M82P00-ZQN'
@@ -219,6 +249,8 @@ export function buildDemoData(
       .forEach((row, ri) => {
         const def = actById.get(row.activityId)
         if (!def) return
+        // A part seeded for some activities only (e.g. the Process audit examples): the rest are not started.
+        if (DEMO_PARTS[pi].only && !DEMO_PARTS[pi].only!.includes(row.activityId)) return
         // Scenario cycles so every part shows a mix of states.
         const scenario = (pi + ri) % 5 // 0 approved, 1 submitted, 2 sent back, 3 draft, 4 untouched
         if (scenario === 4) return
@@ -397,6 +429,7 @@ export function buildDemoData(
   }
   seedPpvt(entries, parts, actById, templateRows, models)
   seedPpvt(entries, parts, actById, templateRows, models, 'sop-15d', PPVT_DEMO_SAMPLES)
+  seedProcessAudit(entries, parts, actById, templateRows, models)
   delayReasons.push(...seedVendorDelays(entries, parts, activities, templateRows, models, partReleases, partAcks, delayReasons))
   return { parts, entries, partReleases, partAcks, delayReasons, models }
 }
@@ -1180,4 +1213,75 @@ function seedExceptions(entries: ActivityEntry[], parts: PartRecord[]): DelayRea
   delay('84701-M55R10', 'pp-4', 3, 'Manpower', 'Accepted', '2026-10-08', 'Shift shortage over the festival week.', '2026-10-18')
 
   return delayReasons
+}
+
+// ── Process audit examples (client, Dec 2): 20 parts, all with the PIC (PIC data entry), each at a different step ──
+type Obs = Record<string, any>
+const obs = (n: number, text: string, step: 'new' | 'sent' | 'approved' | 'rejected', extra: Obs = {}): Obs => {
+  const base: Obs = { point_no: n, raised_by: 'PIC', observation: text }
+  const plan = { action_plan: PA_PLANS[(n + text.length) % PA_PLANS.length], target_date: extra.target_date ?? '2026-11-10' }
+  const sentLog = { at: '2026-10-14T10:00:00Z', by: 'Vendor', action: 'Sent' }
+  if (step === 'new') return { ...base, ...extra }
+  if (step === 'sent') return { ...base, ...plan, _stage: 0, _log: [sentLog], ...extra }
+  if (step === 'rejected') return { ...base, ...plan, _stage: -1, pic_remark: 'Target date too late for MPP: bring it forward.', _note: { by: 'PIC', text: 'Target date too late for MPP: bring it forward.' }, _log: [sentLog, { at: '2026-10-16T09:00:00Z', by: 'PIC', action: 'Reject', text: 'Target date too late for MPP: bring it forward.', to: 'Vendor' }], ...extra }
+  return { ...base, ...plan, _stage: 1, _outcome: 'Accepted', pic_decision: 'Accept', _log: [sentLog, { at: '2026-10-16T09:00:00Z', by: 'PIC', action: 'Accept' }], ...extra }
+}
+/** The vendor's action marked closed, submitted at `at` (its Closure Date). */
+const closedAt = (at: string): Obs => ({ action_status: 'Closed', closure_date: at, _sent: ['action_status'] })
+const PA_PLANS = ['Poka-yoke sensor added at the station', 'WIS updated and displayed at the station', 'Operator retrained; skill matrix updated', 'Gauge calibration plan put in place', 'Red bin and NG tag rule implemented', 'First-off / last-off check added to the shift start']
+const PA_OBS = ['No poka-yoke for missing clip', 'WIS not displayed at the station', 'Operator not trained on the new fixture', 'Gauge calibration overdue', 'NG parts not segregated in a red bin', 'No first-off approval record']
+interface PaSample { values: Obs; note: string }
+const PROCESS_AUDIT_SAMPLES: PaSample[] = [
+  // Not started yet (the audit is to be planned).
+  { values: {}, note: 'not started' },
+  { values: {}, note: 'not started' },
+  { values: {}, note: 'not started' },
+  // Planned, not done yet.
+  { values: { audit_planned_date: '2026-10-20' }, note: 'planned' },
+  { values: { audit_planned_date: '2026-10-22' }, note: 'planned' },
+  { values: { audit_planned_date: '2026-10-28' }, note: 'planned' },
+  // Done, status still to be given.
+  { values: { audit_planned_date: '2026-10-08', audit_actual_date: '2026-10-09' }, note: 'done, status to give' },
+  { values: { audit_planned_date: '2026-10-10', audit_actual_date: '2026-10-12' }, note: 'done, status to give' },
+  // OK: the PIC closes it (no vendor).
+  { values: { audit_planned_date: '2026-10-05', audit_actual_date: '2026-10-06', audit_status: 'OK' }, note: 'OK, ready to close' },
+  { values: { audit_planned_date: '2026-10-07', audit_actual_date: '2026-10-07', audit_status: 'OK' }, note: 'OK, ready to close' },
+  // NG, observations still to be written.
+  { values: { audit_planned_date: '2026-10-09', audit_actual_date: '2026-10-10', audit_status: 'NG' }, note: 'NG, observations to add' },
+  // NG, observations with the vendor (plan and date owed).
+  { values: { audit_planned_date: '2026-10-06', audit_actual_date: '2026-10-08', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[0], 'new'), obs(2, PA_OBS[1], 'new')] }, note: 'NG, awaiting the vendor\'s plans' },
+  { values: { audit_planned_date: '2026-10-07', audit_actual_date: '2026-10-08', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[2], 'new')] }, note: 'NG, awaiting the vendor\'s plan' },
+  // NG, plans waiting for the PIC's decision.
+  { values: { audit_planned_date: '2026-10-05', audit_actual_date: '2026-10-06', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[3], 'sent'), obs(2, PA_OBS[4], 'sent'), obs(3, PA_OBS[5], 'sent')] }, note: 'NG, 3 plans to decide' },
+  { values: { audit_planned_date: '2026-10-04', audit_actual_date: '2026-10-05', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[0], 'sent', closedAt('2026-10-15T11:20')), obs(2, PA_OBS[2], 'approved')] }, note: 'NG, 1 plan to decide (its action already closed)' },
+  // NG, one plan rejected: back with the vendor; the other approved.
+  { values: { audit_planned_date: '2026-10-03', audit_actual_date: '2026-10-04', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[1], 'rejected', { target_date: '2026-11-28' }), obs(2, PA_OBS[3], 'approved')] }, note: 'NG, a plan rejected' },
+  // NG, plans approved; actions being closed by the vendor.
+  { values: { audit_planned_date: '2026-10-02', audit_actual_date: '2026-10-03', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[4], 'approved', closedAt('2026-10-28T15:05')), obs(2, PA_OBS[5], 'approved')] }, note: 'NG, 1 of 2 actions closed' },
+  { values: { audit_planned_date: '2026-10-01', audit_actual_date: '2026-10-02', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[2], 'approved'), obs(2, PA_OBS[0], 'approved'), obs(3, PA_OBS[1], 'approved')] }, note: 'NG, plans approved, actions open' },
+  // NG, every observation addressed: the PIC closes it.
+  { values: { audit_planned_date: '2026-09-29', audit_actual_date: '2026-09-30', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[3], 'approved', closedAt('2026-10-21T10:40')), obs(2, PA_OBS[4], 'approved', closedAt('2026-10-24T16:10'))] }, note: 'NG, all addressed, ready to close' },
+  { values: { audit_planned_date: '2026-09-30', audit_actual_date: '2026-10-01', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[5], 'approved', closedAt('2026-10-19T09:30'))] }, note: 'NG, all addressed, ready to close' }
+]
+/** Writes the Process audit examples onto the 20 Process audit parts (all with the PIC: draft, or not started). */
+function seedProcessAudit(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[]) {
+  const def = actById.get('mpp-5')
+  if (!def) return
+  PA_PART_LIST.forEach(([partNo], i) => {
+    const sample = PROCESS_AUDIT_SAMPLES[i]
+    const part = parts.find((p) => p.partNo === partNo)
+    const row = part && templateRows.find((r) => r.activityId === 'mpp-5' && r.section === part.section)
+    if (!part || !row || !sample) return
+    const id = makeEntryId(row.id, partNo)
+    const at = entries.findIndex((e) => e.id === id)
+    if (at >= 0) entries.splice(at, 1)
+    if (Object.keys(sample.values).length === 0) return // not started: no entry
+    const model = models.find((m) => m.name === part.model)
+    const mrd = getMilestoneMrd(model, row.milestoneId) ?? '2026-11-10'
+    const values = evaluateCalculatedFields(def, { applicability_part_wise: 'Y', ...structuredClone(sample.values) }, part, mrd)
+    entries.push({
+      id, templateRowId: row.id, activityId: 'mpp-5', partNo, values, validationState: 'Draft', currentStepIndex: 0, updatedAt: NOW, updatedBy: 'PIC',
+      history: [{ timestamp: '2026-10-10T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Saved', comment: `Process audit: ${sample.note}.` }]
+    })
+  })
 }
