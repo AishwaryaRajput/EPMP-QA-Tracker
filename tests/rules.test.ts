@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 115)
+  assert.equal(STORE_VERSION, 116)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2179,6 +2179,23 @@ t('PPVT: once submitted, the vendor\'s entries stay as submitted; only cells not
   assert.equal(cellSubmitted(vp, 'capacity_action_plan', sent, 0, 1, 'Sent back'), true)
   // Closing the action later: stamped on that save too.
   const later = stampSubmittedCells(def, { vendor_ppvt: [{ ...sent, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-08' }] }, 'Vendor').vendor_ppvt[0]
-  assert.ok(later._sent.includes('capacity_action_status') && later._sent.includes('capacity_closed_on'))
+  assert.ok(later._sent.includes('capacity_action_status'))
   assert.equal(stampSubmittedCells(def, { vendor_ppvt: [sent] }, 'Vendor').vendor_ppvt[0], sent, 'nothing new: same row')
+})
+
+t('PPVT: an action\'s Closed On date is the day the vendor marks it Closed (written by the system, kept; cleared if the closure is undone)', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const c = def.fields.find((f) => f.key === 'vendor_ppvt')!.columns!.find((x) => x.key === 'capacity_closed_on')!
+  assert.equal(c.enteredBy, 'System')
+  const base = { current_volume: 500, capacity_observed: 440, ppvt_actual_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10' }
+  const at = (r: any, today: string) => evaluateCalculatedFields(def, { scope: 'Vendor scope', vendor_ppvt: [r] }, part, undefined, today, { today }).vendor_ppvt[0]
+  assert.equal(at(base, '2026-11-08').capacity_closed_on, undefined, 'open: no date')
+  const closed = at({ ...base, capacity_action_status: 'Closed' }, '2026-11-08')
+  assert.deepEqual([closed.capacity_closed_on, closed.capacity_action_state], ['2026-11-08', 'Closed on time'])
+  assert.equal(at(closed, '2026-11-20').capacity_closed_on, '2026-11-08', 'kept on later days')
+  const late = at({ ...base, capacity_action_status: 'Closed' }, '2026-11-15')
+  assert.deepEqual([late.capacity_closed_on, late.capacity_action_state], ['2026-11-15', 'Closed late'])
+  const { capacity_action_status: _x, ...undone } = closed
+  void _x
+  assert.equal(at(undone, '2026-11-09').capacity_closed_on, undefined, 'closure undone: date cleared')
 })

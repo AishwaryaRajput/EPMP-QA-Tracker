@@ -26,6 +26,11 @@ export type FieldType =
  * "Reason for acceptance" on rows the Vendor added); absent = same as the field's enteredBy.
  */
 export interface TableColumn {
+  /**
+   * A date the system writes: today's date as soon as this row condition holds (e.g. the action marked Closed), kept from
+   * then on; cleared again if the condition stops holding (e.g. the closure undone before it was submitted).
+   */
+  stampDateWhen?: ConditionNode
   /** With FieldDefinition.lockSubmittedCells: filled after the row was submitted (open until it holds a value). */
   fillAfterSubmit?: boolean
   key: string

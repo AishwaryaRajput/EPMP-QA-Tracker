@@ -628,7 +628,7 @@ export function applyCalcFields(def: Pick<ActivityDefinition, 'fields' | 'parame
     if (snap === JSON.stringify(ordered.map((f) => values[f.key]))) break
   }
   // Calculated table columns (TableColumn.calc), row by row; then the field calcs again, so fields reading them see the result.
-  if (def.fields.some((f) => f.columns?.some((c) => c.calc))) {
+  const calcColumns = () => {
     for (const f of def.fields) {
       const cc = (f.columns ?? []).filter((c) => c.calc)
       // A single-row table shows its row before anything is typed: its calculated cells (e.g. a fetched target date) too.
@@ -648,6 +648,25 @@ export function applyCalcFields(def: Pick<ActivityDefinition, 'fields' | 'parame
     }
     calcPass(def, ordered, values, extra)
   }
+  if (def.fields.some((f) => f.columns?.some((c) => c.calc))) calcColumns()
+  // Dates the system writes on a row (TableColumn.stampDateWhen): today's date once the condition holds (after the row's
+  // own calculations, e.g. its NG status), then kept; the row's calculations run again with it.
+  let stamped = false
+  for (const f of def.fields) {
+    const sc = (f.columns ?? []).filter((c) => c.stampDateWhen)
+    if (!sc.length || !Array.isArray(values[f.key])) continue
+    const today = extra.today ?? RULE_TODAY
+    values[f.key] = (values[f.key] as Record<string, any>[]).map((row) => {
+      let r = row
+      for (const c of sc) {
+        const holds = evalCondition(c.stampDateWhen, buildRuleCtx(def, { ...values, ...r }, extra))
+        if (holds && isBlank(r[c.key])) { r = { ...r, [c.key]: today }; stamped = true }
+        else if (!holds && !isBlank(r[c.key])) { r = { ...r }; delete r[c.key]; stamped = true }
+      }
+      return r
+    })
+  }
+  if (stamped) calcColumns()
   return values
 }
 function calcPass(def: Pick<ActivityDefinition, 'fields' | 'parameters'>, ordered: FieldDefinition[], values: Record<string, any>, extra: RuleExtra) {

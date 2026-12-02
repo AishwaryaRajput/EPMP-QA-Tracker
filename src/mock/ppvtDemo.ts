@@ -42,7 +42,8 @@ const actionCols = (p: 'capacity' | 'quality', label: string, ng: ConditionNode)
   const delayed = oneOf(F(`${p}_action_state`), ['Delayed', 'Closed late'])
   return [
     { key: `${p}_action_status`, fillAfterSubmit: true, label: `${label} Action Status`, type: 'dropdown', options: ['Closed'], showRule: AND(ng, filled(target)) },
-    { key: `${p}_closed_on`, fillAfterSubmit: true, label: `${label} Action Closed On`, type: 'date', showRule: AND(ng, closed), requiredRule: AND(ng, closed) },
+    // Dated by the system: the day the vendor marks the action Closed.
+    { key: `${p}_closed_on`, label: `${label} Action Closed On`, type: 'date', enteredBy: 'System', showRule: AND(ng, closed), stampDateWhen: AND(ng, closed) },
     {
       key: `${p}_action_state`, label: `${label} Action Delay Status`, type: 'dropdown', options: ACTION_STATES, enteredBy: 'System', showRule: AND(ng, filled(target)),
       calc: {
