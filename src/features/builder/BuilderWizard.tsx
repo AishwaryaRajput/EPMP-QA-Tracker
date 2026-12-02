@@ -56,6 +56,9 @@ export function BuilderWizard() {
   const { id: routeId } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { activities, drafts, saveDraft, publishDraft } = useQAStore()
+  // Live preview open / collapsed: remembered on this browser across activities.
+  const [previewOpen, setPreviewOpen] = useState(() => { try { return localStorage.getItem('builder-preview') !== 'closed' } catch { return true } })
+  const setPreview = (open: boolean) => { setPreviewOpen(open); try { localStorage.setItem('builder-preview', open ? 'open' : 'closed') } catch { /* storage blocked */ } }
   // Opened from an archetype's WBS row ("Build activity") → go back to that archetype; otherwise the Builder list.
   const [params] = useSearchParams()
   const fromArc = params.get('from')
@@ -153,58 +156,53 @@ export function BuilderWizard() {
 
   return (
     <div className="flex flex-col h-full min-h-0" data-tour="builder-wizard">
-      {/* Wizard header */}
-      <div className="flex items-center justify-between mb-4 flex-shrink-0">
-        <div>
-          <button
-            onClick={() => navigate(backTo)}
-            className="text-[10.5px] text-[#596579] hover:underline flex items-center gap-1 mb-1"
-          >
+      {/* Header on one line: back link, title, the step tabs, auto-saved. */}
+      <div className="mb-2 flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <button onClick={() => navigate(backTo)} className="flex-none text-[10.5px] text-[#596579] hover:underline" title={`Back to ${backLabel}`}>
             ← {backLabel}
           </button>
-          <h2 className="m-0 text-[21px] font-semibold leading-8 tracking-[-0.3px] text-[var(--color-text)]">
+          <h2 className="m-0 truncate text-[16px] font-semibold leading-6 tracking-[-0.2px] text-[var(--color-text)]">
             {isNew ? 'New Activity' : `Edit: ${sourceActivity?.name ?? 'Activity'}`}
           </h2>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-[var(--color-muted)] bg-[var(--color-surface)] border border-[var(--color-border)] px-2 py-0.5 rounded">
-            Auto-saved
-          </span>
-        </div>
-      </div>
-
-      {/* Step tabs */}
-      <div className="epmp-card flex flex-wrap items-center gap-1 mb-5 p-1.5 flex-shrink-0">
-        {STEPS.map((step, i) => {
-          const isActive = step.id === currentStep
-          const isDone = STEPS.findIndex((s) => s.id === currentStep) > i
-          return (
-            <button
-              key={step.id}
-              onClick={() => setCurrentStep(step.id)}
-              className={`flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus:outline-none ${
-                isActive
-                  ? 'border-[#bfdbfe] bg-secondary text-[var(--color-accent)]'
-                  : isDone
-                  ? 'border-transparent text-[#059669] hover:bg-surface'
-                  : 'border-transparent text-[var(--color-muted)] hover:bg-surface hover:text-[var(--color-text)]'
-              }`}
-            >
-              <span
-                className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+        <div className="epmp-card flex flex-wrap items-center gap-0.5 p-1" role="tablist" aria-label="Builder steps">
+          {STEPS.map((step, i) => {
+            const isActive = step.id === currentStep
+            const isDone = STEPS.findIndex((s) => s.id === currentStep) > i
+            return (
+              <button
+                key={step.id}
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setCurrentStep(step.id)}
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus:outline-none ${
                   isActive
-                    ? 'bg-[var(--color-accent)] text-white'
+                    ? 'border-[#bfdbfe] bg-secondary text-[var(--color-accent)]'
                     : isDone
-                    ? 'bg-ryg-green text-white'
-                    : 'bg-[var(--color-border)] text-[var(--color-muted)]'
+                    ? 'border-transparent text-[#059669] hover:bg-surface'
+                    : 'border-transparent text-[var(--color-muted)] hover:bg-surface hover:text-[var(--color-text)]'
                 }`}
               >
-                {isDone ? <FbIcon name="check" size={14} /> : step.number}
-              </span>
-              {step.label}
-            </button>
-          )
-        })}
+                <span
+                  className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                    isActive
+                      ? 'bg-[var(--color-accent)] text-white'
+                      : isDone
+                      ? 'bg-ryg-green text-white'
+                      : 'bg-[var(--color-border)] text-[var(--color-muted)]'
+                  }`}
+                >
+                  {isDone ? <FbIcon name="check" size={11} /> : step.number}
+                </span>
+                {step.label}
+              </button>
+            )
+          })}
+        </div>
+        <span className="ml-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[10.5px] text-[var(--color-muted)]">
+          Auto-saved
+        </span>
       </div>
 
       {/* Main content: step + preview */}
@@ -230,10 +228,18 @@ export function BuilderWizard() {
           </div>
         </div>
 
-        {/* Live preview panel */}
-        <div className="w-72 flex-shrink-0 h-full min-h-0 sticky top-0">
-          <LivePreviewPanel draft={draft} />
-        </div>
+        {/* Live preview panel: collapsible to a thin strip (remembered), giving the step the width. */}
+        {previewOpen ? (
+          <div className="w-72 flex-shrink-0 h-full min-h-0 sticky top-0">
+            <LivePreviewPanel draft={draft} onCollapse={() => setPreview(false)} />
+          </div>
+        ) : (
+          <button type="button" onClick={() => setPreview(true)} aria-label="Show live preview" title="Show live preview" data-preview-expand
+            className="epmp-card flex w-9 flex-shrink-0 flex-col items-center gap-2 self-stretch py-3 text-[var(--color-muted)] hover:text-[var(--color-accent)]">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 18l-6-6 6-6M19 18l-6-6 6-6" /></svg>
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide [writing-mode:vertical-rl] rotate-180">Live preview</span>
+          </button>
+        )}
       </div>
 
       {/* Bottom navigation */}

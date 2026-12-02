@@ -10,7 +10,7 @@
  * Sub-task 4 (Workspace) and Sub-task 5 (Dashboards) will build full implementations.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { ActivityDefinition, BuilderDraft, FieldSource, PartRecord } from '../domain'
 
 /** A neutral sample part for the preview's calculations. */
@@ -25,6 +25,8 @@ interface LivePreviewPanelProps {
   draft: BuilderDraft
   /** Saves changes to the draft (the logic tester stores its saved scenarios on the activity). */
   onChange?: (updates: Partial<BuilderDraft>) => void
+  /** Collapses the panel to a thin strip (the Builder keeps the choice). */
+  onCollapse?: () => void
 }
 
 const PREVIEW_PERSONAS = [
@@ -45,7 +47,7 @@ const COMMON_FIELDS = [
   { label: 'Milestone', value: 'PP · 2026-10-24' },
 ]
 
-export function LivePreviewPanel({ draft, onChange }: LivePreviewPanelProps) {
+export function LivePreviewPanel({ draft, onChange, onCollapse }: LivePreviewPanelProps) {
   const [activeTab, setActiveTab] = useState('form')
 
   const tabs = [
@@ -60,7 +62,15 @@ export function LivePreviewPanel({ draft, onChange }: LivePreviewPanelProps) {
       <div className="px-4 pt-3 pb-0 border-b border-[var(--color-border)]">
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wide">Live Preview</span>
-          <span className="text-xs text-[var(--color-muted)] bg-[var(--color-surface)] border border-[var(--color-border)] px-2 py-0.5 rounded">Draft</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-[var(--color-muted)] bg-[var(--color-surface)] border border-[var(--color-border)] px-2 py-0.5 rounded">Draft</span>
+            {onCollapse && (
+              <button type="button" onClick={onCollapse} aria-label="Collapse live preview" title="Collapse live preview (more room for the fields)" data-preview-collapse
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--color-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 6l6 6-6 6M5 6l6 6-6 6" /></svg>
+              </button>
+            )}
+          </div>
         </div>
         <Tabs items={tabs} activeId={activeTab} onChange={setActiveTab} />
       </div>
@@ -219,11 +229,15 @@ function FormPreview({ draft }: { draft: BuilderDraft }) {
             Activity Fields ({visibleFields.length})
           </div>
           <div className="space-y-3">
-            {visibleFields.map((field) => {
+            {visibleFields.map((field, i) => {
               const renderer = getFieldRenderer(field.type)
               const val = shownValues[field.key]
+              // Section title above each section's first field, as on the form.
+              const title = draft.showSectionTitles && field.section && field.section !== visibleFields[i - 1]?.section ? field.section : null
               return (
-                <div key={field.key} className="border border-[var(--color-border)] rounded p-2.5 bg-white">
+                <Fragment key={field.key}>
+                {title && <h3 className="!mt-4 border-b border-[var(--color-border)] pb-1 text-[12.5px] font-semibold text-[var(--color-text)]" data-preview-section>{title}</h3>}
+                <div className="border border-[var(--color-border)] rounded p-2.5 bg-white">
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="text-xs font-medium text-[var(--color-text)]">
                       {field.label}
@@ -246,6 +260,7 @@ function FormPreview({ draft }: { draft: BuilderDraft }) {
                     ...(isCalc(field) ? { disabled: true } : {}),
                   })}
                 </div>
+                </Fragment>
               )
             })}
           </div>

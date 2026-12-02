@@ -1,4 +1,4 @@
-import { showDate } from './showDate'
+import { cellText, showDate } from './showDate'
 import { Icon as FbIcon } from './Icon'
 /**
  * Field Renderer Registry
@@ -22,7 +22,7 @@ import type { FieldDefinition } from '../domain'
 import { ReviewTable, usesTableRules } from './ReviewTable'
 import { earlierRowOpen, normalizeReasonRemark } from '../engine/rules'
 import type { RowRule } from '../engine/rowReview'
-import { CellWarn, ComparisonView, FileCell, FormRows, RowLog, TableHead } from './FieldExtras'
+import { CellWarn, ComparisonView, FileCell, FormRows, MultiSelectCell, RowLog, TableHead } from './FieldExtras'
 import { columnVisible } from '../engine/rowReview'
 
 export interface FieldRendererProps {
@@ -394,7 +394,7 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                       <td className="px-2 py-1 text-[var(--color-muted)] whitespace-nowrap">{r._sl ?? i + 1}</td>
                       {cols.map((c) => (
                         <td key={c.key} className="px-2 py-1 text-[var(--color-text)]">
-                          {c.showRule && rowRule && !rowRule(c.showRule, r) ? '—' : r[c.key] ?? '—'}
+                          {c.showRule && rowRule && !rowRule(c.showRule, r) ? '—' : cellText(r[c.key]) || '—'}
                           {c.warn && rowRule?.(c.warn.when, r) && <CellWarn message={c.warn.message} />}
                         </td>
                       ))}
@@ -482,6 +482,8 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                         <td key={c.key} className="px-1 py-1 max-md:min-w-[128px]">
                           {c.type === 'file' ? (
                             <FileCell value={r[c.key]} label={`${field.label} · ${c.group ? `${c.group} ` : ''}${c.label} ${i + 1}`} editable={editable} onPick={(n) => setCell(i, c.key, n)} />
+                          ) : c.type === 'multiSelect' ? (
+                            <MultiSelectCell value={r[c.key]} options={c.options ?? []} compact disabled={!editable} label={`${field.label} · ${c.group ? `${c.group} ` : ''}${c.label} ${i + 1}`} onChange={(x) => setCell(i, c.key, x)} />
                           ) : c.type === 'dropdown' ? (
                             <select
                               value={r[c.key] ?? ''}

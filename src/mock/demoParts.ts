@@ -395,6 +395,7 @@ export function buildDemoData(
     }
   }
   seedPpvt(entries, parts, actById, templateRows, models)
+  seedPpvt(entries, parts, actById, templateRows, models, 'sop-15d', PPVT_DEMO_SAMPLES)
   delayReasons.push(...seedVendorDelays(entries, parts, activities, templateRows, models, partReleases, partAcks, delayReasons))
   return { parts, entries, partReleases, partAcks, delayReasons, models }
 }
@@ -796,14 +797,56 @@ const PPVT_SAMPLES: PpvtSample[] = [
   }
 ]
 
+/** PPVT Confirmation (sop-15d, the client's Builder setup): one case per step of its verification-cycle flow. */
+type Meas = { cur: number; other?: number; obs: number; date: string; quality: 'OK' | 'NG' }
+/** One PPVT row: the measurements, and the NG details the row's statuses ask for (capacity NG = observed < total). */
+const ppvtRow = (m: Meas, ng: { capIssue?: string; capCm?: string; capPlan?: string; capDate?: string; qIssue?: string; qCm?: string; qPlan?: string; rej?: number; qDate?: string } = {}) => ({
+  current_volume: m.cur, ...(m.other ? { other_volume: m.other } : {}), capacity_observed: m.obs, ppvt_actual_date: m.date, quality_status: m.quality,
+  ...(m.obs < m.cur + (m.other ?? 0) ? { capacity_issue: ng.capIssue, capacity_cm_category: ng.capCm, capacity_action_plan: ng.capPlan, capacity_target_date: ng.capDate } : {}),
+  ...(m.quality === 'NG' ? { quality_issue: ng.qIssue, quality_cm_category: ng.qCm, quality_action_plan: ng.qPlan, rejection_pct: ng.rej, quality_target_date: ng.qDate } : {})
+})
+const CAP = { capIssue: 'Line short of the daily volume on the bottleneck station.', capCm: '2.Additional Working Hours but not three shift', capPlan: 'Second shift on the bottleneck station.', capDate: '2026-11-10' }
+const QUAL = { qIssue: 'Dimensional variation on 6 of 200 parts.', qCm: 'Process Correction', qPlan: 'Fixture re-set; hourly check for 3 lots.', rej: 3, qDate: '2026-11-12' }
+const SENT_NEXT = 'Next verification cycle: repeat the PPVT and enter the fresh results.'
+const PPVT_DEMO_SAMPLES: PpvtSample[] = [
+  // Just started: the vendor has entered the volumes, nothing measured yet (statuses blank).
+  { partNo: '38500-M74K00', values: { scope: 'Vendor scope', vendor_ppvt: [{ current_volume: 800, other_volume: 150 }] }, state: 'Draft', history: () => [] },
+  // Vendor scope, PPVT OK on capacity and quality; waiting for the PIC's requirement.
+  { partNo: '17400-M55R30', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 950, obs: 1000, date: '2026-10-10', quality: 'OK' })], pic_requirement: [{}] }, state: 'Submitted',
+    history: () => [{ timestamp: '2026-10-11T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
+  // Vendor scope, Both NG (600 vs 775; quality NG) with plans; waiting for the PIC's requirement.
+  { partNo: '31100-M74LD0', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL })], pic_requirement: [{}] }, state: 'Submitted',
+    history: () => [{ timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
+  // Vendor scope, Capacity NG → PIC: Re-PPVT → Re-PPVT 1 opened; back with the vendor (countermeasure date owed).
+  { partNo: '35520-M68P00', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 500, obs: 440, date: '2026-10-01', quality: 'OK' }, CAP), {}],
+    pic_requirement: [{ requirement: 'Re-PPVT', current_status: 'Second shift planned from 20 Oct.' }, {}], msil_ppvt: [{}] }, state: 'Sent back',
+    history: (pic) => [{ timestamp: '2026-10-02T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-05T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Re-PPVT.' }, { timestamp: '2026-10-05T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
+  // Vendor scope, Quality NG → PIC: Counter Measure Verification → cycle 2 OK → OK As It Is: closed, approved.
+  { partNo: '39100-M74F01', values: { scope: 'Vendor scope',
+    vendor_ppvt: [ppvtRow({ cur: 600, obs: 650, date: '2026-09-26', quality: 'NG' }, QUAL), ppvtRow({ cur: 600, obs: 660, date: '2026-10-09', quality: 'OK' })],
+    pic_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Fixture re-set on 2 Oct.', quality_cm_actual_date: '2026-10-02', capacity_cm_actual_date: '2026-10-02' }, { requirement: 'OK As It Is', current_status: 'Verified and OK.' }], msil_ppvt: [{}, {}] }, state: 'Approved',
+    history: (pic) => [{ timestamp: '2026-09-27T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved' }] },
+  // MSIL scope, both PPVTs in parallel: vendor OK, MSIL capacity NG; waiting for the PIC's requirement.
+  { partNo: '82810-M82P30', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 640, obs: 700, date: '2026-10-12', quality: 'OK' })], msil_ppvt: [ppvtRow({ cur: 640, obs: 580, date: '2026-10-13', quality: 'OK' }, CAP)], msil_requirement: [{}] }, state: 'Submitted',
+    history: () => [{ timestamp: '2026-10-12T15:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
+  // MSIL scope, PIC: Re-PPVT → a new cycle for MSIL only (Re-MSIL PPVT 1).
+  { partNo: '71811-M82P00', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 520, obs: 540, date: '2026-10-06', quality: 'OK' })], msil_ppvt: [ppvtRow({ cur: 520, obs: 430, date: '2026-10-08', quality: 'OK' }, CAP), {}],
+    msil_requirement: [{ requirement: 'Re-PPVT', current_status: 'Paint line cycle time 20% over plan.' }, {}] }, state: 'Submitted',
+    history: (pic) => [{ timestamp: '2026-10-07T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-09T15:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'MSIL PPVT capacity NG; requirement: Re-PPVT (MSIL cycle 2).' }] },
+  // MSIL scope, PIC: Counter Measure Verification → no new cycle (MSIL scope repeats only on Re-PPVT): closed.
+  { partNo: '84701-M55R10', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 1200, obs: 1300, date: '2026-10-02', quality: 'NG' }, QUAL)], msil_ppvt: [ppvtRow({ cur: 1200, obs: 1280, date: '2026-10-03', quality: 'NG' }, QUAL)],
+    msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Countermeasure verified at the vendor.', quality_cm_actual_date: '2026-10-12', capacity_cm_actual_date: '2026-10-12' }] }, state: 'Submitted',
+    history: () => [{ timestamp: '2026-10-04T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] }
+]
+
 /** Writes the PPVT examples onto their parts' sop-15 entry (made if missing); the vendor's planned dates are kept. */
-function seedPpvt(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[]) {
-  const def = actById.get('sop-15')
+function seedPpvt(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[], activityId = 'sop-15', samples: PpvtSample[] = PPVT_SAMPLES) {
+  const def = actById.get(activityId)
   if (!def) return
   const lastStep = Math.max(0, def.flow.steps.length - 1)
-  for (const s of PPVT_SAMPLES) {
+  for (const s of samples) {
     const part = parts.find((p) => p.partNo === s.partNo)
-    const row = part && templateRows.find((r) => r.activityId === 'sop-15' && r.section === part.section)
+    const row = part && templateRows.find((r) => r.activityId === activityId && r.section === part.section)
     if (!part || !row) continue
     const model = models.find((m) => m.name === part.model)
     const mrd = getMilestoneMrd(model, row.subType ? subTypeMrdKey(row.milestoneId, row.subType) : row.milestoneId) ?? '2026-12-15'
@@ -830,7 +873,7 @@ function seedPpvt(entries: ActivityEntry[], parts: PartRecord[], actById: Map<st
       ...(old ?? {}),
       id,
       templateRowId: row.id,
-      activityId: 'sop-15',
+      activityId,
       partNo: part.partNo,
       values,
       validationState: s.state,
@@ -843,11 +886,11 @@ function seedPpvt(entries: ActivityEntry[], parts: PartRecord[], actById: Map<st
     else entries.push(entry)
   }
   // Other parts keep no generic PPVT values (they would not follow the flow): not started yet.
-  const worked = new Set(PPVT_SAMPLES.map((s) => s.partNo))
+  const worked = new Set(samples.map((s) => s.partNo))
   for (let k = entries.length - 1; k >= 0; k--) {
     const e = entries[k]
-    if (e.activityId === 'sop-15' && !worked.has(e.partNo) && !e.vendorPlan) entries.splice(k, 1)
-    else if (e.activityId === 'sop-15' && !worked.has(e.partNo)) entries[k] = { ...e, values: {}, validationState: 'Draft', currentStepIndex: 0, history: e.history.filter((h) => /planned dates/i.test(h.action)), updatedBy: 'Vendor' }
+    if (e.activityId === activityId && !worked.has(e.partNo) && !e.vendorPlan) entries.splice(k, 1)
+    else if (e.activityId === activityId && !worked.has(e.partNo)) entries[k] = { ...e, values: {}, validationState: 'Draft', currentStepIndex: 0, history: e.history.filter((h) => /planned dates/i.test(h.action)), updatedBy: 'Vendor' }
   }
 }
 

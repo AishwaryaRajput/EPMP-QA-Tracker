@@ -1,3 +1,4 @@
+import { isLiveActivity } from '../../domain'
 import { useMemo, useState } from 'react'
 import { PartAttrSelects, hasAttrValues, matchAttrValues } from '../partAttrFilters'
 import type { PartAttrValues } from '../partAttrFilters'
@@ -59,7 +60,7 @@ export function ApplicabilityMatrixPage() {
     for (const row of templateRows) {
       if (!rowInScope(row, currentPersona)) continue
       const activity = activities.find((a) => a.id === row.activityId)
-      if (!activity || activity.published === false || !activity.allowNotApplicable) continue
+      if (!activity || !isLiveActivity(activity) || !activity.allowNotApplicable) continue
       cols.push({ row, activity, milestoneLabel: milestones.find((m) => m.id === row.milestoneId)?.label ?? row.milestoneId })
     }
     return cols.sort(

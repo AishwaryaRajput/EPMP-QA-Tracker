@@ -94,7 +94,7 @@ function RowForm({
   }
 
   // New rows can only use activities that are published and not deleted (retired)
-  const publishedActivities = activitiesForNewUse(activities).filter((a) => a.published !== false)
+  const publishedActivities = activitiesForNewUse(activities).filter((a) => a.published !== false && !a.inactive)
 
   return (
     <div>

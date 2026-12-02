@@ -1,3 +1,4 @@
+import { isLiveActivity } from '../../domain'
 import { useMemo, useState } from 'react'
 import { Modal, Button } from '../../components'
 import { useQAStore } from '../../store/qaStore'
@@ -27,7 +28,7 @@ export function CrossActivityCreator({
   const selectableActivities = useMemo(
     () =>
       activities.filter(
-        (a) => a.published !== false && templateRows.some((r) => r.activityId === a.id && rowInScope(r, currentPersona))
+        (a) => isLiveActivity(a) && templateRows.some((r) => r.activityId === a.id && rowInScope(r, currentPersona))
       ),
     [activities, templateRows, currentPersona]
   )

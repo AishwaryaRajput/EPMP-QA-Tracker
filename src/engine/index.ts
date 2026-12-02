@@ -1,7 +1,7 @@
 import { mainPartOf } from '../domain/bundling'
 import type { PersonaId } from '../store/personaStore'
 import { picLabel, SIC_BY_SECTION, vendorLabel } from '../domain/people'
-import { makeEntryId } from '../domain'
+import { isLiveActivity, makeEntryId } from '../domain'
 import { subTypeMrdKey, deriveTechnicalCategory } from '../domain/timelineCatalog'
 import { applyCalcFields, cascadeRisk, deviationPending, deviationStage, evaluateFieldStates, raisedAnswers, RULE_TODAY, type CascadeRisk, type DeviationStage } from './rules'
 import type { RuleExtra } from './rules'
@@ -1008,7 +1008,7 @@ export function getFilteredData(
 
   for (const row of templateRows) {
     const act = activities.find((a) => a.id === row.activityId)
-    if (!act || act.published === false) continue // Unknown or draft activity
+    if (!act || !isLiveActivity(act)) continue // Unknown, draft, inactive or deleted activity
     if (filters.activityId && filters.activityId !== 'All' && act.id !== filters.activityId) continue
     if (targetActivityId !== 'overview' && act.id !== targetActivityId) continue
     if (filters.section !== 'All' && row.section !== filters.section) continue
@@ -1354,7 +1354,7 @@ export function aggregateWidgetData(
   }
 
   if (widget.type === 'heatMap') {
-    const activeActivities = activities.filter(a => a.published !== false)
+    const activeActivities = activities.filter(isLiveActivity)
     return activeActivities.map((act) => {
       const actData = filteredData.filter((d) => d.activity.id === act.id)
       return {

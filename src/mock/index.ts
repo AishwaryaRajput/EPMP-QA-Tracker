@@ -120,6 +120,7 @@ export const PLAN_OFFSETS: Record<string, { startOffset: number; endOffset: numb
   'sop-14': { startOffset: -2 * M, endOffset: -1 * M },
   'sop-15': { startOffset: -70, endOffset: -10 }, // PPVT: MPP MRD − 1 month … MPP MRD + 1 month
   'sop-16': { startOffset: -70, endOffset: -10 },
+  'sop-15d': { startOffset: -30, endOffset: -15 }, // PPVT Confirmation: SOP MRD − 30 … − 15 days (client's timeline, Dec 2)
   'sop-17': { startOffset: -2 * M, endOffset: -1 * M } // are-you-ready confirmation
 }
 
@@ -128,7 +129,7 @@ export const PLAN_OFFSETS: Record<string, { startOffset: number; endOffset: numb
  * the activity library (ALL_BLUEPRINTS, incl. sop-9) stays in code for reference but is not seeded; an Admin can
  * still build activities in the Builder.
  */
-export const PROTOTYPE_ACTIVITY_IDS = ['pp-1', 'pp-2', 'pp-3', 'pp-4', 'pp-5', 'pp-6', 'pp-9', 'pp-11', 'pp-16', 'mpp-1', 'mpp-5', 'mpp-7', 'mpp-12', 'sop-15']
+export const PROTOTYPE_ACTIVITY_IDS = ['pp-1', 'pp-2', 'pp-3', 'pp-4', 'pp-5', 'pp-6', 'pp-9', 'pp-11', 'pp-16', 'mpp-1', 'mpp-5', 'mpp-7', 'mpp-12', 'sop-15d']
 const LIBRARY_TEMPLATE_ROWS: TemplateRow[] = ALL_BLUEPRINTS.flatMap((a) => {
   // Activities with a timeline template get one row per (milestone × sub-type) the template targets (across all
   // categories). Resolution uses each row's own sub-type MRD; getFilteredData only creates an instance for a part

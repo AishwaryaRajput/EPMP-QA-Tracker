@@ -29,8 +29,9 @@ export interface TableColumn {
   key: string
   label: string
   /** 'file': the cell holds the name of a file attached in EPMP (e.g. re-inspection evidence). */
-  type: 'text' | 'longText' | 'number' | 'date' | 'dropdown' | 'file'
-  options?: string[] // for dropdown columns
+  /** 'multiSelect': several of `options` (the cell holds a list). */
+  type: 'text' | 'longText' | 'number' | 'date' | 'dropdown' | 'multiSelect' | 'file'
+  options?: string[] // for dropdown / multi-select columns
   /** Dropdown column: take the options from this master list (Governance → Master lists) instead of `options`. */
   optionsFrom?: string
   enteredBy?: PersonaId | 'System'
@@ -615,6 +616,11 @@ export interface FieldDefinition {
   mandatory: boolean
   enteredBy: PersonaId | 'System'
   /**
+   * Who fills the field depends on the form's values: `role` while `when` holds, else `otherwise` (absent = `enteredBy`).
+   * E.g. the PIC for MSIL-scope parts, else the Vendor. The Vendor never sees such a field while someone else fills it.
+   */
+  enteredByRule?: { when: ConditionNode; role: PersonaId | 'System'; otherwise?: PersonaId | 'System' }
+  /**
    * Whether the Vendor can see this field (read-only). Vendors always see the fields they enter; for any other field
    * they see it only when this is true. PIC and other roles see every field.
    */
@@ -864,6 +870,11 @@ export interface ActivityDefinition {
    * There is no restore.
    */
   retired?: boolean
+  /**
+   * Inactive (Admin): off the work screens (Workspace, My Work, Data Entry, Dashboards, Vendor Planning …) and not
+   * offered for new template rows, while its setup, template rows and entries are kept; making it active brings it all back.
+   */
+  inactive?: boolean
   /** ID of the draft copy in the builder store while editing */
   draftId?: string
   /** Governance: the project archetype whose WBS template this activity comes from. */
@@ -993,6 +1004,9 @@ export interface ProjectArchetype {
  * A builder draft: mirrors ActivityDefinition but is stored separately
  * and only promoted to the main activities store on publish.
  */
+/** In use on the work screens: built (published), not made inactive, not deleted. */
+export const isLiveActivity = (a: Pick<ActivityDefinition, 'published' | 'inactive' | 'retired'> | undefined): boolean => !!a && a.published !== false && !a.inactive && !a.retired
+
 export interface BuilderDraft extends ActivityDefinition {
   /** The id of the published activity this draft is editing, or null for new */
   sourceId: string | null

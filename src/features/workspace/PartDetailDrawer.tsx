@@ -6,7 +6,7 @@ import { picLabel } from '../../domain/people'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { ActivityDefinition, FieldDefinition, ActivityEntry, TemplateRow, PartRecord, GroupReview } from '../../domain'
 import type { RuleExtra } from '../../engine'
-import { earlierRowOpen } from '../../engine/rules'
+import { earlierRowOpen, resolveEnteredBy } from '../../engine/rules'
 import { makeEntryId } from '../../domain'
 import { MAIN_PART_CLS, bundledPartsOf, mainPartOf } from '../../domain/bundling'
 import { showDate } from '../../components/showDate'
@@ -115,7 +115,7 @@ function followStore(before: Record<string, any>, next: Record<string, any>, loc
   return out
 }
 
-export function PartDetailDrawer({ activity, row, partNo, onClose, embedTab }: PartDetailDrawerProps) {
+export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose, embedTab }: PartDetailDrawerProps) {
   const { entries, activities, models, picAssignments, parts, partReleases, partAcks, delayReasons, saveChecked, submitGroup, transitionEntryState, markEntryNg, logAudit, documents, setNotApplicable, releasePart, setVendorTimeline, addAction, updateAction, deleteAction, addDeviation, advanceDeviation, masterLists, raiseConfiguredDeviation, setBundleOwn } = useQAStore()
   const { currentPersona } = usePersonaStore()
 
@@ -135,9 +135,9 @@ export function PartDetailDrawer({ activity, row, partNo, onClose, embedTab }: P
   // Milestone MRD of this part's model, and the planned dates resolved from the row's offsets
   const model = part ? models.find((m) => m.name === part.model) : undefined
   const milestoneMrd = getMilestoneMrd(model, row.milestoneId)
-  const templateDates = resolveInstanceDates(row, model, activity, part)
+  const templateDates = resolveInstanceDates(row, model, baseActivity, part)
   // Tracked dates follow a vendor timeline when one is set (and the activity allows it).
-  const dates = resolveTrackedDates(row, model, storedEntry, activity, part)
+  const dates = resolveTrackedDates(row, model, storedEntry, baseActivity, part)
 
   const [localValues, setLocalValues] = useState<Record<string, any>>(storedEntry?.values ?? {})
   // The open form always follows the stored record: when it changes (another role's decision, a loop that clears or
@@ -176,6 +176,9 @@ export function PartDetailDrawer({ activity, row, partNo, onClose, embedTab }: P
   const [ngTarget, setNgTarget] = useState('')
   const [showDeviation, setShowDeviation] = useState(false)
   const [activeTab, setActiveTab] = useState(embedTab ?? 'form')
+  // Form filter: only the fields the signed-in role fills (kept across parts and sessions).
+  const [myFieldsOnly, setMyFieldsOnlyState] = useState(() => { try { return localStorage.getItem('form-my-fields') === '1' } catch { return false } })
+  const setMyFieldsOnly = (on: boolean) => { setMyFieldsOnlyState(on); try { localStorage.setItem('form-my-fields', on ? '1' : '0') } catch { /* private mode */ } }
   const [naDialog, setNaDialog] = useState<'mark' | 'reverse' | null>(null)
   const [releaseComment, setReleaseComment] = useState('')
   const [delayOpenReq, setDelayOpenReq] = useState(0)
@@ -195,7 +198,9 @@ export function PartDetailDrawer({ activity, row, partNo, onClose, embedTab }: P
   const [devTarget, setDevTarget] = useState('')
 
   // Context every rule evaluator reads: MRD, planned dates, the part and the field-group review state.
-  const extra = useMemo(() => ruleContext(activity, row, part, storedEntry, model), [activity, row, part, storedEntry, model])
+  const extra = useMemo(() => ruleContext(baseActivity, row, part, storedEntry, model), [baseActivity, row, part, storedEntry, model])
+  // Who fills each field for the values on screen (conditional "Entered by"): the whole form follows it.
+  const activity = useMemo(() => resolveEnteredBy(baseActivity, localValues, extra), [baseActivity, localValues, extra])
   const formFields = useMemo(() => withMasterLists(activity.fields, masterLists), [activity.fields, masterLists])
   // Same order everywhere: calculations first, then visible / mandatory / read-only.
   const evaluated = useMemo(() => evaluateRules(activity, localValues, part, extra), [activity, localValues, part, extra])
@@ -788,6 +793,15 @@ export function PartDetailDrawer({ activity, row, partNo, onClose, embedTab }: P
     }
   }
   const visibleFields = formFields.filter((f) => !f.dataOnly && conditionalState[f.key]?.visible !== false && !(conditionalState[f.key] as { hiddenFor?: string[] } | undefined)?.hiddenFor?.includes(currentPersona) && fieldVisibleToPersona(f, currentPersona))
+  // Fields this role enters: its own, ones it may also edit, and tables with a column of its own (never calculated ones).
+  const isMine = (f: FieldDefinition) => f.source !== 'calculated' && f.enteredBy !== 'System' && (
+    f.enteredBy === currentPersona || !!f.alsoEditableBy?.includes(currentPersona as PersonaId) ||
+    (f.type === 'table' && (f.columns ?? []).some((c) => !c.calc && (c.enteredBy ?? f.enteredBy) === currentPersona)))
+  const mineKeys = new Set(visibleFields.filter(isMine).map((f) => f.key))
+  // A cycle table stays when a table shown inside its cycles is this role's, so those cards still draw.
+  for (const f of visibleFields) if (f.showUnderGroupsOf && mineKeys.has(f.key)) mineKeys.add(f.showUnderGroupsOf)
+  const canFilterMine = !!currentPersona && !isNa && mineKeys.size < visibleFields.length
+  const formShownFields = myFieldsOnly && canFilterMine ? visibleFields.filter((f) => mineKeys.has(f.key)) : visibleFields
 
   if (!part) {
     return (
@@ -999,7 +1013,25 @@ export function PartDetailDrawer({ activity, row, partNo, onClose, embedTab }: P
               </ul>
             </div>
           )}
-          {activeTab === 'form' && !(isNa && activity.showApplicability) && (
+          {activeTab === 'form' && !(isNa && activity.showApplicability) && canFilterMine && (
+            <div className="mb-2 flex items-center justify-end gap-2 text-xs text-[var(--color-muted)]" data-my-fields-filter>
+              <span>Show</span>
+              <div role="group" aria-label="Fields shown" className="inline-flex overflow-hidden rounded-md border border-[var(--color-border)]">
+                {([[false, `All fields (${visibleFields.length})`], [true, `Fields I fill (${mineKeys.size})`]] as const).map(([on, label]) => (
+                  <button key={String(on)} type="button" aria-pressed={myFieldsOnly === on} onClick={() => setMyFieldsOnly(on)}
+                    className={`px-2.5 py-1 ${myFieldsOnly === on ? 'bg-[var(--color-primary)] text-white' : 'bg-white text-[var(--color-text)] hover:bg-[var(--color-surface)]'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {activeTab === 'form' && !(isNa && activity.showApplicability) && myFieldsOnly && canFilterMine && mineKeys.size === 0 && (
+            <p className="mb-3 rounded-lg border border-dashed border-[var(--color-border)] px-3 py-4 text-center text-xs text-[var(--color-muted)]">
+              No fields on this form are filled by {currentPersona}. Choose “All fields” to see the form.
+            </p>
+          )}
+          {activeTab === 'form' && !(isNa && activity.showApplicability) && !(myFieldsOnly && canFilterMine && mineKeys.size === 0) && (
             <FormTab
               part={part}
               milestoneLabel={trialLabelOf(row.milestoneId)}
@@ -1007,7 +1039,7 @@ export function PartDetailDrawer({ activity, row, partNo, onClose, embedTab }: P
               entry={entry}
               localValues={localValues}
               calcValues={calculatedValues}
-              visibleFields={visibleFields}
+              visibleFields={formShownFields}
               conditionalState={conditionalState}
               fetchState={fetchState}
               fieldErrors={fieldErrors}
@@ -1749,7 +1781,7 @@ export function PartDetailDrawer({ activity, row, partNo, onClose, embedTab }: P
 
 
       {/* A bundled part's form, opened from the main part's "Bundled part numbers" list (closing returns here). */}
-      {bundleForm && <PartDetailDrawer activity={activity} row={row} partNo={bundleForm} onClose={() => setBundleForm(null)} />}
+      {bundleForm && <PartDetailDrawer activity={baseActivity} row={row} partNo={bundleForm} onClose={() => setBundleForm(null)} />}
       <ApplicabilityDialog
         open={naDialog !== null}
         markNotApplicable={naDialog === 'mark'}

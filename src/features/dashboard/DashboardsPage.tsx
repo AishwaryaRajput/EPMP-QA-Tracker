@@ -1,3 +1,4 @@
+import { isLiveActivity } from '../../domain'
 import { Icon as FbIcon } from '../../components/Icon'
 import { BackButton } from '../../components/BackButton'
 import { PART_ATTR_FIELDS } from '../partAttrFilters'
@@ -99,7 +100,7 @@ export function DashboardsPage() {
     () =>
       activities.filter(
         (a) =>
-          a.published !== false &&
+          isLiveActivity(a) &&
           templateRows.some((r) => r.activityId === a.id && rowInScope(r, currentPersona))
       ),
     [activities, templateRows, currentPersona]

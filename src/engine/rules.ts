@@ -300,6 +300,28 @@ export function describeCondition(node: ConditionNode | undefined, labelOf: (key
 }
 
 /** Old single-condition rules become FieldRules (same meaning, so saved activities keep working). */
+/**
+ * The activity as it stands for these values: every field with a conditional "Entered by" (FieldDefinition.enteredByRule)
+ * gets its role for now. While someone else fills it, the Vendor does not see it (the PIC and others see every field).
+ * Unchanged (same object) when no field has such a rule.
+ */
+export function resolveEnteredBy<T extends Pick<ActivityDefinition, 'fields' | 'parameters'>>(def: T, values: Record<string, any>, extra: RuleExtra = {}): T {
+  if (!def.fields.some((f) => f.enteredByRule)) return def
+  const ctx = buildRuleCtx(def, values ?? {}, extra)
+  return {
+    ...def,
+    fields: def.fields.map((f) => {
+      const r = f.enteredByRule
+      if (!r) return f
+      const role = !conditionUnset(r.when) && evalCondition(r.when, ctx) ? r.role : r.otherwise ?? f.enteredBy
+      return { ...f, enteredBy: role, visibleToVendor: role === 'Vendor' ? f.visibleToVendor : false }
+    })
+  }
+}
+
+/** A condition with nothing in it yet (an empty AND / OR group, e.g. a rule just added in the Builder). */
+export const conditionUnset = (n: ConditionNode | undefined): boolean => !n || ('items' in n && n.items.length === 0)
+
 export function legacyToRules(field: FieldDefinition): FieldRule[] {
   const map: Record<string, Condition['op']> = { equals: '=', notEquals: '!=', greaterThan: '>', lessThan: '<', contains: 'contains' }
   return (field.conditionalRules ?? []).map((r) => ({
@@ -337,7 +359,8 @@ export function evaluateFieldStates(
   for (const f of fields) out[f.key] = { visible: true, mandatory: f.mandatory, readOnly: false }
   for (const f of fields) {
     const st = out[f.key]
-    const rules = [...legacyToRules(f), ...(f.rules ?? [])]
+    // A rule whose conditions are not filled in yet (Builder) does nothing.
+    const rules = [...legacyToRules(f), ...(f.rules ?? [])].filter((r) => !conditionUnset(r.when))
     const showRules = rules.filter((r) => r.action === 'show')
     if (showRules.length > 0) st.visible = showRules.some((r) => evalCondition(r.when, ctx))
     for (const rule of rules) {
@@ -917,7 +940,7 @@ export function groupRepeat(
 /** Tables whose "start a new row when" holds on these values (all decided before any row is added). */
 export function rowsToStart(def: Pick<ActivityDefinition, 'fields' | 'groupReviews' | 'parameters'>, values: Record<string, any>, extra: RuleExtra): FieldDefinition[] {
   const ctx = buildRuleCtx(def, values, extra)
-  return def.fields.filter((f) => f.type === 'table' && f.nextRow && evalCondition(f.nextRow.when, ctx))
+  return def.fields.filter((f) => f.type === 'table' && f.nextRow && !conditionUnset(f.nextRow.when) && evalCondition(f.nextRow.when, ctx))
 }
 
 /**

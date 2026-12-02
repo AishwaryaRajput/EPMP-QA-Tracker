@@ -18,7 +18,7 @@ import { PartDetailDrawer } from '../workspace/PartDetailDrawer'
 import { Icon } from '../../components/Icon'
 import type { ActivityEntry, FieldDefinition } from '../../domain'
 import { makeEntryId } from '../../domain'
-import { getFilteredData, isWorkableByVendor, taskOf } from '../../engine'
+import { getFilteredData, isWorkableByVendor, resolveEnteredBy, taskOf } from '../../engine'
 import type { FilteredInstance } from '../../engine'
 import { useWorkParts } from '../../hooks/useWorkParts'
 import { usePersonaStore } from '../../store/personaStore'
@@ -97,13 +97,16 @@ export function ActivityUpdatePanel({ instances, partCount, trials, fill }: {
   const selectedModels = [...new Set(instances.map((i) => i.part.model))].sort()
 
   const active = groups.flatMap((g) => g.list).find((a) => a.key === activeKey)
+  // A field's role for one part (conditional "Entered by" follows that part's values).
+  const roleOf = (f: FieldDefinition, i: FilteredInstance): FieldDefinition =>
+    f.enteredByRule ? resolveEnteredBy({ fields: [f], parameters: i.activity.parameters }, i.entry?.values ?? {}).fields[0] : f
   const items = active?.items ?? []
   // Fields this role fills on at least one selected part (tables, buttons and derived values are per part, so not here).
   const fields = useMemo<FieldDefinition[]>(() => {
     if (!active) return []
     return active.activity.fields.filter((f) =>
       !f.dataOnly && f.type !== 'table' && f.type !== 'button' && f.type !== 'derived' &&
-      fieldVisibleToPersona(f, role) && items.some((i) => canPersonaEdit(f, role, i.entry)))
+      items.some((i) => { const g = roleOf(f, i); return fieldVisibleToPersona(g, role) && canPersonaEdit(g, role, i.entry) }))
   }, [active, items, role])
   const targets = items.map((i) => ({ id: key(i), label: `${i.part.partNo} · ${i.part.model}`, values: i.entry?.values ?? {} }))
   const filled = Object.fromEntries(Object.entries(draft).filter(([, v]) => !isBlank(v)))
@@ -145,7 +148,7 @@ export function ActivityUpdatePanel({ instances, partCount, trials, fill }: {
     for (const i of items) {
       const own = Object.fromEntries(Object.entries(filled).filter(([k]) => {
         const f = fields.find((x) => x.key === k)
-        return f && canPersonaEdit(f, role, i.entry) && !kept.has(`${key(i)}|${k}`)
+        return f && canPersonaEdit(roleOf(f, i), role, i.entry) && !kept.has(`${key(i)}|${k}`)
       }))
       if (Object.keys(own).length) { updateEntryValues(i.row.id, i.part.partNo, own, role); saved++ }
       if (mode === 'draft') continue

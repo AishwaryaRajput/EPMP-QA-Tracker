@@ -77,7 +77,7 @@ export function BasicsStep({ draft, onChange }: BasicsStepProps) {
           readOnly={!!arc}
           className={`${inputCls(nameError && !draft.name.trim())} ${arc ? 'bg-[var(--color-surface)] text-[var(--color-muted)]' : ''}`}
         />
-        {arc && <p className="mt-1 text-xs text-[var(--color-muted)]">Comes from the archetype’s WBS object — rename it there.</p>}
+        {arc && <p className="mt-1 text-xs text-[var(--color-muted)]">Comes from the archetype’s WBS object — rename it in Governance → Activity Library (or in the WBS).</p>}
         {nameError && <p className="text-xs text-destructive mt-1">Name is required</p>}
       </div>
 

@@ -12,6 +12,7 @@
  */
 import type { ActivityDefinition, CalcSpec, FieldDefinition, TableColumn } from '../domain'
 import { AND, MRD, F, K, eq, gt, ne } from '../domain/ruleDsl'
+import { PPVT_DEMO } from './ppvtDemo'
 
 export const SOR_ADHERENCE_ID = 'mpp-12'
 const PP_SOR = { activityId: 'pp-3', fieldKey: 'sor_categories' }
@@ -119,4 +120,4 @@ export const SOR_ADHERENCE: ActivityDefinition = {
   }
 }
 /** Activities configured outright (not from the EPMP field sheet), with the milestone they are tracked under. */
-export const EXTRA_ACTIVITIES: { def: ActivityDefinition; milestone: string }[] = [{ def: SOR_ADHERENCE, milestone: 'MPP' }]
+export const EXTRA_ACTIVITIES: { def: ActivityDefinition; milestone: string }[] = [{ def: SOR_ADHERENCE, milestone: 'MPP' }, { def: PPVT_DEMO, milestone: 'SOP' }]

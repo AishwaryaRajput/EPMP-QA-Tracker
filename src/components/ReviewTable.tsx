@@ -6,6 +6,7 @@
  *   - Each persona sees the columns that are visible to them (engine/rowReview.columnVisible).
  *   - A reviewer picks a decision per row; nothing moves until they press "Submit decisions" in the drawer footer.
  */
+import { MultiSelectCell } from './FieldExtras'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
@@ -231,6 +232,9 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
         </div>
       )
     }
+    if (editable && c.type === 'multiSelect') {
+      return <MultiSelectCell value={v} options={c.options ?? []} compact label={c.label} onChange={(x) => setRowCell(i, c.key, x)} />
+    }
     if (editable && c.type === 'dropdown') {
       return (
         <select value={v ?? ''} onChange={(e) => setRowCell(i, c.key, e.target.value)} aria-label={c.label} className="w-full h-8 text-xs px-2 rounded border border-slate-300 bg-white font-medium focus:ring-1 focus:ring-blue-500">
@@ -273,6 +277,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       return DASH
     }
     if (empty) return DASH
+    if (c.type === 'multiSelect') return <span className="inline-flex flex-wrap gap-1">{(Array.isArray(v) ? v : [v]).map((x) => <span key={String(x)} className="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[11px]">{String(x)}</span>)}</span>
     if (c.type === 'dropdown') return <span className="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[11px]">{String(v)}</span>
     if (c.type === 'date') return <span>{showDate(v)}</span>
     return <span>{String(v)}</span>

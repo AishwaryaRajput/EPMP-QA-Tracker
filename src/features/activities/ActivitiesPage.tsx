@@ -1,3 +1,4 @@
+import { isLiveActivity } from '../../domain'
 import { TrialName } from '../trialLabel'
 import { Icon as FbIcon } from '../../components/Icon'
 import { PartAttrSelects, hasAttrValues, matchAttrValues } from '../partAttrFilters'
@@ -73,7 +74,7 @@ export function ActivitiesPage() {
     for (const row of templateRows) {
       if (!rowInScope(row, currentPersona)) continue
       const activity = activities.find((a) => a.id === row.activityId)
-      if (!activity || activity.published === false) continue
+      if (!activity || !isLiveActivity(activity)) continue
       const instances = all.filter((i) => i.row.id === row.id)
       // A vendor-scoped persona only sees rows where at least one of their parts applies.
       if (scope.vendor && instances.length === 0) continue

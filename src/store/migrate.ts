@@ -16,7 +16,11 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 100
+export const STORE_VERSION = 104
+// v104: PPVT Confirmation, MSIL scope: the requirement sits in the MSIL PPVT cycles (msil_requirement) — reseeded.
+// v103: PPVT Confirmation as the client configured it in the Builder (Dec 2); the earlier PPVT confirmation (sop-15) is no longer seeded; new examples — reseeded.
+// v102: calculated table columns (formula), e.g. Total volume = Current + Other model volume — reseeded.
+// v101: PPVT Confirmation Demo (sop-15d) — verification cycles configured with Builder settings only; with sample cases — reseeded.
 // v100: Part inspection — the PIC's decision on a point's action plan is headed "PIC Decision for Action Plan" (closure: "PIC Decision for Point Closure") — reseeded.
 // v99: Part inspection — "PIC Decision for Point Closure" column label; the vendor's re-inspection cells wait until the PIC has approved every action plan of the round — reseeded.
 // v98: PPVT (sop-15) per the client sheet of Nov 30 — volumes per model + shared line, capacity status from observed vs total, overall OK / Capacity NG / Quality NG / Both NG; the PIC's Re-PPVT or Countermeasure Verification starts the next cycle, OK As It Is ends it — reseeded.

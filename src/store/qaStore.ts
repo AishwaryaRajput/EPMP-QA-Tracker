@@ -40,7 +40,7 @@ import { syncArchetype } from '../domain/governance'
 import { mainPartOf } from '../domain/bundling'
 import { putBlob, deleteBlob, clearBlobs } from './docBlobs'
 import { newRowFor, startReview, reopenRows, rowStage } from '../engine/rowReview'
-import { detectNotifyChanges, toChange, groupSubmit, groupDecide, canDecideGroup, groupFieldKeys, groupsToRepeat, groupRepeat, rowsToStart, rowsToWithdraw, carryRows, joinRows, uncarryRows, rowRuleFor, sendBackDue, approveAllowed, ruleExtra, deviationRequired, overrideEvents, overrideNotices, fieldMissing, openLoopMessage } from '../engine/rules'
+import { resolveEnteredBy, detectNotifyChanges, toChange, groupSubmit, groupDecide, canDecideGroup, groupFieldKeys, groupsToRepeat, groupRepeat, rowsToStart, rowsToWithdraw, carryRows, joinRows, uncarryRows, rowRuleFor, sendBackDue, approveAllowed, ruleExtra, deviationRequired, overrideEvents, overrideNotices, fieldMissing, openLoopMessage } from '../engine/rules'
 import { evaluateRules, validateSave, issuesForTouched } from '../engine/saveRules'
 import type { SaveIssue } from '../engine/saveRules'
 import { STORE_VERSION } from './migrate'
@@ -307,6 +307,10 @@ export interface QAStoreState {
   updateActivity: (id: string, activity: Partial<ActivityDefinition>) => void
   /** Retires the activity (sets `retired`). Template rows, entries and the dashboard are kept; there is no restore. */
   deleteActivity: (id: string) => void
+  /** Renames an activity everywhere: its definition, its open draft and its archetype WBS row. */
+  renameActivity: (id: string, name: string) => void
+  /** Inactive: off every work screen, data kept; active again brings it back. */
+  setActivityActive: (id: string, active: boolean) => void
 
   // Draft/Builder Actions
   saveDraft: (draft: BuilderDraft) => void
@@ -544,7 +548,9 @@ export const useQAStore = create<QAStoreState>()(
         const entry = state.entries.find((e) => e.id === makeEntryId(templateRowId, partNo))
         const model = state.models.find((m) => m.name === part.model)
         const extra = ruleContext(activity, row, part, entry, model)
-        const all = validateSave(activity, entry, { ...(entry?.values ?? {}), ...newValues }, part, extra, { persona, changedKeys: Object.keys(newValues), mandatory: opts?.mandatory }).issues
+        const merged = { ...(entry?.values ?? {}), ...newValues }
+        // Conditional "Entered by": who owes each field follows the values being saved.
+        const all = validateSave(resolveEnteredBy(activity, merged, extra), entry, merged, part, extra, { persona, changedKeys: Object.keys(newValues), mandatory: opts?.mandatory }).issues
         return opts?.touchedOnly === false ? all.filter((i) => i.severity === 'block') : issuesForTouched(all, Object.keys(newValues))
       },
       saveChecked: (templateRowId, partNo, newValues, persona) => {
@@ -1264,10 +1270,27 @@ export const useQAStore = create<QAStoreState>()(
           )
         })),
 
+      // Delete: the activity is retired (off every screen, not restorable) and its archetype WBS row removed, so saving the
+      // archetype again does not bring it back. Its entries stay in the store (audit), unused.
       deleteActivity: (id) =>
         set((state) => ({
-          activities: state.activities.map((act) => (act.id === id ? { ...act, retired: true } : act))
+          activities: state.activities.map((act) => (act.id === id ? { ...act, retired: true } : act)),
+          archetypes: state.archetypes.map((a) => (a.wbs.some((o) => o.activityId === id) ? { ...a, wbs: a.wbs.filter((o) => o.activityId !== id) } : a)),
+          drafts: state.drafts.filter((d) => d.sourceId !== id)
         })),
+      renameActivity: (id, name) =>
+        set((state) => {
+          const n = name.trim()
+          if (!n) return {}
+          return {
+            activities: state.activities.map((a) => (a.id === id ? { ...a, name: n } : a)),
+            drafts: state.drafts.map((d) => (d.sourceId === id ? { ...d, name: n } : d)),
+            // The archetype's WBS row carries the name too (saving the archetype pushes it to the activity).
+            archetypes: state.archetypes.map((a) => (a.wbs.some((o) => o.activityId === id) ? { ...a, wbs: a.wbs.map((o) => (o.activityId === id ? { ...o, name: n } : o)) } : a))
+          }
+        }),
+      setActivityActive: (id, active) =>
+        set((state) => ({ activities: state.activities.map((a) => (a.id === id ? { ...a, inactive: active ? undefined : true } : a)) })),
 
       // Draft/Builder Actions
       saveDraft: (draft) =>
@@ -2207,7 +2230,7 @@ export const useQAStore = create<QAStoreState>()(
     {
       name: 'qa-tracker-store',
       // Stale data is dropped, not migrated: a persisted state of an older version (the old target store was at v48) is
-      // discarded and the seeds are used. The v47 → v100 chain in ./migrate (migrateStore) is kept for the rules tests only.
+      // discarded and the seeds are used. The v47 → v104 chain in ./migrate (migrateStore) is kept for the rules tests only.
       version: STORE_VERSION,
       migrate: () => ({})
     }

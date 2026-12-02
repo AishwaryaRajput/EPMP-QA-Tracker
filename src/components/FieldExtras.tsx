@@ -1,5 +1,5 @@
 /** Extra read-only pieces used by FieldRenderer: a table row's history and the side-by-side comparison field. */
-import { showDate } from './showDate'
+import { cellText, showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
 import type { FieldRendererProps } from './FieldRenderer'
 import type { ConditionNode, FieldDefinition } from '../domain'
@@ -148,8 +148,10 @@ export function FormRows({ field, rows, rowRule, colEditable, setCell, removeRow
                     </div>
                     {system || !editable ? (
                       <div className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-sm ${system ? 'bg-[var(--color-surface)] font-medium' : 'bg-[var(--color-surface)]'} text-[var(--color-text)]`} aria-label={label}>
-                        {lockNote ? <span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{lockNote}</span> : v === undefined || v === null || v === '' ? <span className="text-[var(--color-muted)]">—</span> : String(c.type === 'date' ? showDate(v) : v)}
+                        {lockNote ? <span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{lockNote}</span> : v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) ? <span className="text-[var(--color-muted)]">—</span> : c.type === 'date' ? showDate(v) : cellText(v)}
                       </div>
+                    ) : c.type === 'multiSelect' ? (
+                      <MultiSelectCell value={v} options={c.options ?? []} label={label} onChange={(x) => setCell!(i, c.key, x)} />
                     ) : c.type === 'dropdown' ? (
                       <select value={v ?? ''} aria-label={label} onChange={(e) => setCell!(i, c.key, e.target.value)} className={inputCls}>
                         <option value="">Select…</option>
@@ -241,5 +243,27 @@ export function TableHead({ cols, history, action }: { cols: Col[]; history?: bo
 export function CellWarn({ message }: { message: string }) {
   return (
     <span role="img" aria-label={message} title={message} className="ml-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--color-destructive)] text-[10px] font-bold text-white">!</span>
+  )
+}
+
+/** A multi-select table cell: a compact button listing the picks; opens a check list of the column's options. */
+export function MultiSelectCell({ value, options, onChange, label, disabled, compact }: { value: unknown; options: string[]; onChange: (v: string[]) => void; label: string; disabled?: boolean; compact?: boolean }) {
+  const picked: string[] = Array.isArray(value) ? value.map(String) : value === undefined || value === null || value === '' ? [] : [String(value)]
+  const toggle = (o: string) => onChange(picked.includes(o) ? picked.filter((x) => x !== o) : options.filter((x) => x === o || picked.includes(x)))
+  return (
+    <details className={`relative ${disabled ? 'pointer-events-none opacity-70' : ''}`} data-multiselect-cell>
+      <summary aria-label={label} className={`flex cursor-pointer list-none items-center justify-between gap-1 rounded border border-[var(--color-border)] bg-white ${compact ? 'px-1.5 py-1 text-xs' : 'px-2.5 py-1.5 text-sm'} [&::-webkit-details-marker]:hidden`}>
+        <span className={`min-w-0 truncate ${picked.length ? 'text-[var(--color-text)]' : 'text-[var(--color-muted)]'}`}>{picked.length ? picked.join(', ') : 'Select…'}</span>
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" className="flex-none"><path d="M2 3.5 5 6.5 8 3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </summary>
+      <div className="absolute left-0 z-30 mt-1 max-h-56 min-w-full overflow-auto rounded-lg border border-[var(--color-border)] bg-white p-1 text-xs shadow-lg" role="listbox" aria-multiselectable="true">
+        {options.length === 0 ? <div className="px-2 py-1 text-[var(--color-muted)]">No options</div> : options.map((o) => (
+          <label key={o} className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded px-2 py-1 hover:bg-[var(--color-surface)]">
+            <input type="checkbox" checked={picked.includes(o)} onChange={() => toggle(o)} />
+            <span>{o}</span>
+          </label>
+        ))}
+      </div>
+    </details>
   )
 }

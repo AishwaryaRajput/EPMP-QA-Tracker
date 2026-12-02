@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 100)
+  assert.equal(STORE_VERSION, 104)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -931,6 +931,85 @@ t('formula cases: if Col A = X and Col B = Z → Case 1, if Col A = Y and Col B 
   assert.match(compileFormula('= IFS()', fs).error!, /ends too early|IFS needs/)
 })
 
+t('Builder-made rules: a cycle opens when its conditions on several fields hold (none set = never); multi-field show rules; conditional Entered by (Vendor never sees what the PIC fills)', async () => {
+  const { rowsToStart, resolveEnteredBy, conditionUnset } = await import('../src/engine/rules')
+  const { fieldVisibleToPersona } = await import('../src/features/scope')
+  const base = { mandatory: false, source: 'manual', validatedBy: null, showOnDashboard: false }
+  const scope = { ...base, key: 'scope', label: 'Scope', type: 'dropdown', options: ['Vendor scope', 'MSIL scope'], enteredBy: 'PIC' }
+  const trial = { ...base, key: 'trial', label: 'Trial', type: 'table', enteredBy: 'Vendor', maxRows: 1, lockEarlierRows: true, columns: [{ key: 'result', label: 'Result', type: 'dropdown', options: ['OK', 'NG'] }],
+    nextRow: { when: { op: 'AND', items: [{ left: { kind: 'field', key: 'trial.result' }, op: '=', right: { kind: 'const', value: 'NG' } }, { left: { kind: 'field', key: 'scope' }, op: '=', right: { kind: 'const', value: 'MSIL scope' } }] } } }
+  const note = { ...base, key: 'note', label: 'Note', type: 'text', enteredBy: 'Vendor',
+    rules: [{ action: 'show', when: { op: 'OR', items: [{ left: { kind: 'field', key: 'scope' }, op: '=', right: { kind: 'const', value: 'MSIL scope' } }, { left: { kind: 'field', key: 'trial.result' }, op: '=', right: { kind: 'const', value: 'NG' } }] } }, { action: 'makeMandatory', when: { op: 'AND', items: [] } }],
+    enteredByRule: { when: { left: { kind: 'field', key: 'scope' }, op: '=', right: { kind: 'const', value: 'MSIL scope' } }, role: 'PIC', otherwise: 'Vendor' } }
+  const def = { id: 'b', name: 'B', scope: 'Both', flow: { steps: [] }, ownerPersona: 'PIC', fields: [scope, trial, note] } as unknown as ActivityDefinition
+  const starts = (v: any) => rowsToStart(def, v, {}).map((f) => f.key)
+  assert.deepEqual(starts({ scope: 'MSIL scope', trial: [{ result: 'NG' }] }), ['trial'], 'both conditions hold → a new cycle')
+  assert.deepEqual(starts({ scope: 'Vendor scope', trial: [{ result: 'NG' }] }), [], 'only one holds → none')
+  assert.deepEqual(starts({ scope: 'MSIL scope', trial: [{ result: 'NG' }, { result: 'OK' }] }), [], 'the latest cycle is read')
+  const unset = { ...def, fields: [scope, { ...trial, nextRow: { when: { op: 'AND', items: [] } } }, note] } as unknown as ActivityDefinition
+  assert.deepEqual(rowsToStart(unset, { scope: 'MSIL scope', trial: [{ result: 'NG' }] }, {}), [], 'no condition yet → never')
+  assert.equal(conditionUnset({ op: 'AND', items: [] }), true)
+  // Rules on several fields (OR); a rule with no conditions does nothing (not "always").
+  const st = (v: any) => evaluateAll(def, v).states.note
+  assert.equal(st({ scope: 'Vendor scope', trial: [{ result: 'OK' }] }).visible, false)
+  assert.equal(st({ scope: 'Vendor scope', trial: [{ result: 'NG' }] }).visible, true)
+  assert.equal(st({ scope: 'MSIL scope' }).visible, true)
+  assert.equal(st({ scope: 'MSIL scope' }).mandatory, false, 'the empty rule does not make it mandatory')
+  // Entered by follows the values; the Vendor does not see it while the PIC fills it; the PIC always sees it.
+  const who = (v: any) => resolveEnteredBy(def, v).fields.find((f) => f.key === 'note')!
+  assert.equal(who({ scope: 'MSIL scope' }).enteredBy, 'PIC')
+  assert.equal(who({ scope: 'Vendor scope' }).enteredBy, 'Vendor')
+  assert.equal(fieldVisibleToPersona(who({ scope: 'MSIL scope' }), 'Vendor'), false)
+  assert.equal(fieldVisibleToPersona(who({ scope: 'Vendor scope' }), 'Vendor'), true)
+  assert.equal(fieldVisibleToPersona(who({ scope: 'MSIL scope' }), 'PIC'), true)
+  assert.equal(resolveEnteredBy(def, { scope: 'MSIL scope' }).fields[0], scope, 'other fields unchanged')
+})
+
+t('PPVT Confirmation (client setup): Total, Capacity, Overall per row; Vendor scope Re-PPVT / CMV → new cycle for Vendor and MSIL; MSIL scope only Re-PPVT → MSIL only; else the cycle ends; nothing starts before the PIC answers', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const { rowsToStart, newRowFor } = await import('../src/engine')
+  const { fieldVisibleToPersona } = await import('../src/features/scope')
+  const save = (v: any) => {
+    let x = evaluateCalculatedFields(def, v, part, undefined)
+    const st = rowsToStart(def, x, {})
+    for (const f of st) x[f.key] = [...(x[f.key] ?? []), newRowFor(f, 'System', x)]
+    x = evaluateCalculatedFields(def, x, part, undefined)
+    return { x, st: st.map((f) => f.key).sort() }
+  }
+  const pv = { current_volume: 675, other_volume: 100, capacity_observed: 600, ppvt_actual_date: '2026-10-08', quality_status: 'NG' }
+  const row = (r: any) => save({ vendor_ppvt: [r] }).x.vendor_ppvt[0]
+  assert.deepEqual(['total_volume', 'capacity_status', 'overall_status', 'shortage'].map((k) => row(pv)[k]), [775, 'NG', 'Both NG', 175])
+  assert.equal(row({ ...pv, capacity_observed: 800 }).overall_status, 'Quality NG')
+  assert.equal(row({ ...pv, quality_status: 'OK' }).overall_status, 'Capacity NG')
+  assert.equal(row({ ...pv, capacity_observed: 800, quality_status: 'OK' }).overall_status, 'OK')
+  assert.deepEqual([row({ current_volume: 500 }).capacity_status, row({ current_volume: 500 }).overall_status], [undefined, undefined], 'nothing judged before it is measured')
+  // Vendor scope: the requirement sits in the Vendor PPVT cycles; MSIL scope: in the MSIL PPVT cycles.
+  const run = (scope: string, req?: string) => save({ scope, vendor_ppvt: [pv], msil_ppvt: [pv], [scope === 'MSIL scope' ? 'msil_requirement' : 'pic_requirement']: [req ? { requirement: req } : {}] })
+  assert.deepEqual(run('Vendor scope').st, [], 'no new cycle before the PIC answers')
+  assert.deepEqual(run('MSIL scope').st, [], 'no new MSIL cycle before the PIC answers')
+  assert.equal(run('MSIL scope').x.cycle_status, 'Open')
+  assert.deepEqual(run('Vendor scope', 'Re-PPVT').st, ['msil_ppvt', 'pic_requirement', 'vendor_ppvt'])
+  assert.deepEqual(run('Vendor scope', 'Counter Measure Verification').st, ['msil_ppvt', 'pic_requirement', 'vendor_ppvt'])
+  assert.deepEqual(run('MSIL scope', 'Re-PPVT').st, ['msil_ppvt', 'msil_requirement'], 'MSIL scope Re-PPVT: a new MSIL cycle only')
+  assert.deepEqual(save(run('MSIL scope', 'Re-PPVT').x).st, [], 'one new MSIL cycle per requirement')
+  for (const [sc, rq] of [['MSIL scope', 'Counter Measure Verification'], ['MSIL scope', 'OK As It Is'], ['Vendor scope', 'OK As It Is']]) {
+    const r = run(sc, rq)
+    assert.deepEqual(r.st, [], `${sc} ${rq}`)
+    assert.equal(r.x.cycle_status, 'Closed', `${sc} ${rq}`)
+  }
+  assert.deepEqual(save(run('Vendor scope', 'Re-PPVT').x).st, [], 'one new cycle per requirement')
+  // The Vendor: its PPVT and the cycle status; the requirement table only for its countermeasure dates (never the PIC's columns).
+  const sees = (persona: string, v: any) => { const st = evaluateAll(def, v).states; return def.fields.filter((f) => !f.hiddenFromForm && fieldVisibleToPersona(f, persona) && st[f.key]?.visible !== false && !(st[f.key]?.hiddenFor ?? []).includes(persona as any)).map((f) => f.key) }
+  assert.deepEqual(sees('Vendor', { scope: 'MSIL scope', msil_requirement: [{}] }), ['vendor_ppvt', 'cycle_status'])
+  assert.deepEqual(sees('Vendor', { scope: 'MSIL scope', msil_requirement: [{ requirement: 'Re-PPVT' }] }), ['vendor_ppvt', 'cycle_status'], 'MSIL scope: the requirement stays internal')
+  assert.deepEqual(sees('Vendor', { scope: 'Vendor scope', pic_requirement: [{ requirement: 'Re-PPVT' }] }), ['vendor_ppvt', 'pic_requirement', 'cycle_status'])
+  const req = def.fields.find((f) => f.key === 'pic_requirement')!.columns!
+  for (const k of ['requirement', 'current_status']) assert.equal(req.find((c) => c.key === k)!.hiddenFromVendor, true, k)
+  assert.deepEqual(sees('PIC', { scope: 'MSIL scope' }), ['scope', 'vendor_ppvt', 'msil_ppvt', 'msil_requirement', 'cycle_status'])
+  assert.deepEqual(sees('PIC', { scope: 'Vendor scope' }), ['scope', 'vendor_ppvt', 'pic_requirement', 'cycle_status'])
+  assert.equal(evaluateAll(def, { scope: 'Vendor scope' }).states.msil_ppvt.visible, false)
+})
+
 t('v73 migration: OT status in rounds — the old loops become round-1 reason rows, an accepted loop\'s actual becomes revised OT target date 1', () => {
   const mk = (values: Record<string, any>, groupReviews?: any, fieldHistory?: any) => ({ id: 'p' + Math.random(), templateRowId: 'r', activityId: 'pp-9', partNo: 'X', validationState: 'Submitted', history: [], currentStepIndex: 0, updatedAt: '', updatedBy: 'Vendor', values, groupReviews, fieldHistory })
   const sys = mk({ ot_planned_date: '2026-12-10', non_ot_reason_system: [{ reason: 'Tool maturation delay', remark: 'b', action_plan: 'c' }], non_ot_target_date: '2026-11-25', actual_ot_date: '2026-11-24', ot_status: 'OT' }, { 'system-non-ot': { status: 'accepted', rounds: [] } })
@@ -1140,7 +1219,7 @@ t('v59 migration adds SOR Adherence with its MPP template row and archetype obje
   assert.ok(!later.activities.some((a: any) => a.id === 'mpp-12'))
 })
 
-t('prototype scope: 14 configured activities (Part inspection with all its sub-type rows); v78 drops the rest once with their work, dashboards and WBS objects; Admin-built activities stay', () => {
+t('prototype scope: 14 configured activities, PPVT as the client configured it (Part inspection with all its sub-type rows); v78 drops the rest once with their work, dashboards and WBS objects; Admin-built activities stay', () => {
   assert.equal(SEED_ACTIVITIES.length, 14)
   assert.equal(SEED_TEMPLATE_ROWS.filter((r) => r.activityId === 'pp-11').length, 6)
   assert.ok(!SEED_ACTIVITIES.some((a) => a.id === 'pp-7') && SEED_ACTIVITIES.some((a) => a.id === 'mpp-12'))

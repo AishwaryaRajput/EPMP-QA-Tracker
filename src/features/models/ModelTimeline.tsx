@@ -1,13 +1,15 @@
 /**
  * Model timeline: a small icon placed next to a model name. Clicking it opens a Gantt of the model's MRDs:
- * one row per trial (PP, MPP, Pilot, SOP …) with a bar for its run-up (from the previous trial) and a diamond on its
- * date, the trial's MRD sub-types (Weld, Jig …) as dots beneath it, and a red line for today.
+ * one row per trial (PP, MPP, Pilot, SOP …) with a bar for its run-up (from the previous trial) and its MRD marker, the
+ * trial's MRD sub-types (Weld, Jig …) beneath it, and a red line for today. Markers as on the Vendor Planning MSIL
+ * timeline: a ring for PP / MPP, a bullseye for Pilot / SOP; blue up to the next MRD to come, grey after it.
  */
 import { useMemo, useState } from 'react'
 import { Modal } from '../../components'
 import { useQAStore } from '../../store/qaStore'
 import { DEMO_TODAY, fmtDate } from '../scope'
 import { trialLabelOf } from '../trialLabel'
+import { MsilMarkIcon } from '../vendorplanning/PlanVsActual'
 
 const DAY = 86_400_000
 const num = (d: string) => Date.parse(`${d}T00:00:00Z`)
@@ -32,7 +34,7 @@ export function ModelTimelineButton({ model, className = '' }: { model: string; 
   )
 }
 
-interface Row { key: string; label: string; date: string; sub: boolean; from?: string }
+interface Row { key: string; ms: string; label: string; date: string; sub: boolean; from?: string }
 
 function ModelTimeline({ model, onClose }: { model: string; onClose: () => void }) {
   const { models, milestones } = useQAStore()
@@ -42,10 +44,10 @@ function ModelTimeline({ model, onClose }: { model: string; onClose: () => void 
     const out: Row[] = []
     const ms = milestones.filter((m) => mrds[m.id])
     ms.forEach((m, k) => {
-      out.push({ key: m.id, label: trialLabelOf(m.id), date: mrds[m.id], sub: false, from: k > 0 ? mrds[ms[k - 1].id] : undefined })
+      out.push({ key: m.id, ms: m.id, label: trialLabelOf(m.id), date: mrds[m.id], sub: false, from: k > 0 ? mrds[ms[k - 1].id] : undefined })
       const subs = Object.entries(mrds)
         .filter(([key, d]) => d && key.startsWith(`${m.id}:`))
-        .map(([key, d]) => ({ key, label: words(key.slice(m.id.length + 1)), date: d, sub: true }))
+        .map(([key, d]) => ({ key, ms: m.id, label: words(key.slice(m.id.length + 1)), date: d, sub: true }))
         .sort((a, b) => a.date.localeCompare(b.date))
       out.push(...subs)
     })
@@ -53,10 +55,12 @@ function ModelTimeline({ model, onClose }: { model: string; onClose: () => void 
     const known = new Set(out.map((r) => r.key))
     for (const [key, d] of Object.entries(mrds)) {
       if (!d || known.has(key) || ms.some((m) => key.startsWith(`${m.id}:`))) continue
-      out.push({ key, label: words(key), date: d, sub: true })
+      out.push({ key, ms: key.split(':')[0], label: words(key), date: d, sub: true })
     }
     return out
   }, [rec, milestones])
+  // The next MRD to come (today or later): markers up to it are blue, later ones grey (as on the MSIL timeline).
+  const nextDate = useMemo(() => rows.map((r) => r.date).filter((d) => d >= DEMO_TODAY).sort()[0], [rows])
 
   const range = useMemo(() => {
     const ds = rows.flatMap((r) => [r.date, r.from]).filter((d): d is string => !!d).concat(DEMO_TODAY)
@@ -83,9 +87,11 @@ function ModelTimeline({ model, onClose }: { model: string; onClose: () => void 
       ) : (
         <div data-model-timeline-chart>
           <div className="mb-2 flex flex-wrap items-center gap-3 text-[10.5px] text-[#475467]">
-            <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rotate-45 bg-indigo-600" />Trial MRD</span>
+            <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="PP" tone="on" size={13} />PP / MPP MRD</span>
+            <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="Pilot" tone="on" size={13} />Pilot / SOP MRD</span>
+            <span className="inline-flex items-center gap-1"><MsilMarkIcon ms="PP" tone="off" size={13} />after the next MRD</span>
             <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-5 rounded-sm bg-indigo-200" />Run-up from the previous trial</span>
-            <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-sky-500" />MRD sub-type</span>
+            <span className="text-[var(--color-muted)]">(smaller = MRD sub-type)</span>
             <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-px bg-red-500" />Today {fmtDate(DEMO_TODAY)}</span>
             {next && <span className="ml-auto font-semibold text-[#344054]">Upcoming: {next.label} · {fmtDate(next.date)}</span>}
           </div>
@@ -108,10 +114,11 @@ function ModelTimeline({ model, onClose }: { model: string; onClose: () => void 
                     <div className="relative" style={{ width }} title={`${r.label}: ${fmtDate(r.date)}`}>
                       {months.map((m) => <div key={m.left} className="absolute inset-y-0 border-l border-[#eef2f7]" style={{ left: m.left }} />)}
                       {bl !== null && dx > bl && <div className="absolute rounded-sm bg-indigo-200" style={{ left: bl, width: dx - bl, top: 12, height: 8 }} />}
-                      {r.sub
-                        ? <div className="absolute h-2.5 w-2.5 rounded-full bg-sky-500 ring-2 ring-white" style={{ left: dx - 5, top: 8 }} />
-                        : <div className="absolute h-3 w-3 rotate-45 bg-indigo-600 ring-2 ring-white" style={{ left: dx - 6, top: 10 }} />}
-                      <span className={`absolute whitespace-nowrap text-[10px] font-semibold ${r.sub ? 'text-sky-700' : 'text-indigo-700'}`} style={{ left: dx + 9, top: r.sub ? 6 : 9 }}>{fmtDate(r.date)}</span>
+                      {/* As on the MSIL timeline: ring (PP / MPP) or bullseye (Pilot / SOP); smaller for a sub-type; grey after the next MRD. */}
+                      {(() => { const tone = !nextDate || r.date <= nextDate ? 'on' : 'off'; const size = r.sub ? 12 : 16; return (
+                        <div className="absolute" style={{ left: dx - size / 2, top: (r.sub ? 26 : 32) / 2 - size / 2 }} data-mrd-icon={tone}><MsilMarkIcon ms={r.ms} tone={tone} size={size} /></div>
+                      ) })()}
+                      <span className={`absolute whitespace-nowrap text-[10px] font-semibold ${!nextDate || r.date <= nextDate ? 'text-[#2153f5]' : 'text-[#475467]'}`} style={{ left: dx + 10, top: r.sub ? 6 : 9 }}>{fmtDate(r.date)}</span>
                     </div>
                   </div>
                 )

@@ -1,3 +1,4 @@
+import { isLiveActivity } from '../../domain'
 import { Icon as FbIcon } from '../../components/Icon'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
@@ -116,7 +117,7 @@ export function PartWorkspacePage() {
     const out: ActivitySection[] = []
     for (const row of templateRows) {
       if (row.section !== part.section) continue
-      const activity = activities.find((a) => a.id === row.activityId && a.published !== false)
+      const activity = activities.find((a) => a.id === row.activityId && isLiveActivity(a))
       if (!activity) continue
       if (activity.scope === 'NewPart' && part.type !== 'NewPart') continue
       if (activity.scope === 'ECN' && part.type !== 'ECN') continue
