@@ -86,6 +86,7 @@ export interface PpFieldSpec {
   addRowsBy?: FieldDefinition['addRowsBy']
   /** Comparison field (FieldDefinition.compare). */
   compare?: FieldDefinition['compare']
+  sapView?: FieldDefinition['sapView']
 }
 
 export interface PpActivityConfig {
@@ -559,6 +560,8 @@ const AUDIT_VENDOR_NEEDED = AND(eq(F('audit_case_status'), K('Open')), OR(gt(F('
 // accepts or rejects each row (a rejection returns it to the Vendor); once accepted the Vendor enters the closure date.
 // The PIC writes the NG observations (adds the rows); the Vendor answers each with an action plan and target date.
 const MPP5: PpFieldSpec[] = [
+  // SAP defect report (integrated table): the latest 10 defects of parts with the same part name, lessons-learnt columns.
+  { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: { table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10 } },
   { k: 'audit_planned_date', l: 'Audit planned date', t: 'date', by: 'PIC', vendor: true },
   { k: 'audit_actual_date', l: 'Audit actual date', t: 'date', by: 'PIC', vendor: true },
   {

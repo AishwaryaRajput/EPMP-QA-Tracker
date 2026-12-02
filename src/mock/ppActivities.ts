@@ -94,6 +94,7 @@ function toField(s0: PpFieldSpec): FieldDefinition {
     notifyOnChange: s.notify,
     override: s.override,
     reasonRemark: s.reasonRemark,
+    sapView: s.sapView,
     section: s.section,
     alsoEditableBy: s.alsoBy,
     optionsFrom: s.optionsFrom,

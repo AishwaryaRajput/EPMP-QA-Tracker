@@ -1442,3 +1442,23 @@ export function cascadeRisk(def: Pick<ActivityDefinition, 'cascade'>, values: Re
   })
   return impacted.length || def.cascade?.downstream?.length ? { days, from, impacted } : undefined
 }
+
+
+/**
+ * FieldDefinition.sapView: the records of an SAP table to show for a part — same `matchColumn` value as the part's
+ * attribute (case and spaces ignored), newest first by `dateColumn`, at most `limit`; only lessons-learnt columns.
+ */
+export function sapViewRecords(
+  view: NonNullable<FieldDefinition['sapView']>,
+  part: Record<string, any> | undefined,
+  table: { columns: { key: string; label: string; lessonsLearnt?: boolean }[]; rows: Record<string, string>[] }
+): { columns: { key: string; label: string }[]; rows: Record<string, string>[]; total: number } {
+  const norm = (v: unknown) => String(v ?? '').trim().replace(/\s+/g, ' ').toUpperCase()
+  const want = norm(part?.[view.matchPart])
+  const columns = table.columns.filter((c) => c.lessonsLearnt)
+  if (!want) return { columns, rows: [], total: 0 }
+  const hits = table.rows.filter((r) => norm(r[view.matchColumn]) === want)
+  const d = view.dateColumn
+  const sorted = d ? [...hits].sort((a, b) => String(b[d] ?? '').localeCompare(String(a[d] ?? ''))) : hits
+  return { columns, rows: sorted.slice(0, view.limit ?? 10).map((r) => Object.fromEntries(columns.map((c) => [c.key, r[c.key] ?? '']))), total: hits.length }
+}

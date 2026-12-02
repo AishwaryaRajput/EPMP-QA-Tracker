@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 117)
+  assert.equal(STORE_VERSION, 118)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2227,4 +2227,22 @@ t('Part inspection: after the action plan, Action Status (one "Closed" button) a
   assert.deepEqual([withPoint.closure_date, withPoint._sent], ['2026-11-02T08:15', ['action_status']])
   // Still with the vendor (not sent): a draft choice, no timestamp yet.
   assert.equal(submitLateCells(def, { ng_rows: [{ ...point, action_status: 'Closed' }] }, 'Vendor').ng_rows[0].closure_date, undefined)
+})
+
+t('Process Audit: link to the SAP defect report — latest 10 defects of the same part name, newest first, lessons-learnt columns only', async () => {
+  const { sapViewRecords } = await import('../src/engine')
+  const { SAP_DEFECT_COLUMNS, SAP_DEFECT_SAMPLE } = await import('../src/mock/sapDefects')
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'mpp-5')!
+  const f = def.fields.find((x) => x.sapView)!
+  assert.deepEqual(f.sapView, { table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10 })
+  // The report's columns marked "Lessons Learnt" in row 1, in its order.
+  assert.deepEqual(SAP_DEFECT_COLUMNS.filter((c) => c.lessonsLearnt).map((c) => c.label), ['Problem Date', 'Vendor Code', 'Vendor Name', 'Responsibility', 'Occurence At', 'Defect From Shop', 'Problem Details', 'Root Cause Occurence', 'Counter Measure Occurrence', 'Root Cause Outflow', 'Countermeasure Outflow', 'Management Reasons', 'Key Technical Reasons'])
+  assert.equal(SAP_DEFECT_SAMPLE.length, 10)
+  const rows = Array.from({ length: 14 }, (_, i) => ({ part_name: i % 2 ? 'FRONT SEAT SET' : 'Front  seat set ', problem_date: `2026-03-${String(10 + i).padStart(2, '0')}`, notification_number: `N${i}`, problem_details: `d${i}` }))
+  const other = { part_name: 'STATOR ASSY', problem_date: '2026-04-30', problem_details: 'x' }
+  const out = sapViewRecords(f.sapView!, { partName: 'Front Seat Set' }, { columns: SAP_DEFECT_COLUMNS, rows: [...rows, other] })
+  assert.deepEqual([out.total, out.rows.length], [14, 10], 'latest 10 of 14 for the same part name (case and spaces ignored)')
+  assert.deepEqual(out.rows.map((r) => r.problem_date).slice(0, 2), ['2026-03-23', '2026-03-22'], 'newest first')
+  assert.ok(out.rows.every((r) => !('notification_number' in r) && 'problem_details' in r), 'lessons-learnt columns only')
+  assert.equal(sapViewRecords(f.sapView!, { partName: 'Unknown' }, { columns: SAP_DEFECT_COLUMNS, rows }).total, 0)
 })

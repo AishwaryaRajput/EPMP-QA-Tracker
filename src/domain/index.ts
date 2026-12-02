@@ -712,6 +712,12 @@ export interface FieldDefinition {
   section?: string
   /** Other roles that may edit this field besides `enteredBy` (e.g. the Vendor revising a PIC-entered reason). */
   alsoEditableBy?: PersonaId[]
+  /**
+   * A link on the form that opens records pulled from an SAP table (read-only), e.g. the defect report: the latest
+   * `limit` records whose `matchColumn` equals the part's `matchPart` attribute, newest by `dateColumn` first; only the
+   * table's lessons-learnt columns are shown.
+   */
+  sapView?: { table: 'defect-report'; matchColumn: string; matchPart: 'partName' | 'partNo'; dateColumn?: string; limit?: number }
   /** Editable by its role even after the form was submitted / approved (still subject to rules and group locks). */
   alwaysEditable?: boolean
   /** C7: a dropdown / multi-select takes its options from this master list (MasterList.id) instead of `options`. */

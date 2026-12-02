@@ -7,13 +7,14 @@ interface ModalProps {
   title?: string
   children: React.ReactNode
   footer?: React.ReactNode
-  size?: 'sm' | 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg' | 'xl'
 }
 
 const sizeClasses = {
   sm: 'max-w-sm',
   md: 'max-w-lg',
   lg: 'max-w-2xl',
+  xl: 'max-w-[min(96vw,1400px)]',
 }
 
 export function Modal({ open, onClose, title, children, footer, size = 'md' }: ModalProps) {

@@ -74,6 +74,7 @@ import {
 import { fmtDate, fieldVisibleToPersona, DEMO_TODAY, canMarkNotApplicable, canReverseNotApplicable, toRygStatus } from '../scope'
 import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRenderer'
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
+import { SapRecordsLink } from '../../components/SapRecordsLink'
 import { OutsideViewContext } from '../../components/FieldExtras'
 import { PersonaSwitcher } from '../../components/PersonaSwitcher'
 import type { TabItem } from '../../components/Tabs'
@@ -2188,6 +2189,8 @@ function FormTab({
             </div>
           )
         }
+        // A link to records pulled from SAP for this part (FieldDefinition.sapView).
+        if (field.sapView) return <SapRecordsLink key={field.key} field={field} part={part as unknown as Record<string, any>} />
         const fieldState = conditionalState[field.key]
         const isMandatory = fieldState?.mandatory ?? field.mandatory
         const isEditable = !following && canEditField(field, currentPersona, entry, fieldState, inGroupKeys.has(field.key))
