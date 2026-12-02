@@ -489,6 +489,8 @@ export interface AppNotification {
   activityId: string
   title: string
   detail: string
+  /** Roles that opened it from the bell (it no longer shows for them). */
+  readBy?: PersonaId[]
 }
 
 /**

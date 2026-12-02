@@ -43,7 +43,8 @@ export function listCellTexts(
   const rx = row ? ruleContext(activity, row, part, entry, model) : { ...ruleContext(activity, { milestoneId: '' }, part, entry, undefined), mrd: milestoneMrd }
   const { values, states: cond } = evaluateRules(activity, { ...entry.values }, part, rx)
   return fields.map((f) => {
-    if (cond[f.key]?.visible === false) return 'n/a'
+    // A field kept off the form on purpose (hiddenFromForm, e.g. a case status) still has its value here.
+    if (cond[f.key]?.visible === false && !f.hiddenFromForm) return 'n/a'
     const text = formatValue(f, values[f.key])
     // C5: an overridden value shows both: the final value and the system value (details in listCellTitles).
     return f.override && !isBlankVal(values[`${f.key}__override`]) ? `${text} (overridden; system: ${String(values[`${f.key}__system`] ?? '—')})` : text

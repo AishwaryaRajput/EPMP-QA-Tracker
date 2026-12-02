@@ -70,6 +70,9 @@ const ACTION_OPEN = OR(
   AND(CAP_NG, filled(F('capacity_target_date')), ne(F('capacity_action_status'), K('Closed'))),
   AND(QUAL_NG, filled(F('quality_target_date')), ne(F('quality_action_status'), K('Closed')))
 )
+/** A capacity / quality action given and not closed yet. */
+const CAP_OPEN = AND(CAP_NG, filled(F('capacity_target_date')), ne(F('capacity_action_status'), K('Closed')))
+const QUAL_OPEN = AND(QUAL_NG, filled(F('quality_target_date')), ne(F('quality_action_status'), K('Closed')))
 /** A delayed action whose reason for delay is not given yet. */
 const DELAY_REASON_OWED = OR(
   AND(oneOf(F('capacity_action_state'), ['Delayed', 'Closed late']), blank(F('capacity_delay_reason'))),
@@ -148,6 +151,30 @@ const fields: FieldDefinition[] = [
   },
   // The case's current status (PIC), added by the client on Dec 2.
   { ...base, key: 'pic_current_status', label: 'Current Status', type: 'text', enteredBy: 'PIC', section: 'Verification cycles' },
+  // The vendor's actions across the cycles, for the PIC's part list, dashboards and notifications (not on the form).
+  { ...base, key: 'capacity_actions_open', label: 'Capacity actions open', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: CAP_OPEN } } },
+  { ...base, key: 'quality_actions_open', label: 'Quality actions open', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: QUAL_OPEN } } },
+  { ...base, key: 'actions_open', label: 'Actions open', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'math', op: '+', left: F('capacity_actions_open'), right: F('quality_actions_open') } } },
+  { ...base, key: 'actions_delayed', label: 'Actions delayed', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: OR(eq(F('capacity_action_state'), K('Delayed')), eq(F('quality_action_state'), K('Delayed'))) } } },
+  { ...base, key: 'actions_given', label: 'Actions given', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: OR(AND(CAP_NG, filled(F('capacity_target_date'))), AND(QUAL_NG, filled(F('quality_target_date')))) } } },
+  // Where the vendor's actions stand: shown in the part list; the PIC is notified when it changes (e.g. all closed).
+  {
+    ...base, key: 'action_status', label: 'Action status', type: 'dropdown', options: ['Delayed', 'Open', 'All closed'], enteredBy: 'System', source: 'calculated',
+    section: 'Result', hiddenFromForm: true, visibleToVendor: true, showInPartList: true, showOnDashboard: true, notifyOnChange: { roles: ['PIC'] },
+    calc: {
+      rules: [
+        { when: gt(F('actions_delayed'), K(0)), value: val('Delayed') },
+        { when: gt(F('actions_open'), K(0)), value: val('Open') },
+        { when: gt(F('actions_given'), K(0)), value: val('All closed') }
+      ],
+      else: val('')
+    }
+  },
   // Delayed actions (any cycle) whose reason for delay the vendor still owes: the form goes back to the vendor for it.
   {
     ...base, key: 'delay_reasons_owed', label: 'Delay reasons owed', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,

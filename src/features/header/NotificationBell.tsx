@@ -9,6 +9,8 @@ import { useExceptionData } from '../exceptions/useExceptionData'
 import { ACK_SLA_DAYS, PLAN_SLA_DAYS, RELEASE_SLA_DAYS, usePlanningSla } from '../vendorplanning/planningSla'
 
 interface Note {
+  /** A stored notification (AppNotification): opening it marks it read for this role. */
+  id?: string
   key: string
   tag: string
   title: string
@@ -22,7 +24,8 @@ const TAG_STYLE: Record<string, string> = {
   Delay: 'bg-red-100 text-red-800',
   Release: 'bg-blue-100 text-blue-800',
   Planning: 'bg-cyan-100 text-cyan-800',
-  Timeline: 'bg-red-100 text-red-800'
+  Timeline: 'bg-red-100 text-red-800',
+  Update: 'bg-emerald-100 text-emerald-800'
 }
 
 /**
@@ -30,7 +33,7 @@ const TAG_STYLE: Record<string, string> = {
  * release handshake). It is a live in-app list, not a push or email notification.
  */
 export function NotificationBell() {
-  const { partReleases, partAcks, entries } = useQAStore()
+  const { partReleases, partAcks, entries, notifications, activities, readNotification } = useQAStore()
   const parts = useWorkParts()
   const { currentPersona } = usePersonaStore()
   const { attention } = useExceptionData()
@@ -86,6 +89,15 @@ export function NotificationBell() {
       const back = entries.filter((e) => e.vendorPlan?.status === 'Sent back').length
       if (back) out.push({ key: 'plan-v', tag: 'Planning', title: `${back} planned date${back === 1 ? '' : 's'} sent back by the PIC`, sub: 'Change and resubmit in Vendor Planning', to: '/vendor-planning' })
     }
+    // What changed on a part for this role (e.g. the vendor closed an action), newest first, until opened.
+    {
+      const mine = new Set(live.map((p) => p.partNo))
+      const unread = notifications.filter((n) => n.roles.includes(currentPersona as never) && !(n.readBy ?? []).includes(currentPersona as never) && mine.has(n.partNo))
+      for (const n of [...unread].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)) {
+        const act = activities.find((a) => a.id === n.activityId)?.name ?? n.activityId
+        out.push({ id: n.id, key: n.id, tag: 'Update', title: `${n.partNo} · ${n.title}`, sub: `${act} · ${n.detail} · ${fmtDate(n.at.slice(0, 10))}`, to: `/activities/${n.rowId}?part=${encodeURIComponent(n.partNo)}` })
+      }
+    }
     for (const a of attention.slice(0, 8)) {
       out.push({
         key: a.type + a.key, tag: a.type, title: a.title, sub: `${a.note}${a.due ? ' · ' + fmtDate(a.due) : ''}`,
@@ -93,7 +105,7 @@ export function NotificationBell() {
       })
     }
     return out
-  }, [parts, partReleases, partAcks, currentPersona, attention, entries, slaRows])
+  }, [parts, partReleases, partAcks, currentPersona, attention, entries, slaRows, notifications, activities])
   const count = notes.length + Math.max(0, attention.length - 8)
 
   return (
@@ -125,7 +137,7 @@ export function NotificationBell() {
                 <Link
                   key={n.key}
                   to={n.to}
-                  onClick={() => setOpen(false)}
+                  onClick={() => { if (n.id) readNotification(n.id, currentPersona as never); setOpen(false) }}
                   className="flex items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-[var(--color-secondary)] focus:bg-[var(--color-secondary)] focus:outline-none"
                 >
                   <span className={`whitespace-nowrap mt-0.5 flex-none rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${TAG_STYLE[n.tag] ?? 'bg-slate-100 text-slate-700'}`}>{n.tag}</span>

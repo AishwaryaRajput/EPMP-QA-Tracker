@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 107)
+  assert.equal(STORE_VERSION, 108)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2085,4 +2085,11 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   assert.equal(earlierRowOpen(vp, closedRow, rowRuleFor(def, { vendor_ppvt: [closedRow] }, extra('2026-11-20'))), false)
   // The vendor can close an action while the form is with the PIC.
   assert.equal(vp.alwaysEditable, true)
+  // What the PIC sees in the part list (and is notified of when it changes): Delayed / Open / All closed.
+  assert.equal(calc(base, '2026-11-05').action_status, 'Open')
+  assert.equal(v1.action_status, 'Delayed')
+  assert.equal(calc({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-12', capacity_delay_reason: 'Others', capacity_delay_remark: 'z' }, '2026-11-20').action_status, 'All closed')
+  assert.equal(calc({ current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }, '2026-11-20').action_status, undefined, 'no action asked: blank')
+  const as = def.fields.find((f) => f.key === 'action_status')!
+  assert.deepEqual([as.showInPartList, as.notifyOnChange?.roles], [true, ['PIC']])
 })

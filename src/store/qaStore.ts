@@ -85,6 +85,8 @@ export interface QAStoreState {
   deleteAttribute: (system: string, key: string) => void
   /** In-app notifications pushed when a notify-on-change field changes. */
   notifications: AppNotification[]
+  /** The role opened the notification from the bell: it no longer shows for that role. */
+  readNotification: (id: string, persona: PersonaId) => void
   /** Entry-level actions of the generic field-group review loop (C6). */
   submitGroup: (templateRowId: string, partNo: string, groupId: string, persona: PersonaId, partialKeys?: string[], before?: Record<string, any>) => void
   decideGroup: (templateRowId: string, partNo: string, groupId: string, decision: 'Accept' | 'Reject', persona: PersonaId, comment?: string) => string | undefined
@@ -1278,6 +1280,8 @@ export const useQAStore = create<QAStoreState>()(
           archetypes: state.archetypes.map((a) => (a.wbs.some((o) => o.activityId === id) ? { ...a, wbs: a.wbs.filter((o) => o.activityId !== id) } : a)),
           drafts: state.drafts.filter((d) => d.sourceId !== id)
         })),
+      readNotification: (id, persona) =>
+        set((s) => ({ notifications: s.notifications.map((n) => (n.id === id && !(n.readBy ?? []).includes(persona) ? { ...n, readBy: [...(n.readBy ?? []), persona] } : n)) })),
       renameActivity: (id, name) =>
         set((state) => {
           const n = name.trim()
@@ -1518,7 +1522,11 @@ export const useQAStore = create<QAStoreState>()(
 
           // C4: a notify-on-change field replaced after its first save keeps the old value (struck through in the form),
           // is written to the audit log and pushes a notification to the configured roles.
-          const changes = detectNotifyChanges(activity, existingEntry?.values, calculatedValues)
+          // Compared with the stored values as calculated now (a calculated field may not be stored yet, e.g. seeded entries).
+          const beforeValues = existingEntry?.values && activity.fields.some((f) => f.notifyOnChange && f.source === 'calculated')
+            ? evaluateCalculatedFields(activity, existingEntry.values, part, rctx.mrd, undefined, rctx)
+            : existingEntry?.values
+          const changes = detectNotifyChanges(activity, beforeValues, calculatedValues)
           let notifications = [...state.notifications, ...sentNotes]
           let auditLog = state.auditLog
           if (changes.length > 0) {
@@ -1528,7 +1536,7 @@ export const useQAStore = create<QAStoreState>()(
             for (const c of changes) {
               hist[c.field.key] = [...(hist[c.field.key] ?? []), toChange(c.from, actor, now, (newValues as any)[`${c.field.key}__reason`])]
               const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-              newNotes.push({ id: `ntf-${stamp}`, at: now, roles: c.roles, partNo, rowId: templateRowId, activityId, title: `${c.field.label} changed`, detail: `${String(c.from)} → ${String(c.to ?? '(cleared)')} by ${actor}` })
+              newNotes.push({ id: `ntf-${stamp}`, at: now, roles: c.roles, partNo, rowId: templateRowId, activityId, title: `${c.field.label}: ${String(c.to ?? '(cleared)')}`, detail: `was ${String(c.from)} · changed by ${actor}` })
               newAudit.push({ id: `aud-${stamp}`, at: now, persona: (currentPersona || 'Admin') as PersonaId, actorName: actor, action: 'Field changed', partNo, activityId, templateRowId, detail: `${c.field.label}: ${String(c.from)} → ${String(c.to ?? '(cleared)')}` })
             }
             // The change itself is in the save's History entry (above).
@@ -2230,7 +2238,7 @@ export const useQAStore = create<QAStoreState>()(
     {
       name: 'qa-tracker-store',
       // Stale data is dropped, not migrated: a persisted state of an older version (the old target store was at v48) is
-      // discarded and the seeds are used. The v47 → v107 chain in ./migrate (migrateStore) is kept for the rules tests only.
+      // discarded and the seeds are used. The v47 → v108 chain in ./migrate (migrateStore) is kept for the rules tests only.
       version: STORE_VERSION,
       migrate: () => ({})
     }
