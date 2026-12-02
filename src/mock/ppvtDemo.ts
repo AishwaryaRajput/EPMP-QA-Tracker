@@ -16,12 +16,12 @@
  * The Vendor never sees the scope, the MSIL PPVT, the PIC's requirement and status, or the C/M categories.
  */
 import type { ActivityDefinition, ConditionNode, FieldDefinition, TableColumn } from '../domain'
-import { AND, F, K, OR, TODAY, blank, eq, filled, gt, le, ne, oneOf, val } from '../domain/ruleDsl'
+import { AND, F, K, OR, TODAY, anyRow, blank, eq, filled, gt, le, ne, oneOf, val } from '../domain/ruleDsl'
 
 export const PPVT_DEMO_ID = 'sop-15d'
 
 const OK_NG = ['OK', 'NG']
-const ASKED: ConditionNode = OR(eq(F('all_ok'), K('No')), filled(F('requirement')))
+const ASKED: ConditionNode = OR(eq(F('round_ok'), K('No')), filled(F('requirement')))
 const NEXT = 'next_cycle'
 const base = { mandatory: false, source: 'manual' as const, validatedBy: null, showOnDashboard: false }
 const formula = (expr: string, decimals = 2): TableColumn['calc'] => ({ rules: [], else: { kind: 'formula', expr, decimals } })
@@ -124,9 +124,15 @@ const fields: FieldDefinition[] = [
   {
     ...base, key: 'msil_ppvt', label: 'MSIL PPVT', type: 'table', enteredBy: 'PIC', section: 'Verification cycles',
     columns: [
+      // Its round (a Counter Measure Verification round has no MSIL PPVT, so rows and rounds can differ).
+      { key: 'round_no', label: 'Round', type: 'number', enteredBy: 'System', visibleTo: ['System'], autoFill: { from: 'field', key: 'next_round_no' } },
       ...measureCols(),
       { key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG },
-      { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG }
+      { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG },
+      // The vendor's quality status of the same round (not shown): the category is asked here only when the vendor's
+      // PPVT did not already ask it (vendor quality OK, MSIL quality NG).
+      { key: 'vendor_quality', label: 'Vendor quality status (same round)', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [], else: { kind: 'operand', operand: F('@vendor_ppvt.quality_status') } } },
+      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', showRule: AND(QUAL_NG, ne(F('vendor_quality'), K('NG'))) }
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
     rules: [{ action: 'show', when: eq(F('scope'), K('MSIL scope')) }],
@@ -137,9 +143,22 @@ const fields: FieldDefinition[] = [
   {
     ...base, key: 'msil_requirement', label: 'Re-PPVT/ Countermeasure Verification/ OK As it Is', type: 'table', enteredBy: 'PIC',
     section: 'Verification cycles', groupTitles: { first: 'Requirement', next: 'Requirement' },
-    // Asked only when something is not OK (both PPVTs judged); a requirement given in an earlier round stays shown.
-    rules: [{ action: 'show', when: OR(eq(F('all_ok'), K('No')), gt(F('requirements_given'), K(0))) }],
+    // Per round: asked only when that round's Vendor PPVT or (MSIL scope) MSIL PPVT is not OK; a round all OK has none.
+    rules: [{ action: 'show', when: OR(anyRow('msil_requirement', eq(F('round_ok'), K('No'))), gt(F('requirements_given'), K(0))) }],
     columns: [
+      // This round's result: No when either PPVT of the round is judged not OK; Yes when every PPVT it has is OK.
+      {
+        key: 'round_ok', label: 'Round OK', type: 'dropdown', options: ['Yes', 'No'], enteredBy: 'System', visibleTo: ['System'],
+        calc: {
+          rules: [
+            { when: AND(filled(F('@vendor_ppvt.overall_status')), ne(F('@vendor_ppvt.overall_status'), K('OK'))), value: val('No') },
+            { when: AND(eq(F('scope'), K('MSIL scope')), filled(F('@msil_ppvt.overall_status')), ne(F('@msil_ppvt.overall_status'), K('OK'))), value: val('No') },
+            // A Counter Measure Verification round has no MSIL PPVT: the vendor's alone decides it.
+            { when: AND(filled(F('scope')), eq(F('@vendor_ppvt.overall_status'), K('OK')), OR(ne(F('scope'), K('MSIL scope')), eq(F('@msil_ppvt.overall_status'), K('OK')), blank(F('@msil_ppvt._exists')))), value: val('Yes') }
+          ],
+          else: val('')
+        }
+      },
       { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: ASKED },
       // Optional: a round may have no capacity (or quality) NG; the vendor gives each action's closed-on date anyway.
       { key: 'capacity_cm_actual_date', label: 'Actual Date of Capacity NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting() },
@@ -182,12 +201,18 @@ const fields: FieldDefinition[] = [
     ...base, key: 'delay_reasons_owed', label: 'Delay reasons owed', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: DELAY_REASON_OWED } }
   },
-  // No as soon as the latest Vendor PPVT or (MSIL scope) the latest MSIL PPVT is judged anything but OK: the requirement
-  // is asked. Yes when the scope is marked and every PPVT it has is OK: the PIC closes the activity. Blank otherwise.
+  // The latest round's result (its Requirement row's Round OK): Yes → the PIC closes the activity; No → requirement.
   {
-    ...base, key: 'all_ok', label: 'All PPVTs OK', type: 'dropdown', options: ['Yes', 'No'], enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
-    calc: { rules: [], else: { kind: 'formula', expr: 'IFS(OR(AND({vendor_ppvt.overall_status} != "", {vendor_ppvt.overall_status} != "OK"), AND({scope} = "MSIL scope", {msil_ppvt.overall_status} != "", {msil_ppvt.overall_status} != "OK")), "No", AND({scope} != "", {vendor_ppvt.overall_status} = "OK", OR({scope} != "MSIL scope", {msil_ppvt.overall_status} = "OK")), "Yes", "")' } }
+    ...base, key: 'all_ok', label: 'Latest round OK', type: 'dropdown', options: ['Yes', 'No'], enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'operand', operand: F('msil_requirement.round_ok') } }
   },
+  // The number a new round gets (the MSIL PPVT row of that round records it).
+  {
+    ...base, key: 'next_round_no', label: 'Next round number', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'math', op: '+', left: F('vendor_rounds'), right: K(1) } }
+  },
+  { ...base, key: 'vendor_rounds', label: 'Rounds', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }] } } },
   { ...base, key: 'requirements_given', label: 'Requirements given', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'msil_requirement' }], where: filled(F('requirement')) } } },
   // Who gets the next round, from the latest requirement (a formula, editable in the Builder): Re-PPVT → Vendor and

@@ -161,6 +161,19 @@ export function resolveOperand(o: Operand, ctx: RuleCtx, row?: Record<string, an
       if (o.attr === 'systemValue') return ctx.values[`${k}__system`] ?? ctx.values[k]
       if (o.attr === 'overrideValue') return ctx.values[`${k}__override`]
       if (o.attr === 'isOverridden') return !isBlank(ctx.values[`${k}__override`])
+      // "@table.column" in a table column's calculation: that table's row of the same round. A row's round is its
+      // `round_no` cell when it has one, else its position (row 1 = round 1).
+      if (k.startsWith('@')) {
+        const [t, c] = k.slice(1).split('.')
+        const i = Number(ctx.values.__row)
+        const rows = ctx.values[t]
+        if (!Number.isInteger(i) || !Array.isArray(rows)) return undefined
+        const roundOf = (r: Record<string, any> | undefined, idx: number) => Number(r?.round_no) || idx + 1
+        const mine = Number(ctx.values.round_no) || i + 1
+        const hit = rows.find((r: Record<string, any>, idx: number) => roundOf(r, idx) === mine)
+        // "@table._exists": that table has a row for this round at all.
+        return c === '_exists' ? (hit ? 'Yes' : '') : hit?.[c]
+      }
       const v = (row ?? ctx.values)[k]
       if (v !== undefined || !k.includes('.')) return v
       return lastRowValue(ctx.values, k)
@@ -621,10 +634,11 @@ export function applyCalcFields(def: Pick<ActivityDefinition, 'fields' | 'parame
       // A single-row table shows its row before anything is typed: its calculated cells (e.g. a fetched target date) too.
       const single = f.maxRows === 1 && (!Array.isArray(values[f.key]) || values[f.key].length === 0)
       if (!cc.length || (!Array.isArray(values[f.key]) && !single)) continue
-      const calcRows = (single ? [{}] : values[f.key] as Record<string, any>[]).map((row) => {
+      const calcRows = (single ? [{}] : values[f.key] as Record<string, any>[]).map((row, i) => {
         const r = { ...row }
         for (const c of cc) {
-          const v = runCalc(c.calc!, buildRuleCtx(def, { ...values, ...r }, extra))
+          // __row: the row number, for "@table.column" (the same round of another table).
+          const v = runCalc(c.calc!, buildRuleCtx(def, { ...values, ...r, __row: i }, extra))
           if (v === undefined || v === '') delete r[c.key]
           else r[c.key] = v
         }

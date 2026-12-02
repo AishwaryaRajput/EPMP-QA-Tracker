@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 114)
+  assert.equal(STORE_VERSION, 115)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2115,15 +2115,47 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   assert.deepEqual([as.showInPartList, as.notifyOnChange?.roles], [true, ['PIC']])
 })
 
-t('PPVT: the C/M categories are the PIC\'s in the Vendor PPVT (hidden from the vendor), none in the MSIL PPVT', async () => {
+t('PPVT: C/M categories are the PIC\'s (hidden from the vendor); the MSIL PPVT asks the quality one only when the vendor\'s PPVT of that round did not; the requirement is asked per round', async () => {
   const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const { rowsToStart, newRowFor } = await import('../src/engine')
   const col = (t: string, k: string) => def.fields.find((f) => f.key === t)!.columns!.find((c) => c.key === k)
-  for (const k of ['capacity_cm_category', 'quality_cm_category']) {
-    assert.deepEqual([col('vendor_ppvt', k)?.enteredBy, col('vendor_ppvt', k)?.hiddenFromVendor], ['PIC', true], k)
-    assert.equal(col('msil_ppvt', k), undefined, `no ${k} in the MSIL PPVT`)
+  for (const k of ['capacity_cm_category', 'quality_cm_category']) assert.deepEqual([col('vendor_ppvt', k)?.enteredBy, col('vendor_ppvt', k)?.hiddenFromVendor], ['PIC', true], k)
+  assert.equal(col('msil_ppvt', 'capacity_cm_category'), undefined, 'no capacity category in the MSIL PPVT')
+  const save = (v: any) => {
+    let x = evaluateCalculatedFields(def, v, part, undefined)
+    const st = rowsToStart(def, x, {})
+    for (const f of st) x[f.key] = [...(x[f.key] ?? []), newRowFor(f, 'System', x)]
+    return { x: evaluateCalculatedFields(def, x, part, undefined), st: st.map((f) => f.key).sort() }
   }
+  const ok = { current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }
+  const qng = { ...ok, quality_status: 'NG' }
+  const cng = { ...ok, capacity_observed: 400 }
+  const mp = def.fields.find((f) => f.key === 'msil_ppvt')!
+  const catShown = (x: any, i: number) => columnVisible(mp, col('msil_ppvt', 'quality_cm_category')!, x.msil_ppvt[i], 'PIC', rowRuleFor(def, x, {}))
+  // Vendor quality OK, MSIL quality NG: asked in the MSIL PPVT. Vendor quality NG (asked there): not repeated.
+  assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [qng] }).x, 0), true)
+  assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [qng], msil_ppvt: [qng] }).x, 0), false)
+  // Round by round: round 1 vendor NG (asked there), round 2 vendor OK and MSIL NG → asked in round 2.
+  const r2 = save({ scope: 'MSIL scope', vendor_ppvt: [qng, ok], msil_ppvt: [qng, { ...qng, round_no: 2 }], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }).x
+  assert.deepEqual([catShown(r2, 0), catShown(r2, 1)], [false, true])
+  // The requirement per round: round 1 NG asks it, round 2 all OK asks none and closes the activity.
+  const req = def.fields.find((f) => f.key === 'msil_requirement')!
+  const asked = (x: any) => (x.msil_requirement as any[]).map((r) => columnVisible(req, col('msil_requirement', 'requirement')!, r, 'PIC', rowRuleFor(def, x, {})))
+  const two = save({ scope: 'MSIL scope', vendor_ppvt: [cng, ok], msil_ppvt: [cng, { ...ok, round_no: 2 }], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }).x
+  assert.deepEqual([two.msil_requirement.map((r: any) => r.round_ok), asked(two), two.all_ok, two.cycle_status], [['No', 'Yes'], [true, false], 'Yes', 'Closed'])
+  // Round 2 not OK again: asked again; still open.
+  const again = save({ scope: 'MSIL scope', vendor_ppvt: [cng, cng], msil_ppvt: [cng, { ...ok, round_no: 2 }], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }).x
+  assert.deepEqual([asked(again), again.all_ok, again.cycle_status], [[true, true], 'No', 'Open'])
+  // Re-PPVT round 2 with the MSIL PPVT still to do: nothing decided yet.
+  const pending = save({ scope: 'MSIL scope', vendor_ppvt: [cng, ok], msil_ppvt: [cng, { round_no: 2 }], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }).x
+  assert.deepEqual([pending.all_ok, pending.cycle_status], [undefined, 'Open'])
+  // Counter Measure Verification: round 2 has no MSIL PPVT; the vendor's alone decides it.
+  const cmv = save({ scope: 'MSIL scope', vendor_ppvt: [cng, ok], msil_ppvt: [cng], msil_requirement: [{ requirement: 'Counter Measure Verification' }, {}] }).x
+  assert.deepEqual([cmv.all_ok, cmv.cycle_status], ['Yes', 'Closed'])
+  // A Re-PPVT after a CMV round: the new MSIL PPVT row is round 3 (not row 2's round).
+  const third = save({ scope: 'MSIL scope', vendor_ppvt: [cng, cng], msil_ppvt: [cng], msil_requirement: [{ requirement: 'Counter Measure Verification' }, { requirement: 'Re-PPVT' }] })
+  assert.deepEqual([third.st, third.x.msil_ppvt[1].round_no], [['msil_ppvt', 'msil_requirement', 'vendor_ppvt'], 3])
 })
-
 t('PPVT: once submitted, the vendor\'s entries stay as submitted; only cells not filled yet stay open; the latest row opens again when the form is back with the vendor', async () => {
   const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
   const { stampSubmittedCells, cellSubmitted } = await import('../src/engine')

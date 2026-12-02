@@ -213,6 +213,10 @@ export interface ConditionalRule {
 /** A value a condition or calculation can read. */
 export type Operand =
   /** A field of the activity. `attr` reads the PIC/role override instead of the final value (see FieldOverride). */
+  /**
+   * A field of the activity. In a table column's calculation, "@table.column" reads that table's row of the same round
+   * (its `round_no` cell, else its position), e.g. the MSIL PPVT row reading the Vendor PPVT of its round.
+   */
   | { kind: 'field'; key: string; attr?: 'value' | 'isOverridden' | 'overrideValue' | 'systemValue' }
   | { kind: 'const'; value: string | number | boolean }
   | { kind: 'today' }

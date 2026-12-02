@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 114
+export const STORE_VERSION = 115
+// v115: PPVT: requirement and the MSIL PPVT quality C/M category per round — reseeded.
 // v114: PPVT: Vendor scope has no MSIL PPVT; the requirement is asked when either PPVT is not OK — reseeded.
 // v113: PPVT: no form-level Current Status — reseeded.
 // v112: PPVT: the vendor's submitted entries stay as submitted (lockSubmittedCells); Requirement in its own cards after the MSIL PPVT, no Current Status — reseeded.

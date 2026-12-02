@@ -2036,6 +2036,10 @@ function FormTab({
           const n = g - 1
           const closed = g < last || entryState === 'Approved'
           const inside = kids.map((k) => ({ k, m: g - 1 - (k.groupOffset ?? 0) })).filter(({ k, m }) => m >= 0 && has(k, m))
+          // A round with nothing to show (no table inside, every column of its row hidden by its rule, e.g. a round all OK
+          // asks no requirement): no card.
+          const hostRowShown = (host.columns ?? []).some((c) => !(c.visibleTo && !c.visibleTo.includes(currentPersona as never)) && (!c.showRule || rowRule(c.showRule, rowsOf(host)[n] ?? {})))
+          if (inside.length === 0 && !hostRowShown) return null
           const cmp = inside.find(({ k }) => k.compareWith === host.key)
           const on = !!compareOn[`${host.key}-${g}`]
           const hostRow: Record<string, any> = rowsOf(host)[n] ?? {}
