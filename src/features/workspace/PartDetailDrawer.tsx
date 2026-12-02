@@ -63,6 +63,7 @@ import {
   fillAfterAcceptOpen,
   entryCellsOpen,
   logPendingEdits,
+  submitLateCells,
   deviationMissing,
   rowsAwaiting,
   raisedAnswers,
@@ -429,7 +430,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   /** Saves through the store's checked path; returns false (and shows why) when a rule blocks it. */
   function persist(input: Record<string, any>): boolean {
     // A point updated while it waits for a decision says so in its history (RowReview.fillerEditsWhilePending).
-    const values = logPendingEdits(activity, input, entry?.values, currentPersona)
+    // … and cells filled after their row was submitted (e.g. Action status "Closed") are submitted, timestamped.
+    const values = submitLateCells(activity, logPendingEdits(activity, input, entry?.values, currentPersona), currentPersona)
     const issues = saveChecked(row.id, partNo, values, currentPersona)
     setStoreIssues(issues.map((i) => i.message))
     // Saved: the form takes what the store now holds (calculations, cleared fields, a new cycle).
@@ -444,7 +446,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       .filter((f) => !f.dataOnly && (canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)) || (!!f.rowReview?.fillerEditsWhilePending && f.enteredBy === currentPersona)))
       .some((f) => JSON.stringify(blankToNull(localValues[f.key])) !== JSON.stringify(blankToNull(entry?.values?.[f.key])))
     if (unsaved) {
-      const issues = saveChecked(row.id, partNo, logPendingEdits(activity, localValues, entry?.values, currentPersona), currentPersona)
+      const issues = saveChecked(row.id, partNo, submitLateCells(activity, logPendingEdits(activity, localValues, entry?.values, currentPersona), currentPersona), currentPersona)
       toast(issues.length === 0 ? `${activity.name} · ${partNo}: your changes were saved as a draft.` : `${activity.name} · ${partNo}: not saved, a rule blocks it (${issues[0].message}).`)
     }
     onClose()

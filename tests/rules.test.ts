@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 116)
+  assert.equal(STORE_VERSION, 117)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1315,7 +1315,7 @@ t('Part inspection: every judged value is split Vendor | PIC under one header; t
   assert.equal(pi.fields.find((x) => x.key === 'first_inspection')!.columns!.find((c) => c.key === 'match')!.hiddenFromVendor, true)
   assert.equal(pi.fields.find((x) => x.key === 'reinspection')!.columns!.find((c) => c.key === 'evidence')!.type, 'file')
   const ng = pi.fields.find((x) => x.key === 'ng_rows')!.columns!
-  assert.deepEqual(ng.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'cat', 'obs', 'pt_status', 'pt_first_due', 'pt_due', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment', 'date', 'plan', 'mrd_reason', 'mrd_remark', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(ng.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'cat', 'obs', 'pt_status', 'pt_first_due', 'pt_due', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment', 'date', 'plan', 'action_status', 'closure_date', 'mrd_reason', 'mrd_remark', 'pic_decision', 'pic_remark'])
   assert.equal(ng.find((c) => c.key === 'plan')!.enteredBy, 'Vendor')
   assert.deepEqual(ng.find((c) => c.key === 'raised_by')!.autoFill, { from: 'author' })
   assert.equal(pi.groupReviews, undefined)
@@ -2048,22 +2048,23 @@ t('NG points (Part inspection, Process audit, OT, OTOP): the vendor keeps updati
   const f = def.fields.find((x) => x.key === 'ng_rows')!
   const col = (k: string) => f.columns!.find((c) => c.key === k)!
   const point = { round: 1, point_no: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'Hole offset', date: '2026-11-20', plan: 'Rework die' }
-  // Pending with the PIC (stage 0): the vendor's plan and timeline stay open, even on a submitted form; the PIC's decision too.
+  // Pending with the PIC (stage 0): what the vendor submitted stays as submitted; its Action Status stays open (client, Dec 2).
   const pending = { ...point, _stage: 0 }
   for (const st of ['Submitted', 'Draft']) {
-    assert.equal(cellEditable(f, col('plan'), pending, 'Vendor', st), true, `plan open while pending (${st})`)
-    assert.equal(cellEditable(f, col('date'), pending, 'Vendor', st), true, `timeline open while pending (${st})`)
+    assert.equal(cellEditable(f, col('plan'), pending, 'Vendor', st), false, `plan as submitted (${st})`)
+    assert.equal(cellEditable(f, col('action_status'), pending, 'Vendor', st), true, `action status open while pending (${st})`)
   }
   assert.equal(cellEditable(f, col('pic_decision'), pending, 'PIC', 'Submitted'), true)
   assert.equal(cellEditable(f, col('pic_decision'), pending, 'Vendor', 'Submitted'), false, 'never the PIC decision')
   // Decided (accepted): locked again.
   assert.equal(cellEditable(f, col('plan'), { ...point, _stage: 1, _outcome: 'Accepted', pic_decision: 'Accept' }, 'Vendor', 'Submitted'), false)
-  // The update is logged on the row for the PIC, with what changed.
+  // On the other point tables (no fill-after-submit columns) the vendor keeps updating a pending point; logged.
+  const ot = SEED_ACTIVITIES.find((a) => a.id === 'pp-9')!
+  assert.ok(!(ot.fields.find((x) => x.rowReview?.sendEachRow)!.columns ?? []).some((c) => c.fillAfterSubmit))
   const prev = { ng_rows: [pending] }
   const out = logPendingEdits(def, { ng_rows: [{ ...pending, plan: 'Rework die; trial 2 done' }] }, prev, 'Vendor', '2026-11-01T10:00:00Z')
   const last = out.ng_rows[0]._log.at(-1)
   assert.equal(last.action, 'Updated')
-  assert.deepEqual(last.changes, [{ column: 'Action plan', from: 'Rework die', to: 'Rework die; trial 2 done' }])
   assert.equal(logPendingEdits(def, prev, prev, 'Vendor'), prev, 'nothing changed: nothing logged')
   // A row being sent now is not an "update" (its own "Sent" entry names the changes).
   assert.equal(logPendingEdits(def, { ng_rows: [pending] }, { ng_rows: [point] }, 'Vendor').ng_rows[0]._log, undefined)
@@ -2198,4 +2199,32 @@ t('PPVT: an action\'s Closed On date is the day the vendor marks it Closed (writ
   const { capacity_action_status: _x, ...undone } = closed
   void _x
   assert.equal(at(undone, '2026-11-09').capacity_closed_on, undefined, 'closure undone: date cleared')
+})
+
+t('Part inspection: after the action plan, Action Status (one "Closed" button) and Closure Date (the time it is submitted); filled after submitting, even while the PIC decides; cannot be changed once submitted', async () => {
+  const { submitLateCells, startReview } = await import('../src/engine')
+  const { showDate } = await import('../src/components/showDate')
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const f = def.fields.find((x) => x.key === 'ng_rows')!
+  const col = (k: string) => f.columns!.find((c) => c.key === k)!
+  const keys = f.columns!.map((c) => c.key)
+  assert.deepEqual(keys.slice(keys.indexOf('plan'), keys.indexOf('plan') + 3), ['plan', 'action_status', 'closure_date'])
+  assert.deepEqual([col('action_status').options, col('closure_date').enteredBy], [['Closed'], 'System'])
+  const point = { round: 1, point_no: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'Hole offset', date: '2026-11-20', plan: 'Rework die' }
+  // Sent with the action still open: Action Status stays open while the PIC decides, and after the decision.
+  const sent = startReview(def, { ng_rows: [point] }, undefined, '2026-11-01T09:00:00Z').ng_rows[0]
+  assert.equal(cellEditable(f, col('action_status'), sent, 'Vendor', 'Submitted'), true)
+  assert.equal(cellEditable(f, col('action_status'), { ...sent, _stage: 1, _outcome: 'Accepted', pic_decision: 'Accept' }, 'Vendor', 'Submitted'), true)
+  // The vendor marks it closed and saves: submitted now, timestamped, logged; then it cannot be changed.
+  const out = submitLateCells(def, { ng_rows: [{ ...sent, action_status: 'Closed' }] }, 'Vendor', '2026-11-15T10:30:00.000Z').ng_rows[0]
+  assert.equal(out.closure_date, '2026-11-15T10:30')
+  assert.match(showDate(out.closure_date), /^15 Nov 2026, \d{2}:\d{2}$/)
+  assert.equal(out._log.at(-1).action, 'Submitted')
+  assert.equal(cellEditable(f, col('action_status'), out, 'Vendor', 'Submitted'), false, 'cannot be changed once submitted')
+  assert.equal(cellEditable(f, col('closure_date'), out, 'Vendor', 'Submitted'), false)
+  // Closed before sending: submitted (and timestamped) with the point.
+  const withPoint = startReview(def, { ng_rows: [{ ...point, action_status: 'Closed' }] }, undefined, '2026-11-02T08:15:00.000Z').ng_rows[0]
+  assert.deepEqual([withPoint.closure_date, withPoint._sent], ['2026-11-02T08:15', ['action_status']])
+  // Still with the vendor (not sent): a draft choice, no timestamp yet.
+  assert.equal(submitLateCells(def, { ng_rows: [{ ...point, action_status: 'Closed' }] }, 'Vendor').ng_rows[0].closure_date, undefined)
 })

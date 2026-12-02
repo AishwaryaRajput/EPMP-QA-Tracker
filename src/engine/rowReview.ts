@@ -178,6 +178,10 @@ export function cellEditable(field: FieldDefinition, col: TableColumn, row: Row,
   if (rv?.reviewerAddsRows && rv.stages.some((s) => s.role === persona)) return rowStage(row, rv) < 0 || objectable(field, row, persona, rule)
   // Filled by its owner after the row was accepted, whatever the entry's state (columnVisible checked the acceptance).
   if (col.fillAfterAccept) return true
+  // Filled after the row was submitted (TableColumn.fillAfterSubmit): open, awaiting a decision or decided, until submitted.
+  if (rv && col.fillAfterSubmit && rowStage(row, rv) >= 0) return !(Array.isArray(row._sent) && row._sent.includes(col.key))
+  // With such columns, a row awaiting a decision keeps its other cells as submitted.
+  if (rv?.fillerEditsWhilePending && rowStage(row, rv) >= 0 && (field.columns ?? []).some((c) => c.fillAfterSubmit)) return false
   // The Vendor's columns lock once the row is submitted, unless the table lets them keep updating a row still pending.
   if (rv && rowStage(row, rv) >= 0) return !!rv.fillerEditsWhilePending && rowStage(row, rv) < rv.stages.length
   return entryState === undefined || entryState === 'Draft' || entryState === 'Sent back'
@@ -433,7 +437,7 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
       if (only && !only.rows.includes(i)) return r
       // A row carried into a new round that nobody has worked on yet stays with its filler (nothing to review).
       if (r._carry && entryCols.every((c) => (Array.isArray(r._kept) && r._kept.includes(c.key)) || isBlank(r[c.key]))) return r
-      const o: Row = { ...r, _stage: 0 }
+      const o: Row = submitLate(f, { ...r, _stage: 0 }, at)
       for (const st of rv.stages) for (const k of stageColumnKeys(st)) delete o[k]
       const again = rowLog(r).length > 0 || !!r._note
       const old = before[i]
@@ -451,6 +455,42 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
     })
   }
   return next
+}
+
+/**
+ * TableColumn.fillAfterSubmit on a reviewed row: its filled cells are submitted now (kept in `_sent`, then read-only),
+ * with the system's timestamp in the columns stamping them (TableColumn.stampOnSubmitOf) and a line in the row's history.
+ */
+function submitLate(f: FieldDefinition, row: Row, at: string): Row {
+  const cols = f.columns ?? []
+  const late = cols.filter((c) => c.fillAfterSubmit && !isBlank(row[c.key]) && !(Array.isArray(row._sent) && row._sent.includes(c.key)))
+  if (!late.length) return row
+  const o: Row = { ...row, _sent: [...(Array.isArray(row._sent) ? row._sent : []), ...late.map((c) => c.key)] }
+  for (const c of cols) if (c.stampOnSubmitOf && late.some((l) => l.key === c.stampOnSubmitOf) && isBlank(o[c.key])) o[c.key] = at.slice(0, 16)
+  return o
+}
+/**
+ * On save: cells filled after their row was submitted (TableColumn.fillAfterSubmit) on rows awaiting or past their
+ * decision are submitted now (timestamped, logged). Returns the same object when nothing applies.
+ */
+export function submitLateCells(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, persona: string, at: string = nowIso()): Record<string, any> {
+  let out = values
+  for (const f of reviewFields(def)) {
+    const rv = f.rowReview!
+    if (!Array.isArray(values[f.key]) || !(f.columns ?? []).some((c) => c.fillAfterSubmit)) continue
+    let changed = false
+    const rows = (values[f.key] as Row[]).map((r) => {
+      if (rowStage(r, rv) < 0) return r
+      const o = submitLate(f, r, at)
+      if (o === r) return r
+      changed = true
+      const names = (f.columns ?? []).filter((c) => c.fillAfterSubmit && o._sent.includes(c.key) && !(Array.isArray(r._sent) && r._sent.includes(c.key)))
+      pushLog(o, { at, by: persona, action: 'Submitted', text: names.map((c) => `${c.label}: ${String(o[c.key])}`).join('; ') })
+      return o
+    })
+    if (changed) out = { ...out, [f.key]: rows }
+  }
+  return out
 }
 
 /**

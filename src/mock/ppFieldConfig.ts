@@ -406,6 +406,10 @@ const POINT_COLS: TableColumn[] = [
   ...closureCols(),
   { key: 'date', label: 'Correction timeline', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   { key: 'plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
+  // The vendor closes the action with one button, when it is done: also after submitting (awaiting the PIC or not);
+  // once submitted it cannot be changed. Its closure date is the time of that submission.
+  { key: 'action_status', label: 'Action Status', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: NEEDS_PLAN, fillAfterSubmit: true },
+  { key: 'closure_date', label: 'Closure Date', type: 'date', enteredBy: 'System', showRule: AND(NEEDS_PLAN, eq(F('action_status'), K('Closed'))), stampOnSubmitOf: 'action_status' },
   { key: 'mrd_reason', label: 'Reason for beyond MRD', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   // One decision column: on a point's action plan and timeline (a new point, or one not closed) or on its closure.

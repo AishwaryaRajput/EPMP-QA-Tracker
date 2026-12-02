@@ -31,8 +31,14 @@ export interface TableColumn {
    * then on; cleared again if the condition stops holding (e.g. the closure undone before it was submitted).
    */
   stampDateWhen?: ConditionNode
-  /** With FieldDefinition.lockSubmittedCells: filled after the row was submitted (open until it holds a value). */
+  /**
+   * Filled after the row was submitted (open until it holds a value and that is submitted): with
+   * FieldDefinition.lockSubmittedCells, and on a reviewed row (RowReview) even while it awaits or after its decision,
+   * e.g. a point's Action status "Closed". Once submitted it cannot be changed.
+   */
   fillAfterSubmit?: boolean
+  /** A timestamp the system writes when the filler submits the column named here (e.g. Closure date ← Action status). */
+  stampOnSubmitOf?: string
   key: string
   label: string
   /** 'file': the cell holds the name of a file attached in EPMP (e.g. re-inspection evidence). */

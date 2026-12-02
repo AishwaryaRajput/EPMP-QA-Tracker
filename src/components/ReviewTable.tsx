@@ -238,6 +238,17 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     if (editable && c.type === 'multiSelect') {
       return <MultiSelectCell value={v} options={c.options ?? []} compact label={c.label} onChange={(x) => setRowCell(i, c.key, x)} />
     }
+    // A single choice (e.g. Action status "Closed") is one button; pressed again before it is submitted, it is undone.
+    if (editable && c.type === 'dropdown' && c.options?.length === 1) {
+      const o = c.options[0]
+      const on = v === o
+      return (
+        <button type="button" onClick={() => setRowCell(i, c.key, on ? '' : o)} aria-pressed={on} aria-label={`${labelOf(c, r)}: ${o}`} data-testid="single-choice"
+          className={`whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold ${on ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>
+          {on ? `✓ ${o}` : `Mark ${o.toLowerCase()}`}
+        </button>
+      )
+    }
     if (editable && c.type === 'dropdown') {
       return (
         <select value={v ?? ''} onChange={(e) => setRowCell(i, c.key, e.target.value)} aria-label={c.label} className="w-full h-8 text-xs px-2 rounded border border-slate-300 bg-white font-medium focus:ring-1 focus:ring-blue-500">

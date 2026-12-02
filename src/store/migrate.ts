@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 116
+export const STORE_VERSION = 117
+// v117: Part inspection: Action Status (Closed) and Closure Date (submission time) after the action plan — reseeded.
 // v116: PPVT: an action's Closed On date is written by the system when the vendor marks it Closed — reseeded.
 // v115: PPVT: requirement and the MSIL PPVT quality C/M category per round — reseeded.
 // v114: PPVT: Vendor scope has no MSIL PPVT; the requirement is asked when either PPVT is not OK — reseeded.
