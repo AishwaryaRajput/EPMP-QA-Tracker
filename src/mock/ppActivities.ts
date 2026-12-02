@@ -171,7 +171,7 @@ export const PP_ACTIVITIES: ActivityDefinition[] = EPMP_ACTIVITIES.map((spec) =>
     // The vendor sees MSIL as one: no role names, no acceptances (item reviews take the same setting).
     outsideView: MSIL_VIEW,
     testScenarios: cfg?.testScenarios,
-    flow: anyVendor ? FLOW_VENDOR_PIC : FLOW_PIC
+    flow: cfg?.flow ?? (anyVendor ? FLOW_VENDOR_PIC : FLOW_PIC)
   }
 })
 

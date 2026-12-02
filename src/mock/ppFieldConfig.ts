@@ -8,7 +8,7 @@
  */
 import type { ActivityDefinition, ConditionNode, FieldDefinition, TestScenario, CalcSpec, ConditionalRule, DerivedRows, FieldOverride, FieldRule, NotifyOnChange, ReasonRemarkConfig, ActivityParameter, GroupReview, DeviationTrigger, PivotSummaryConfig, RowReview, ValidationRule, FieldSource, FieldType, TableColumn, TimelineTemplateEntry } from '../domain'
 import type { PersonaId } from '../store/personaStore'
-import { MPP1_CONFIG, PP9_CONFIG, CARRIED_ROW, NEEDS_PLAN_ROW, READY_ROW, POINT_ROW_STATUS, closureCalcs, closureCols, liveCopy, pointCols, pointStage, unsettledRow } from './ppRuleConfig'
+import { MPP1_CONFIG, PP9_CONFIG, CARRIED_ROW, NEEDS_PLAN_ROW, READY_ROW, POINT_ROW_STATUS, closureCols, liveCopy, pointStage, unsettledRow } from './ppRuleConfig'
 import { EPMP_ACTIVITIES } from './epmpFields'
 import { AND, MRD, OR, TODAY, anyRow, blank, eq, filled, ge, gt, le, lt, F, K, ne, val } from '../domain/ruleDsl'
 
@@ -121,6 +121,8 @@ export interface PpActivityConfig {
   showApplicability?: boolean
   /** The whole form is read-only once this holds (ActivityDefinition.lockWhen). */
   lockWhen?: ConditionNode
+  /** The activity's approval flow (default: Vendor → PIC when the vendor fills a field, else PIC alone). */
+  flow?: import('../domain').ApprovalFlow
 }
 
 /** Hide the field unless `key` equals `value` (several of these combine as AND). */
@@ -550,15 +552,15 @@ const PP6: PpFieldSpec[] = [
   { k: 'actual_end_date', l: 'Actual end date', t: 'date', by: 'PIC' }
 ]
 
-const AUDIT_ROUND = eq(F('round'), F('audit_current_round'))
-/** Back to the vendor: a plan or a closure owed on an observation of the current round. */
-const AUDIT_VENDOR_NEEDED = AND(eq(F('audit_case_status'), K('Open')), OR(gt(F('audit_pic_waiting'), K(0)), gt(F('audit_closure_waiting'), K(0))))
-// ── MPP05 · Process audit status ─────────────────────────────────────────────────────────────────────────────────
-// Applicability is set on the Applicability screen (shown on the form; No hides the rest). The PIC enters the audit
-// dates and OK / NG in EPMP (ENOVIA is not relied on yet); Completed / Pending follows the actual date. On NG the Vendor
-// adds one row per NG observation (action plan, target date, delay reason when the target is after the MRD); the PIC
-// accepts or rejects each row (a rejection returns it to the Vendor); once accepted the Vendor enters the closure date.
-// The PIC writes the NG observations (adds the rows); the Vendor answers each with an action plan and target date.
+// ── MPP05 · Process audit status (client, Dec 2): one shared screen, no rounds ────────────────────────────────────
+// The PIC fills the audit (planned and actual date, OK / NG). OK: the PIC closes the activity; the vendor is not
+// involved. NG: the PIC adds the observations (each one goes to the vendor at once); the vendor gives each its action
+// plan and target date and sends it to MSIL; the PIC approves or rejects the plan (rejected: back to the vendor). In
+// parallel the vendor marks each action Closed (the closure date is the time it is submitted). Once every observation
+// has its plan approved and its action closed, the PIC closes the activity.
+/** An observation is addressed: its plan approved by the PIC and its action closed by the vendor. */
+const OBS_ADDRESSED = AND(eq(F('pic_decision'), K('Accept')), eq(F('action_status'), K('Closed')))
+const OBS_STATUSES = ['Awaiting plan', 'Plan rejected', 'Awaiting MSIL', 'Plan approved', 'Closed']
 const MPP5: PpFieldSpec[] = [
   // SAP defect report (integrated table): the latest 10 defects of parts with the same part name, lessons-learnt columns.
   { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: { table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10 } },
@@ -569,60 +571,49 @@ const MPP5: PpFieldSpec[] = [
     calc: { rules: [{ when: filled(F('audit_actual_date')), value: val('Completed') }], else: val('Pending') }
   },
   { k: 'audit_status', l: 'Audit status', t: 'dropdown', o: ['OK', 'NG'], by: 'PIC', vendor: true, dash: true, list: true },
-  // Rounds: re-audit n opens round n + 1, which holds round n's observations carried for closure, plus new ones.
-  ...closureCalcs({ table: 'ng_observations', host: 're_audit', p: 'audit_', plan: 'action_plan', date: 'target_date', round: AUDIT_ROUND, actual: 'actual_date' }),
-  { k: 'audit_next_target', l: 'Next re-audit target date', t: 'date', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'max', sources: [{ table: 'ng_observations', column: 'target_date' }], where: AND(AUDIT_ROUND, ne(F('pic_judgment'), K('Accept'))) } } },
+  // Observations: how many, how many addressed; the next observation number.
+  { k: 'audit_obs_count', l: 'Observations', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'ng_observations' }] } } },
+  { k: 'audit_obs_open', l: 'Observations not addressed', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'ng_observations' }], where: { op: 'OR', items: [ne(F('pic_decision'), K('Accept')), ne(F('action_status'), K('Closed'))] } } } },
+  { k: 'audit_next_point_no', l: 'Next observation number', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'math', op: '+', left: F('audit_obs_count'), right: K(1) } } },
+  // OK, or NG with every observation addressed: Closed (the PIC closes the activity); NG otherwise: Open.
   {
-    // The result from the observations: once re-audited, OK when MSIL closed every observation of the latest round.
-    k: 'audit_result', l: 'Audit result', t: 'dropdown', o: ['OK', 'NG'], by: 'System', src: 'calculated', vendor: true, dash: true, list: true, hidden: true,
-    calc: { rules: [{ when: AND(gt(F('audit_host_rows'), K(0)), gt(F('audit_round_points'), K(0)), eq(F('audit_round_unclosed'), K(0)), eq(F('audit_pending_any'), K(0)), eq(F('audit_host_missing'), K(0))), value: val('OK') }, { when: gt(F('audit_host_rows'), K(0)), value: val('NG') }, { when: filled(F('audit_status')), value: { kind: 'operand', operand: F('audit_status') } }], else: val('') }
+    k: 'audit_case_status', l: 'Audit case status', t: 'dropdown', o: ['Open', 'Closed'], by: 'System', src: 'calculated', vendor: true, dash: true, list: true, hidden: true,
+    calc: { rules: [{ when: eq(F('audit_status'), K('OK')), value: val('Closed') }, { when: AND(eq(F('audit_status'), K('NG')), gt(F('audit_obs_count'), K(0)), eq(F('audit_obs_open'), K(0))), value: val('Closed') }, { when: eq(F('audit_status'), K('NG')), value: val('Open') }], else: val('') }
   },
-  { k: 'audit_case_status', l: 'Audit case status', t: 'dropdown', o: ['Open', 'Closed'], by: 'System', src: 'calculated', dash: true, list: true, hidden: true, calc: { rules: [{ when: eq(F('audit_result'), K('OK')), value: val('Closed') }, { when: eq(F('audit_result'), K('NG')), value: val('Open') }], else: val('') } },
   {
-    k: 'ng_observations', l: 'NG observations (one row per observation)', t: 'table', by: 'Vendor', val: true, addRowsBy: ['PIC'], groupRowsBy: 'round',
-    frules: [{ when: eq(F('audit_status'), K('NG')), action: 'show' }],
+    k: 'ng_observations', l: 'NG observations', t: 'table', by: 'Vendor', val: true, addRowsBy: ['PIC'],
+    frules: [{ when: eq(F('audit_status'), K('NG')), action: 'show' }, { when: eq(F('audit_status'), K('NG')), action: 'makeMandatory' }],
     rowNoun: 'observation',
     cols: [
-      { key: 'round', label: 'Round', type: 'number', enteredBy: 'System', autoFill: { from: 'field', key: 'audit_current_round' } },
-      ...pointCols('audit_next_point_no'),
+      { key: 'point_no', label: '#', type: 'number', enteredBy: 'System', autoFill: { from: 'field', key: 'audit_next_point_no' } },
       { key: 'raised_by', label: 'Raised by', type: 'text', enteredBy: 'System', autoFill: { from: 'author' } },
-      { key: 'observation', label: 'NG observation', type: 'longText', required: true, enteredBy: 'PIC', lockRule: CARRIED_ROW },
-      ...closureCols(),
-      { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
-      { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
-      // Only when the target date is after the (OTOP) MRD.
-      { key: 'delay_reason', label: 'Delay reason (target date after MRD)', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN_ROW, gt(F('target_date'), MRD)), requiredRule: AND(NEEDS_PLAN_ROW, gt(F('target_date'), MRD)) },
-      { key: 'pic_decision', label: 'PIC decision', type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
+      { key: 'obs_status', label: 'Status', type: 'dropdown', options: OBS_STATUSES, enteredBy: 'System',
+        calc: { rules: [
+          { when: OBS_ADDRESSED, value: val('Closed') },
+          { when: eq(F('pic_decision'), K('Accept')), value: val('Plan approved') },
+          { when: ge(F('_stage'), K(0)), value: val('Awaiting MSIL') },
+          { when: filled(F('pic_remark')), value: val('Plan rejected') }
+        ], else: val('Awaiting plan') } },
+      { key: 'observation', label: 'NG observation', type: 'longText', required: true, enteredBy: 'PIC' },
+      { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', required: true },
+      { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', required: true },
+      // Only when the target date is after the MRD.
+      { key: 'delay_reason', label: 'Delay reason (target date after MRD)', type: 'longText', enteredBy: 'Vendor', showRule: gt(F('target_date'), MRD), requiredRule: gt(F('target_date'), MRD) },
+      // The vendor closes the action whenever it is done, also while the PIC decides the plan; fixed once submitted.
+      { key: 'action_status', label: 'Action Status', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', fillAfterSubmit: true },
+      { key: 'closure_date', label: 'Closure Date', type: 'date', enteredBy: 'System', showRule: eq(F('action_status'), K('Closed')), stampOnSubmitOf: 'action_status' },
+      { key: 'pic_decision', label: 'PIC Decision for Action Plan', type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
     ],
     rowReview: {
-      stages: [pointStage()],
-      // Accepted plans lead to the re-audit, not to approval; the PIC adds observations at any time.
+      stages: [{ role: 'PIC', decisionColumn: 'pic_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_remark'], commentColumn: 'pic_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }] }],
+      // The PIC closes the activity once every observation is addressed (not on the plans alone).
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
-      // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
       fillerEditsWhilePending: true
     },
-    rowStatus: POINT_ROW_STATUS
-  },
-  {
-    // Re-audit n (by the PIC, due on the round's latest target date) opens round n + 1 and carries the open observations.
-    k: 're_audit', l: 'Re-audit', t: 'table', by: 'PIC', maxRows: 1, lockEarlierRows: true, alwaysEditable: true, rowNoun: 're-audit', vendor: true,
-    showUnderGroupsOf: 'ng_observations', groupOffset: 1,
-    groupTitles: { first: 'Re-audit', next: 'Re-audit' },
-    nextRow: {
-      // A new target date accepted opens it; observations given one later join it (client, Nov 28).
-      when: AND(eq(F('audit_case_status'), K('Open')), gt(F('audit_round_ready'), K(0))),
-      keepWhile: gt(F('audit_prev_round_ready'), K(0)),
-      carry: { table: 'ng_observations', roundColumn: 'round', when: READY_ROW('action_plan', 'target_date'), keep: ['point_no', 'raised_by', 'observation'], fromColumn: 'carried', copy: liveCopy('target_date'), join: true, hostTarget: { column: 'target_date', from: 'pt_due' } }
-    },
-    earlierRowsOpenUntilDone: true,
-    cols: [
-      { key: 'target_date', label: 'Re-audit target date', type: 'date', enteredBy: 'System', autoFill: { from: 'field', key: 'audit_next_target' } },
-      { key: 'actual_date', label: 'Re-audit actual date', type: 'date', enteredBy: 'PIC' }
-    ],
-    frules: [{ when: filled(F('re_audit')), action: 'show' }]
+    rowStatus: { column: 'obs_status', tones: { 'Awaiting plan': 'neutral', 'Plan rejected': 'warning', 'Awaiting MSIL': 'accent', 'Plan approved': 'accent', Closed: 'success' } }
   }
 ]
 
@@ -999,8 +990,11 @@ export const PP_FIELD_CONFIG: Record<string, PpActivityConfig> = {
   'mpp-11': { fields: asDataOnly(sheetFields('mpp-11')) },
   'mpp-5': {
     fields: MPP5, showApplicability: true,
-    sendBackWhen: { when: AUDIT_VENDOR_NEEDED, comment: 'Process audit NG: give the action plan and target date for each open observation, or your closure comment and judgment for each carried one, then submit.' },
-    approveWhen: ne(F('audit_case_status'), K('Open'))
+    // The PIC fills the audit and closes the activity; the vendor works on the observations on the same screen.
+    flow: { steps: [{ stepIndex: 0, role: 'PIC', label: 'PIC: audit and closure', allowedOutcomes: ['Approve', 'Edit'] }] },
+    // OK, or NG with every observation's plan approved and action closed.
+    approveWhen: eq(F('audit_case_status'), K('Closed')),
+    approveHint: 'Close it once the audit is OK, or every NG observation has its plan approved and its action closed.'
   },
   // Homologation marking confirmation: same configuration under MPP and under SOP (camera inspection).
   'mpp-7': HOMOLOG_CONFIG,

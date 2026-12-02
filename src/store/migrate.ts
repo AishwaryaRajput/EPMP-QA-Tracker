@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 118
+export const STORE_VERSION = 119
+// v119: Process Audit: PIC-first shared screen, no rounds; OK closes it; NG observations planned and closed by the vendor — reseeded.
 // v118: Process Audit: link to the SAP defect report (latest 10 of the same part name, lessons-learnt columns) — reseeded.
 // v117: Part inspection: Action Status (Closed) and Closure Date (submission time) after the action plan — reseeded.
 // v116: PPVT: an action's Closed On date is written by the system when the vendor marks it Closed — reseeded.

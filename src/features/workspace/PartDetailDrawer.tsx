@@ -488,6 +488,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const loopBlock = useMemo(() => openLoopMessage(activity, calculatedValues, extra), [activity, calculatedValues, extra])
   // "Approve only when …" (ActivityDefinition.approveWhen), e.g. not while the case is still open.
   const canApprove = useMemo(() => approveAllowed(activity, localValues, extra), [activity, localValues, extra])
+  // A one-step flow of this role with an approval condition (ActivityDefinition.approveWhen): Submit = close it.
+  const closesOnSubmit = activity.flow.steps.length === 1 && activity.flow.steps[0].role === currentPersona && !!activity.approveWhen && canApprove
   // For this role's own Submit: loops it sends with the form (and loops already with the reviewer) do not hold it up.
   const submitLoopBlock = useMemo(() => openLoopMessage(activity, calculatedValues, extra, currentPersona, true), [activity, calculatedValues, extra, currentPersona])
   const submitBlockReason = useMemo(() => {
@@ -558,6 +560,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     if (!persist(finalValues)) return
     sendLoopsWithForm()
     transitionEntryState(entryId, 'Submit', undefined, currentPersona)
+    // One role fills and approves (e.g. Process audit): once it may be approved, its submit closes the activity.
+    if (closesOnSubmit) transitionEntryState(entryId, 'Approve', 'Closed by the PIC', currentPersona)
   }
   // The latest submit (fresh values and state) for the delay pop-up to call once the reason is given.
   useEffect(() => {
@@ -1737,7 +1741,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
             <div className="space-y-1">
               <div className="flex gap-2">
                 <Button variant="secondary" size="sm" onClick={handleSave}>Save draft</Button>
-                <Button variant="primary" size="sm" onClick={handleSubmit} disabled={!!submitBlockReason}>Submit</Button>
+                <Button variant="primary" size="sm" onClick={handleSubmit} disabled={!!submitBlockReason}>{closesOnSubmit ? 'Close activity' : 'Submit'}</Button>
               </div>
               {submitBlockReason && (
                 <p className="text-[10.5px] text-rose-600 font-medium">{submitBlockReason}</p>
