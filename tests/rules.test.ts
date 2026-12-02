@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 111)
+  assert.equal(STORE_VERSION, 112)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1017,8 +1017,11 @@ t('PPVT Confirmation (client, Dec 2): Total / Capacity / Overall per row; scope 
   assert.deepEqual(sees('PIC', { scope: 'Vendor scope', vendor_ppvt: [ng], msil_ppvt: [ng] }), ['scope', 'vendor_ppvt', 'msil_ppvt', 'msil_requirement', 'pic_current_status'])
   assert.deepEqual(sees('PIC', { scope: 'Vendor scope', vendor_ppvt: [ok], msil_ppvt: [ok] }), ['scope', 'vendor_ppvt', 'msil_ppvt', 'pic_current_status', 'closure_comments'], 'all OK: no requirement; closure comments')
   const req = def.fields.find((f) => f.key === 'msil_requirement')!
-  assert.equal(req.showUnderGroupsOf, 'vendor_ppvt', 'one requirement per vendor round')
-  for (const k of ['requirement', 'current_status']) assert.equal(req.columns!.find((c) => c.key === k)!.hiddenFromVendor, true, k)
+  // Its own cards per round, after the MSIL PPVT; no Current Status column.
+  assert.equal(req.showUnderGroupsOf, undefined)
+  assert.ok(def.fields.findIndex((f) => f.key === 'msil_requirement') > def.fields.findIndex((f) => f.key === 'msil_ppvt'))
+  assert.equal(req.columns!.find((c) => c.key === 'current_status'), undefined)
+  assert.equal(req.columns!.find((c) => c.key === 'requirement')!.hiddenFromVendor, true)
   assert.deepEqual(def.flow!.steps.map((x) => x.role), ['Vendor', 'PIC', 'SIC'])
 })
 t('v73 migration: OT status in rounds — the old loops become round-1 reason rows, an accepted loop\'s actual becomes revised OT target date 1', () => {
@@ -2106,4 +2109,31 @@ t('PPVT: the C/M categories are the PIC\'s in the Vendor PPVT (hidden from the v
     assert.deepEqual([col('vendor_ppvt', k)?.enteredBy, col('vendor_ppvt', k)?.hiddenFromVendor], ['PIC', true], k)
     assert.equal(col('msil_ppvt', k), undefined, `no ${k} in the MSIL PPVT`)
   }
+})
+
+t('PPVT: once submitted, the vendor\'s entries stay as submitted; only cells not filled yet stay open; the latest row opens again when the form is back with the vendor', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const { stampSubmittedCells, cellSubmitted } = await import('../src/engine')
+  const vp = def.fields.find((f) => f.key === 'vendor_ppvt')!
+  assert.equal(vp.lockSubmittedCells, true)
+  const r = { current_volume: 500, capacity_observed: 440, ppvt_actual_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10', capacity_cm_category: 'PIC value' }
+  const sent = stampSubmittedCells(def, { vendor_ppvt: [r] }, 'Vendor').vendor_ppvt[0]
+  assert.ok(sent._sent.includes('capacity_action_plan') && sent._sent.includes('current_volume'))
+  assert.ok(!sent._sent.includes('capacity_cm_category'), 'the PIC\'s cells are not the vendor\'s')
+  assert.ok(!sent._sent.includes('capacity_action_status'), 'a closure cell is filled after the submit')
+  assert.ok(sent._sent.includes('other_volume'), 'a measurement left blank is submitted too')
+  assert.equal(stampSubmittedCells(def, { vendor_ppvt: [{}] }, 'Vendor').vendor_ppvt[0]._sent, undefined, 'an empty new round is not submitted')
+  // With the PIC: submitted cells read-only, blank ones (closure) open.
+  assert.equal(cellSubmitted(vp, 'capacity_action_plan', sent, 0, 1, 'Submitted'), true)
+  assert.equal(cellSubmitted(vp, 'capacity_action_status', sent, 0, 1, 'Submitted'), false)
+  // The PIC sends it back for correction: the latest row opens again; an earlier round stays as submitted.
+  const { reopenSubmittedCells } = await import('../src/engine')
+  const back = reopenSubmittedCells(def, { vendor_ppvt: [sent, { ...sent }] }).vendor_ppvt
+  assert.deepEqual([cellSubmitted(vp, 'capacity_action_plan', back[0]), cellSubmitted(vp, 'capacity_action_plan', back[1])], [true, false])
+  // A send-back by the system (delay reason owed, a new round) keeps it locked.
+  assert.equal(cellSubmitted(vp, 'capacity_action_plan', sent, 0, 1, 'Sent back'), true)
+  // Closing the action later: stamped on that save too.
+  const later = stampSubmittedCells(def, { vendor_ppvt: [{ ...sent, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-08' }] }, 'Vendor').vendor_ppvt[0]
+  assert.ok(later._sent.includes('capacity_action_status') && later._sent.includes('capacity_closed_on'))
+  assert.equal(stampSubmittedCells(def, { vendor_ppvt: [sent] }, 'Vendor').vendor_ppvt[0], sent, 'nothing new: same row')
 })

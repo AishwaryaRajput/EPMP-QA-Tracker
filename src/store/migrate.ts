@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 111
+export const STORE_VERSION = 112
+// v112: PPVT: the vendor's submitted entries stay as submitted (lockSubmittedCells); Requirement in its own cards after the MSIL PPVT, no Current Status — reseeded.
 // v111: PPVT per the client's flow (Dec 2): MSIL PPVT always; both OK → PIC closes (no SIC); Re-PPVT both / CMV vendor only / OK As It Is → SIC — reseeded.
 // v110: PPVT: C/M categories are the PIC's (Vendor PPVT, hidden from the vendor), none in the MSIL PPVT; no requirement when all PPVTs are OK — reseeded.
 // v109: PPVT Confirmation: the vendor's cycle cards are "Vendor PPVT" / "Re-Vendor PPVT n" — reseeded.

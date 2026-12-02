@@ -984,6 +984,52 @@ export function earlierRowOpen(field: FieldDefinition, row: Record<string, any> 
 }
 
 /**
+ * FieldDefinition.lockSubmittedCells: records, on each row, the cells of `persona` (they are submitted now): all of them,
+ * except fill-after-submit columns still blank (TableColumn.fillAfterSubmit).
+ * Returns the same object when nothing changes.
+ */
+export function stampSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, persona: string): Record<string, any> {
+  let out = values
+  for (const f of def.fields) {
+    if (!f.lockSubmittedCells || f.type !== 'table' || !Array.isArray(values[f.key])) continue
+    const mine = (f.columns ?? []).filter((c) => (c.enteredBy ?? f.enteredBy) === persona && !c.calc && !c.autoFill)
+    let changed = false
+    const rows = (values[f.key] as Record<string, any>[]).map((r) => {
+      const had: string[] = Array.isArray(r?._sent) ? r._sent : []
+      // A row with nothing of this role in it (e.g. a new round just opened) is not submitted yet.
+      if (!mine.some((c) => !isBlank(r?.[c.key]))) return r
+      // Every cell of this role is submitted, filled or not; a fill-after-submit column only once it is filled.
+      const add = mine.filter((c) => (!c.fillAfterSubmit || !isBlank(r?.[c.key])) && !had.includes(c.key)).map((c) => c.key)
+      if (!add.length) return r
+      changed = true
+      return { ...r, _sent: [...had, ...add] }
+    })
+    if (changed) out = { ...out, [f.key]: rows }
+  }
+  return out
+}
+/**
+ * FieldDefinition.lockSubmittedCells: is this cell one its role already submitted (read-only now)? A reviewer's send-back
+ * for correction opens the latest row again (reopenSubmittedCells); the system's own send-backs (a new round, a delay
+ * reason owed) do not.
+ */
+export function cellSubmitted(field: FieldDefinition, key: string, row: Record<string, any> | undefined, _index?: number, _rowCount?: number, _entryState?: string): boolean {
+  return !!field.lockSubmittedCells && Array.isArray(row?._sent) && row!._sent.includes(key)
+}
+/** A reviewer sent the form back for correction: the latest row of each lockSubmittedCells table can be changed again. */
+export function reopenSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>): Record<string, any> {
+  let out = values
+  for (const f of def.fields) {
+    const rows = values[f.key]
+    if (!f.lockSubmittedCells || !Array.isArray(rows) || !rows.length || !Array.isArray(rows[rows.length - 1]?._sent)) continue
+    const { _sent, ...last } = rows[rows.length - 1]
+    void _sent
+    out = { ...out, [f.key]: [...rows.slice(0, -1), last] }
+  }
+  return out
+}
+
+/**
  * nextRow.carry.join: items of round k that meet the carry condition after round k + 1 opened (another point's new
  * timeline accepted later) join round k + 1; and with `hostTarget`, each started row's target is the latest of its
  * round's items (e.g. the re-inspection target date = the latest timeline of the points in it). Same values back when

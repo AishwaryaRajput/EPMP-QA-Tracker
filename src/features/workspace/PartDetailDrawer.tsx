@@ -6,7 +6,7 @@ import { picLabel } from '../../domain/people'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { ActivityDefinition, FieldDefinition, ActivityEntry, TemplateRow, PartRecord, GroupReview } from '../../domain'
 import type { RuleExtra } from '../../engine'
-import { earlierRowOpen, resolveEnteredBy } from '../../engine/rules'
+import { earlierRowOpen, resolveEnteredBy, stampSubmittedCells } from '../../engine/rules'
 import { makeEntryId } from '../../domain'
 import { MAIN_PART_CLS, bundledPartsOf, mainPartOf } from '../../domain/bundling'
 import { showDate } from '../../components/showDate'
@@ -453,7 +453,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   function handleSave() {
     if (!validateForm()) return
     handOverToFiller()
-    if (!persist(localValues)) return
+    // A save while the form is with the reviewer goes to them at once: what it fills counts as submitted.
+    const withReviewer = !!entry && entry.validationState !== 'Draft' && entry.validationState !== 'Sent back' && !vendorTurn
+    if (!persist(withReviewer ? stampSubmittedCells(activity, localValues, currentPersona) : localValues)) return
     // Once the form itself is submitted / approved there is no Submit left, so Save sends the role's loops instead.
     if (entry && entry.validationState !== 'Draft' && entry.validationState !== 'Sent back') sendLoopsWithForm()
     const ed = activity.deviation ? String(localValues[activity.deviation.edocField] ?? '').trim() : ''
@@ -548,7 +550,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     if (!validateForm()) return
     // The history of each row going (back) to review names what the filler changed since the stored values.
     handOverToFiller()
-    const finalValues = startReview(activity, localValues, entry?.values)
+    // What this role fills is submitted now: those cells stay as submitted (FieldDefinition.lockSubmittedCells).
+    const finalValues = stampSubmittedCells(activity, startReview(activity, localValues, entry?.values), currentPersona)
     if (!persist(finalValues)) return
     sendLoopsWithForm()
     transitionEntryState(entryId, 'Submit', undefined, currentPersona)

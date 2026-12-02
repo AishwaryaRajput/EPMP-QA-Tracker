@@ -4,12 +4,12 @@
  * settings are used, so every part of it can be opened and changed in the Builder.
  *
  * Rounds, one card each:
- *  1. The Vendor does its PPVT (Vendor PPVT): volumes, Total (calculated), capacity observed, date, Capacity status
+ *  1. The Vendor does its PPVT (Vendor PPVT); once submitted it stays as submitted (only cells not filled yet stay open): volumes, Total (calculated), capacity observed, date, Capacity status
  *     (calculated), Quality status, Overall PPVT status (calculated); NG → issue, action plan and target date, which the
  *     vendor later marks closed (late = delay with a reason). The PIC classifies the C/M categories (hidden from the vendor).
  *  2. The PIC marks the scope (mandatory) and does the MSIL PPVT (the same measurements, cards of its own).
  *  3. Both OK → the PIC puts closure comments and closes the activity; no SIC approval.
- *     Anything NG → the PIC's requirement (in that round's Vendor PPVT card):
+ *     Anything NG → the PIC's requirement (its own card per round, after the MSIL PPVT):
  *       - Re-PPVT → a new round of both the Vendor PPVT and the MSIL PPVT;
  *       - Counter Measure Verification → a new round of the Vendor PPVT only;
  *       - OK As It Is → no new round; the PIC closes it with comments and it goes to the SIC for approval.
@@ -31,7 +31,7 @@ const CAP_CM = ['1.Additional Facility Installed', '2.Additional Working Hours b
 const QUAL_CM = ['Part Correction', 'Process Correction', 'Both']
 
 /**
- * A vendor action against its target date (capacity or quality countermeasure): the vendor marks it Closed with the date
+ * A vendor action against its target date (capacity or quality countermeasure): blank while open; the vendor marks it Closed with the date
  * it closed; the system shows where it stands (Open / Delayed / Closed on time / Closed late). Not closed by the target
  * date, or closed after it: a delay, and the vendor gives the reason for delay (with a remark).
  */
@@ -41,8 +41,8 @@ const actionCols = (p: 'capacity' | 'quality', label: string, ng: ConditionNode)
   const closed = eq(status, K('Closed'))
   const delayed = oneOf(F(`${p}_action_state`), ['Delayed', 'Closed late'])
   return [
-    { key: `${p}_action_status`, label: `${label} Action Status`, type: 'dropdown', options: ['Open', 'Closed'], showRule: AND(ng, filled(target)) },
-    { key: `${p}_closed_on`, label: `${label} Action Closed On`, type: 'date', showRule: AND(ng, closed), requiredRule: AND(ng, closed) },
+    { key: `${p}_action_status`, fillAfterSubmit: true, label: `${label} Action Status`, type: 'dropdown', options: ['Closed'], showRule: AND(ng, filled(target)) },
+    { key: `${p}_closed_on`, fillAfterSubmit: true, label: `${label} Action Closed On`, type: 'date', showRule: AND(ng, closed), requiredRule: AND(ng, closed) },
     {
       key: `${p}_action_state`, label: `${label} Action Delay Status`, type: 'dropdown', options: ACTION_STATES, enteredBy: 'System', showRule: AND(ng, filled(target)),
       calc: {
@@ -55,8 +55,8 @@ const actionCols = (p: 'capacity' | 'quality', label: string, ng: ConditionNode)
         else: val('')
       }
     },
-    { key: `${p}_delay_reason`, label: `${label} Reason for Delay`, type: 'dropdown', optionsFrom: 'delay-reasons', showRule: AND(ng, delayed), requiredRule: AND(ng, delayed) },
-    { key: `${p}_delay_remark`, label: `${label} Delay Remark`, type: 'longText', showRule: AND(ng, delayed), requiredRule: AND(ng, delayed) }
+    { key: `${p}_delay_reason`, fillAfterSubmit: true, label: `${label} Reason for Delay`, type: 'dropdown', optionsFrom: 'delay-reasons', showRule: AND(ng, delayed), requiredRule: AND(ng, delayed) },
+    { key: `${p}_delay_remark`, fillAfterSubmit: true, label: `${label} Delay Remark`, type: 'longText', showRule: AND(ng, delayed), requiredRule: AND(ng, delayed) }
   ]
 }
 /** The row still has a capacity / quality action that is not closed: its cycle stays open for the vendor. */
@@ -115,6 +115,8 @@ const fields: FieldDefinition[] = [
     // close an action whenever it is done, also while the form is with the PIC.
     earlierRowsOpenWhile: ACTION_OPEN,
     alwaysEditable: true,
+    // Once submitted, the vendor's entries stay as submitted; only cells not filled yet stay open (closure, delay reason).
+    lockSubmittedCells: true,
     // Re-PPVT or Counter Measure Verification: a new round for the vendor (a blank requirement starts nothing).
     nextRow: { when: oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']), sendBack: 'Next verification round: repeat the PPVT and enter the fresh results.' }
   },
@@ -130,16 +132,14 @@ const fields: FieldDefinition[] = [
     // Re-PPVT only: a new round for MSIL too (Counter Measure Verification repeats the vendor's PPVT alone).
     nextRow: { when: eq(F(NEXT), K('Vendor and MSIL')) }
   },
-  // Each round: the PIC's requirement, status and countermeasure dates, inside the Vendor PPVT card of that round (every
-  // new round has one; the MSIL PPVT repeats only on Re-PPVT).
+  // Each round: the PIC's requirement and countermeasure dates, in cards of its own after the MSIL PPVT.
   {
     ...base, key: 'msil_requirement', label: 'Re-PPVT/ Countermeasure Verification/ OK As it Is', type: 'table', enteredBy: 'PIC',
-    section: 'Verification cycles', showUnderGroupsOf: 'vendor_ppvt', groupOffset: 0,
+    section: 'Verification cycles', groupTitles: { first: 'Requirement', next: 'Requirement' },
     // Asked only when something is not OK (both PPVTs judged); a requirement given in an earlier round stays shown.
     rules: [{ action: 'show', when: OR(eq(F('all_ok'), K('No')), gt(F('requirements_given'), K(0))) }],
     columns: [
       { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: ASKED },
-      { key: 'current_status', label: 'Current Status', type: 'longText', enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: ASKED },
       // Optional: a round may have no capacity (or quality) NG; the vendor gives each action's closed-on date anyway.
       { key: 'capacity_cm_actual_date', label: 'Actual Date of Capacity NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting() },
       { key: 'quality_cm_actual_date', label: 'Actual Date of Quality NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting() }

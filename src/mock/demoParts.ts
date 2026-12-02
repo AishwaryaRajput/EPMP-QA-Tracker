@@ -22,7 +22,7 @@ import type {
 } from '../domain'
 import { addDays, followsMainPart, getFilteredData, resolveInstanceDates, evaluateCalculatedFields, evaluateConditionalRules, getMilestoneMrd, rowsFromActivityTable, rowsFromCount } from '../engine'
 import { subTypeMrdKey } from '../domain/timelineCatalog'
-import { rowsToStart, ruleExtra } from '../engine/rules'
+import { rowsToStart, ruleExtra, stampSubmittedCells } from '../engine/rules'
 import { newRowFor } from '../engine/rowReview'
 import { sapTier2Rows } from './index'
 import { sampleIntakeAttrs } from './partIntakeFields'
@@ -825,21 +825,21 @@ const PPVT_DEMO_SAMPLES: PpvtSample[] = [
   // Vendor PPVT Both NG (600 vs 775; quality NG), MSIL PPVT capacity NG: the PIC's requirement is asked. The vendor's
   // actions are past their target dates: capacity explained, quality not yet (back to the vendor for the reason).
   { partNo: '31100-M74LD0', values: { scope: 'Vendor scope',
-    vendor_ppvt: [{ ...ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL }), capacity_action_status: 'Open', capacity_delay_reason: 'Others', capacity_delay_remark: 'Second shift operator training took a week longer.' }],
+    vendor_ppvt: [{ ...ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL }), capacity_delay_reason: 'Others', capacity_delay_remark: 'Second shift operator training took a week longer.' }],
     msil_ppvt: [msilRow(775, 640, '2026-10-12', 'OK')] }, state: 'Submitted', step: 1,
     history: () => [{ timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
   // Capacity NG on both → PIC: Re-PPVT → a new round for the vendor and MSIL; back with the vendor.
   { partNo: '35520-M68P00', values: { scope: 'Vendor scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 500, obs: 440, date: '2026-10-01', quality: 'OK' }, CAP), ...CAP_DONE('2026-11-08') }, {}],
     msil_ppvt: [msilRow(500, 450, '2026-10-03', 'OK'), {}],
-    msil_requirement: [{ requirement: 'Re-PPVT', current_status: 'Second shift planned from 20 Oct.' }, {}] }, state: 'Sent back',
+    msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }, state: 'Sent back',
     history: (pic) => [{ timestamp: '2026-10-02T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-05T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Re-PPVT.' }, { timestamp: '2026-10-05T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
   // Vendor quality NG, MSIL OK → PIC: Counter Measure Verification → the vendor's round 2 OK → all OK: the PIC closed
   // it with comments (no SIC).
   { partNo: '39100-M74F01', values: { scope: 'MSIL scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 600, obs: 650, date: '2026-09-26', quality: 'NG' }, QUAL), ...QUAL_DONE('2026-10-02') }, ppvtRow({ cur: 600, obs: 660, date: '2026-10-09', quality: 'OK' })],
     msil_ppvt: [msilRow(600, 655, '2026-09-28', 'OK')],
-    msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Fixture re-set on 2 Oct.', quality_cm_actual_date: '2026-10-02' }, {}],
+    msil_requirement: [{ requirement: 'Counter Measure Verification', quality_cm_actual_date: '2026-10-02' }, {}],
     closure_comments: 'Countermeasure verified; capacity and quality OK on both PPVTs.' }, state: 'Approved', step: 1,
     history: (pic) => [{ timestamp: '2026-09-27T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-10T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'All PPVTs OK.' }] },
   // Vendor PPVT OK, MSIL PPVT capacity NG: the PIC's requirement is asked.
@@ -849,13 +849,13 @@ const PPVT_DEMO_SAMPLES: PpvtSample[] = [
   { partNo: '71811-M82P00', values: { scope: 'MSIL scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 520, obs: 430, date: '2026-10-06', quality: 'OK' }, CAP), ...CAP_DONE('2026-11-06') }, {}],
     msil_ppvt: [msilRow(520, 540, '2026-10-08', 'OK')],
-    msil_requirement: [{ requirement: 'Counter Measure Verification', current_status: 'Verify the second shift at the vendor.' }, {}] }, state: 'Sent back',
+    msil_requirement: [{ requirement: 'Counter Measure Verification' }, {}] }, state: 'Sent back',
     history: (pic) => [{ timestamp: '2026-10-07T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-09T15:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Counter Measure Verification.' }, { timestamp: '2026-10-09T15:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
   // Quality NG on both → PIC: OK As It Is → closed by the PIC with comments; now with the SIC for approval.
   { partNo: '84701-M55R10', values: { scope: 'Vendor scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 1200, obs: 1300, date: '2026-10-02', quality: 'NG' }, QUAL), ...QUAL_DONE('2026-11-18', 'Others') }],
     msil_ppvt: [msilRow(1200, 1280, '2026-10-03', 'NG')],
-    msil_requirement: [{ requirement: 'OK As It Is', current_status: 'Rejection within the accepted limit for this part.' }],
+    msil_requirement: [{ requirement: 'OK As It Is' }],
     closure_comments: 'Accepted as it is: 3% rejection within limit; SIC to approve.' }, state: 'Submitted', step: 2,
     history: (pic) => [{ timestamp: '2026-10-04T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-11-20T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'OK As It Is.' }] }
 ]
@@ -886,6 +886,8 @@ function seedPpvt(entries: ActivityEntry[], parts: PartRecord[], actById: Map<st
       if (hidden.length === 0) break
       for (const f of hidden) delete values[f.key]
     }
+    // Submitted once: the vendor's filled cells stay as submitted (FieldDefinition.lockSubmittedCells).
+    if (s.state !== 'Draft') values = stampSubmittedCells(def, values, 'Vendor')
     const id = makeEntryId(row.id, part.partNo)
     const old = entries.find((e) => e.id === id)
     // Keep only the vendor-planning lines of the generic sample's history.

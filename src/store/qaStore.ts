@@ -40,7 +40,7 @@ import { syncArchetype } from '../domain/governance'
 import { mainPartOf } from '../domain/bundling'
 import { putBlob, deleteBlob, clearBlobs } from './docBlobs'
 import { newRowFor, startReview, reopenRows, rowStage } from '../engine/rowReview'
-import { resolveEnteredBy, detectNotifyChanges, toChange, groupSubmit, groupDecide, canDecideGroup, groupFieldKeys, groupsToRepeat, groupRepeat, rowsToStart, rowsToWithdraw, carryRows, joinRows, uncarryRows, rowRuleFor, sendBackDue, approveAllowed, ruleExtra, deviationRequired, overrideEvents, overrideNotices, fieldMissing, openLoopMessage } from '../engine/rules'
+import { reopenSubmittedCells, resolveEnteredBy, detectNotifyChanges, toChange, groupSubmit, groupDecide, canDecideGroup, groupFieldKeys, groupsToRepeat, groupRepeat, rowsToStart, rowsToWithdraw, carryRows, joinRows, uncarryRows, rowRuleFor, sendBackDue, approveAllowed, ruleExtra, deviationRequired, overrideEvents, overrideNotices, fieldMissing, openLoopMessage } from '../engine/rules'
 import { evaluateRules, validateSave, issuesForTouched } from '../engine/saveRules'
 import type { SaveIssue } from '../engine/saveRules'
 import { STORE_VERSION } from './migrate'
@@ -2074,6 +2074,11 @@ export const useQAStore = create<QAStoreState>()(
             if (action === 'Approve' && row && !approveAllowed(activity, entry.values, ruleContext(activity, row, part, entry, model))) return {}
           }
           let transitioned = transitionEntry(activity, entry, action, comment, currentPersona, actorName)
+          // A reviewer's send-back for correction: the filler's latest submitted row can be changed again.
+          if (action === 'Send back' && currentPersona && currentPersona !== 'System' && transitioned.validationState === 'Sent back') {
+            const reopened = reopenSubmittedCells(activity, transitioned.values ?? {})
+            if (reopened !== transitioned.values) transitioned = { ...transitioned, values: reopened }
+          }
           transitioned = { ...transitioned, history: foldSave(transitioned.history) }
           if (action === 'Submit' || transitioned.validationState === 'Submitted') {
             transitioned = { ...transitioned, values: startReview(activity, transitioned.values) }
@@ -2238,7 +2243,7 @@ export const useQAStore = create<QAStoreState>()(
     {
       name: 'qa-tracker-store',
       // Stale data is dropped, not migrated: a persisted state of an older version (the old target store was at v48) is
-      // discarded and the seeds are used. The v47 → v111 chain in ./migrate (migrateStore) is kept for the rules tests only.
+      // discarded and the seeds are used. The v47 → v112 chain in ./migrate (migrateStore) is kept for the rules tests only.
       version: STORE_VERSION,
       migrate: () => ({})
     }

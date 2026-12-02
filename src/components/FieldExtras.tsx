@@ -95,6 +95,8 @@ interface FormRowsProps {
   rowRule?: RowRule
   /** Editable cells; absent = read-only. */
   colEditable?: (c: Col) => boolean
+  /** A cell its role already submitted (FieldDefinition.lockSubmittedCells): read-only. */
+  cellSubmitted?: (c: Col, r: Record<string, any>, i: number) => boolean
   setCell?: (i: number, key: string, v: any) => void
   removeRow?: (i: number) => void
   /** Only this row (by index), e.g. one round inside its card: no "PPVT 2" heading of its own. */
@@ -110,7 +112,7 @@ const rowLocked = (field: FieldDefinition, i: number, n: number, row?: Record<st
  * that apply to that row are shown (a column whose row rule does not hold is left out, not shown as "—"). Calculated
  * (System) columns read as values. Same aria-labels as the grid, so either layout is filled the same way.
  */
-export function FormRows({ field, rows, rowRule, colEditable, setCell, removeRow, onlyRow }: FormRowsProps) {
+export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, setCell, removeRow, onlyRow }: FormRowsProps) {
   const cols = field.columns ?? []
   const noun = field.rowNoun ? field.rowNoun[0].toUpperCase() + field.rowNoun.slice(1) : 'Row'
   const many = onlyRow === undefined && (field.maxRows !== 1 || rows.length > 1)
@@ -137,7 +139,7 @@ export function FormRows({ field, rows, rowRule, colEditable, setCell, removeRow
                 const system = owner === 'System' || !!c.calc
                 // A cell's row lock (TableColumn.lockRule, e.g. the earlier dates are not in yet) keeps it read-only.
                 const cellLocked = !!c.lockRule && !!rowRule?.(c.lockRule, r)
-                const editable = !system && !!colEditable?.(c) && !!setCell && !rowLocked(field, i, rows.length, r, rowRule) && !cellLocked
+                const editable = !system && !!colEditable?.(c) && !!setCell && !rowLocked(field, i, rows.length, r, rowRule) && !cellLocked && !cellSubmitted?.(c, r, i)
                 const required = c.required || (c.requiredRule && rowRule?.(c.requiredRule, r))
                 const v = r[c.key]
                 const lockNote = cellLocked && !system && !!colEditable?.(c) && (v === undefined || v === null || v === '') ? c.lockMessage : undefined

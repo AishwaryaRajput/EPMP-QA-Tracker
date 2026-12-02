@@ -26,6 +26,8 @@ export type FieldType =
  * "Reason for acceptance" on rows the Vendor added); absent = same as the field's enteredBy.
  */
 export interface TableColumn {
+  /** With FieldDefinition.lockSubmittedCells: filled after the row was submitted (open until it holds a value). */
+  fillAfterSubmit?: boolean
   key: string
   label: string
   /** 'file': the cell holds the name of a file attached in EPMP (e.g. re-inspection evidence). */
@@ -594,6 +596,13 @@ export interface FieldDefinition {
    * capacity / quality action is not closed yet: its closure and delay reason can still be entered).
    */
   earlierRowsOpenWhile?: ConditionNode
+  /**
+   * For a `table` field: what a role has submitted stays as submitted. On its submit (and on a save while the form is
+   * with the reviewer) each row records that role's cells (`_sent`); they are then read-only for it, except on the latest
+   * row while the form is back with it for correction. Columns marked `fillAfterSubmit` stay open until filled (e.g. an
+   * action's closure and delay reason, given later).
+   */
+  lockSubmittedCells?: boolean
   /**
    * For a `table` field: a column whose value is each row's status (e.g. "Overdue", "Closed on time"), shown as a
    * coloured chip and counted in each round's header and on My Work. `onTime` / `late` = the values the on-time %
