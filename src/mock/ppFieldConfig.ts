@@ -563,7 +563,7 @@ const OBS_ADDRESSED = AND(eq(F('pic_decision'), K('Accept')), eq(F('action_statu
 const OBS_STATUSES = ['Awaiting plan', 'Plan rejected', 'Awaiting MSIL', 'Plan approved', 'Closed']
 const MPP5: PpFieldSpec[] = [
   // SAP defect report (integrated table): the latest 10 defects of parts with the same part name, lessons-learnt columns.
-  { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: { table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10 } },
+  { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', vendor: true, sapView: { table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10 } },
   { k: 'audit_planned_date', l: 'Audit planned date', t: 'date', by: 'PIC', vendor: true },
   { k: 'audit_actual_date', l: 'Audit actual date', t: 'date', by: 'PIC', vendor: true },
   {
