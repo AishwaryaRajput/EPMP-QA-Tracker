@@ -60,6 +60,7 @@ import {
   approveAllowed,
   fillAfterAcceptOpen,
   entryCellsOpen,
+  cellEditable,
   logPendingEdits,
   submitLateCells,
   lateCellsMissing,
@@ -527,6 +528,11 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const s = (activity.validationRules ?? []).find((r) => r.id === ruleId)?.scope
     return typeof s === 'object' ? s.tableField : undefined
   }
+  // A late cell (TableColumn.fillAfterSubmit) this role can still fill on some row, e.g. the vendor's Action Status.
+  const fillAfterSubmitOpen = useMemo(() => {
+    const rule = rowRuleFor(activity, calculatedValues, extra)
+    return reviewFields(activity).some((f) => (Array.isArray(localValues[f.key]) ? localValues[f.key] : []).some((r: Record<string, any>) => (f.columns ?? []).some((c) => c.fillAfterSubmit && cellEditable(f, c, r, currentPersona, entry?.validationState, rule))))
+  }, [activity, calculatedValues, extra, localValues, currentPersona, entry])
   // Late cells (TableColumn.fillAfterSubmit) given without another one they need on the same row.
   const lateMissing = useMemo(() => lateCellsMissing(activity, calculatedValues, rowRuleFor(activity, calculatedValues, extra)), [activity, calculatedValues, extra])
   const tableIssues = useMemo(() => {
@@ -1711,7 +1717,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
             <p className="text-xs text-[#047857] font-medium"><FbIcon name="check-circle" size={14} className="mr-1" />Entry approved</p>
           )}
 
-          {!isWaitingForVendor && !isPic && !canVendorEdit && !canPicEnter && entryState !== 'Approved' && !showReverseNa && (
+          {!isWaitingForVendor && !isPic && !canVendorEdit && !canPicEnter && entryState !== 'Approved' && !showReverseNa && !entryCellsOpen(activity, localValues, currentPersona, entry?.validationState) && !fillAfterSubmitOpen && (
             <p className="text-xs text-[var(--color-muted)]">
               Read-only — you are viewing as <strong>{currentPersona}</strong>.
             </p>

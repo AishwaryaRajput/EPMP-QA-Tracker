@@ -184,6 +184,9 @@ export function cellEditable(field: FieldDefinition, col: TableColumn, row: Row,
   if (rv?.fillerEditsWhilePending && rowStage(row, rv) >= 0 && (field.columns ?? []).some((c) => c.fillAfterSubmit)) return false
   // The Vendor's columns lock once the row is submitted, unless the table lets them keep updating a row still pending.
   if (rv && rowStage(row, rv) >= 0) return !!rv.fillerEditsWhilePending && rowStage(row, rv) < rv.stages.length
+  // A shared screen (the reviewer adds rows, each row is sent on its own, e.g. Process audit): a row not yet sent is
+  // the filler's to work on whatever the form's state (the PIC may have submitted the form already).
+  if (rv?.reviewerAddsRows && rv.sendEachRow) return true
   return entryState === undefined || entryState === 'Draft' || entryState === 'Sent back'
 }
 
@@ -430,6 +433,8 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
     if (!Array.isArray(next[f.key])) continue
     const before: Row[] = Array.isArray(prev?.[f.key]) ? prev![f.key] : []
     const entryCols = (f.columns ?? []).filter((c) => columnStage(rv, c.key) < 0 && c.enteredBy !== 'System' && !c.calc && !c.autoFill)
+    // The filler's own entry columns (not the late ones, e.g. Action Status, filled after the row is submitted).
+    const fillerCols = entryCols.filter((c) => (c.enteredBy ?? f.enteredBy) === f.enteredBy && !c.fillAfterSubmit && !c.fillAfterAccept)
     // Rows going (back) to review start clean: the reviewers decide again; the history stays in _log.
     if (only && only.field !== f.key) continue
     next[f.key] = next[f.key].map((r: Row, i: number) => {
@@ -437,6 +442,10 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
       if (only && !only.rows.includes(i)) return r
       // A row carried into a new round that nobody has worked on yet stays with its filler (nothing to review).
       if (r._carry && entryCols.every((c) => (Array.isArray(r._kept) && r._kept.includes(c.key)) || isBlank(r[c.key]))) return r
+      // A row the reviewer added (RowReview.reviewerAddsRows, e.g. the PIC's NG observation) waits for its filler: it
+      // goes to review only once the filler has given its part (e.g. the vendor's action plan), never on the
+      // reviewer's own submit.
+      if (rv.reviewerAddsRows && fillerCols.length && fillerCols.every((c) => isBlank(r[c.key]))) return r
       const o: Row = submitLate(f, { ...r, _stage: 0 }, at)
       for (const st of rv.stages) for (const k of stageColumnKeys(st)) delete o[k]
       const again = rowLog(r).length > 0 || !!r._note

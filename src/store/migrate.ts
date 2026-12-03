@@ -16,8 +16,9 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 122
-// v122: Process audit: the SAP lessons-learnt link is shown to the vendor too — reseeded.
+export const STORE_VERSION = 123
+// v123: Process audit: an observation the PIC adds stays with the vendor until it has a plan (also after the PIC submits); the vendor can always work on it — reseeded.
+// v122: Process audit: the SAP lessons-learnt link stays under "Fields I fill" (PIC only) — reseeded.
 // v121: Process audit: the vendor gives Closure Remarks with the Closed action status — reseeded.
 // v120: 20 more Process audit examples, all in PIC data entry (new Minda parts seeded for Process audit only) — reseeded.
 // v119: Process Audit: PIC-first shared screen, no rounds; OK closes it; NG observations planned and closed by the vendor — reseeded.
