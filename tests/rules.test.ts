@@ -2247,7 +2247,12 @@ t('Process Audit: link to the SAP defect report — latest 10 defects of the sam
   const { SAP_DEFECT_COLUMNS, SAP_DEFECT_SAMPLE } = await import('../src/mock/sapDefects')
   const def = SEED_ACTIVITIES.find((a) => a.id === 'mpp-5')!
   const f = def.fields.find((x) => x.sapView)!
-  assert.deepEqual(f.sapView, { table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10 })
+  assert.deepEqual(f.sapView, {
+    table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10,
+    addTo: { table: 'ng_observations', column: 'observation', fromColumns: ['counter_measure_occurrence', 'countermeasure_outflow'], refColumn: 'sap_ref', by: 'PIC' },
+    mark: { label: 'Implemented', on: 'Implemented', off: 'Not implemented', by: 'PIC' }
+  })
+  assert.equal(f.hiddenFromVendor ?? !f.visibleTo?.includes('Vendor' as never), true, 'PIC only')
   // The report's columns marked "Lessons Learnt" in row 1, in its order.
   assert.deepEqual(SAP_DEFECT_COLUMNS.filter((c) => c.lessonsLearnt).map((c) => c.label), ['Problem Date', 'Vendor Code', 'Vendor Name', 'Responsibility', 'Occurence At', 'Defect From Shop', 'Problem Details', 'Root Cause Occurence', 'Counter Measure Occurrence', 'Root Cause Outflow', 'Countermeasure Outflow', 'Management Reasons', 'Key Technical Reasons'])
   assert.equal(SAP_DEFECT_SAMPLE.length, 10)
@@ -2257,5 +2262,6 @@ t('Process Audit: link to the SAP defect report — latest 10 defects of the sam
   assert.deepEqual([out.total, out.rows.length], [14, 10], 'latest 10 of 14 for the same part name (case and spaces ignored)')
   assert.deepEqual(out.rows.map((r) => r.problem_date).slice(0, 2), ['2026-03-23', '2026-03-22'], 'newest first')
   assert.ok(out.rows.every((r) => !('notification_number' in r) && 'problem_details' in r), 'lessons-learnt columns only')
+  assert.equal(out.rows[0]._id, 'N13', 'each record keeps its notification number as its id (for marks and added observations)')
   assert.equal(sapViewRecords(f.sapView!, { partName: 'Unknown' }, { columns: SAP_DEFECT_COLUMNS, rows }).total, 0)
 })
