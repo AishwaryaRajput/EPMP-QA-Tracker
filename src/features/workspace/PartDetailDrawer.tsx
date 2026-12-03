@@ -62,6 +62,7 @@ import {
   entryCellsOpen,
   logPendingEdits,
   submitLateCells,
+  lateCellsMissing,
   deviationMissing,
   rowsAwaiting,
   raisedAnswers,
@@ -429,7 +430,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   function persist(input: Record<string, any>): boolean {
     // A point updated while it waits for a decision says so in its history (RowReview.fillerEditsWhilePending).
     // … and cells filled after their row was submitted (e.g. Action status "Closed") are submitted, timestamped.
-    const values = submitLateCells(activity, logPendingEdits(activity, input, entry?.values, currentPersona), currentPersona)
+    const values = submitLateCells(activity, logPendingEdits(activity, input, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra))
     const issues = saveChecked(row.id, partNo, values, currentPersona)
     setStoreIssues(issues.map((i) => i.message))
     // Saved: the form takes what the store now holds (calculations, cleared fields, a new cycle).
@@ -444,7 +445,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       .filter((f) => !f.dataOnly && (canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)) || (!!f.rowReview?.fillerEditsWhilePending && f.enteredBy === currentPersona)))
       .some((f) => JSON.stringify(blankToNull(localValues[f.key])) !== JSON.stringify(blankToNull(entry?.values?.[f.key])))
     if (unsaved) {
-      const issues = saveChecked(row.id, partNo, submitLateCells(activity, logPendingEdits(activity, localValues, entry?.values, currentPersona), currentPersona), currentPersona)
+      const issues = saveChecked(row.id, partNo, submitLateCells(activity, logPendingEdits(activity, localValues, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona)
       toast(issues.length === 0 ? `${activity.name} · ${partNo}: your changes were saved as a draft.` : `${activity.name} · ${partNo}: not saved, a rule blocks it (${issues[0].message}).`)
     }
     onClose()
@@ -452,6 +453,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
 
   function handleSave() {
     if (!validateForm()) return
+    // A late cell given without the others it needs (e.g. Action Status Closed without its Closure Remarks): the
+    // line under its table says what is missing.
+    if (Object.keys(lateMissing).length) return
     handOverToFiller()
     // A save while the form is with the reviewer goes to them at once: what it fills counts as submitted.
     const withReviewer = !!entry && entry.validationState !== 'Draft' && entry.validationState !== 'Sent back' && !vendorTurn
@@ -523,15 +527,17 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const s = (activity.validationRules ?? []).find((r) => r.id === ruleId)?.scope
     return typeof s === 'object' ? s.tableField : undefined
   }
+  // Late cells (TableColumn.fillAfterSubmit) given without another one they need on the same row.
+  const lateMissing = useMemo(() => lateCellsMissing(activity, calculatedValues, rowRuleFor(activity, calculatedValues, extra)), [activity, calculatedValues, extra])
   const tableIssues = useMemo(() => {
-    const out: Record<string, string[]> = {}
+    const out: Record<string, string[]> = Object.fromEntries(Object.entries(lateMissing).map(([k, v]) => [k, [...v]]))
     for (const v of ruleViolations) {
       const t = tableOfRule(v.ruleId)
       if (t) (out[t] ??= []).push(v.message)
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ruleViolations, activity])
+  }, [ruleViolations, activity, lateMissing])
   const topViolations = ruleViolations.filter((v) => !tableOfRule(v.ruleId))
 
   // A resubmission after a send-back is never held up by the delay pop-up: the vendor already submitted once, and the

@@ -461,19 +461,43 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
  * TableColumn.fillAfterSubmit on a reviewed row: its filled cells are submitted now (kept in `_sent`, then read-only),
  * with the system's timestamp in the columns stamping them (TableColumn.stampOnSubmitOf) and a line in the row's history.
  */
-function submitLate(f: FieldDefinition, row: Row, at: string): Row {
+function submitLate(f: FieldDefinition, row: Row, at: string, rule?: RowRule): Row {
   const cols = f.columns ?? []
   const late = cols.filter((c) => c.fillAfterSubmit && !isBlank(row[c.key]) && !(Array.isArray(row._sent) && row._sent.includes(c.key)))
   if (!late.length) return row
+  // Submitted together: while a required fill-after-submit cell is still blank, none of them is submitted yet.
+  if (lateBlank(f, row, rule).length) return row
   const o: Row = { ...row, _sent: [...(Array.isArray(row._sent) ? row._sent : []), ...late.map((c) => c.key)] }
   for (const c of cols) if (c.stampOnSubmitOf && late.some((l) => l.key === c.stampOnSubmitOf) && isBlank(o[c.key])) o[c.key] = at.slice(0, 16)
   return o
+}
+/** Fill-after-submit columns required on this row (TableColumn.requiredRule etc.), not submitted and still blank. */
+function lateBlank(f: FieldDefinition, row: Row, rule?: RowRule): TableColumn[] {
+  return (f.columns ?? []).filter((c) => c.fillAfterSubmit && !(Array.isArray(row._sent) && row._sent.includes(c.key)) && isBlank(row[c.key]) && isRequired(c, row, rule) && (!c.showRule || !rule || rule(c.showRule, row)))
+}
+/**
+ * Rows where fill-after-submit cells are being given (e.g. Action Status "Closed") while another required one is
+ * still blank (e.g. its Closure Remarks): they cannot be submitted yet. One message per row, keyed by table field.
+ */
+export function lateCellsMissing(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, rule?: RowRule): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  for (const f of reviewFields(def)) {
+    const rv = f.rowReview!
+    const rows: Row[] = Array.isArray(values[f.key]) ? values[f.key] : []
+    rows.forEach((r, i) => {
+      if (rowStage(r, rv) < 0) return
+      const given = (f.columns ?? []).some((c) => c.fillAfterSubmit && !isBlank(r[c.key]) && !(Array.isArray(r._sent) && r._sent.includes(c.key)))
+      const miss = given ? lateBlank(f, r, rule) : []
+      if (miss.length) (out[f.key] ??= []).push(`${f.label} · row ${r._sl ?? i + 1}: fill ${miss.map((c) => c.label).join(', ')}`)
+    })
+  }
+  return out
 }
 /**
  * On save: cells filled after their row was submitted (TableColumn.fillAfterSubmit) on rows awaiting or past their
  * decision are submitted now (timestamped, logged). Returns the same object when nothing applies.
  */
-export function submitLateCells(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, persona: string, at: string = nowIso()): Record<string, any> {
+export function submitLateCells(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, persona: string, at: string = nowIso(), rule?: RowRule): Record<string, any> {
   let out = values
   for (const f of reviewFields(def)) {
     const rv = f.rowReview!
@@ -481,7 +505,7 @@ export function submitLateCells(def: Pick<ActivityDefinition, 'fields'>, values:
     let changed = false
     const rows = (values[f.key] as Row[]).map((r) => {
       if (rowStage(r, rv) < 0) return r
-      const o = submitLate(f, r, at)
+      const o = submitLate(f, r, at, rule)
       if (o === r) return r
       changed = true
       const names = (f.columns ?? []).filter((c) => c.fillAfterSubmit && o._sent.includes(c.key) && !(Array.isArray(r._sent) && r._sent.includes(c.key)))

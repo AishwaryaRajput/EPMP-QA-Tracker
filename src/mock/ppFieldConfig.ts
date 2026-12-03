@@ -556,10 +556,10 @@ const PP6: PpFieldSpec[] = [
 // The PIC fills the audit (planned and actual date, OK / NG). OK: the PIC closes the activity; the vendor is not
 // involved. NG: the PIC adds the observations (each one goes to the vendor at once); the vendor gives each its action
 // plan and target date and sends it to MSIL; the PIC approves or rejects the plan (rejected: back to the vendor). In
-// parallel the vendor marks each action Closed (the closure date is the time it is submitted). Once every observation
+// parallel the vendor marks each action Closed with its closure remarks (the closure date is the time it is submitted). Once every observation
 // has its plan approved and its action closed, the PIC closes the activity.
 /** An observation is addressed: its plan approved by the PIC and its action closed by the vendor. */
-const OBS_ADDRESSED = AND(eq(F('pic_decision'), K('Accept')), eq(F('action_status'), K('Closed')))
+const OBS_ADDRESSED = AND(eq(F('pic_decision'), K('Accept')), eq(F('action_status'), K('Closed')), filled(F('closure_remarks')))
 const OBS_STATUSES = ['Awaiting plan', 'Plan rejected', 'Awaiting MSIL', 'Plan approved', 'Closed']
 const MPP5: PpFieldSpec[] = [
   // SAP defect report (integrated table): the latest 10 defects of parts with the same part name, lessons-learnt columns.
@@ -601,6 +601,8 @@ const MPP5: PpFieldSpec[] = [
       { key: 'delay_reason', label: 'Delay reason (target date after MRD)', type: 'longText', enteredBy: 'Vendor', showRule: gt(F('target_date'), MRD), requiredRule: gt(F('target_date'), MRD) },
       // The vendor closes the action whenever it is done, also while the PIC decides the plan; fixed once submitted.
       { key: 'action_status', label: 'Action Status', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', fillAfterSubmit: true },
+      // What was done to close it: given with the Closed status, fixed once submitted.
+      { key: 'closure_remarks', label: 'Closure Remarks', type: 'longText', enteredBy: 'Vendor', fillAfterSubmit: true, showRule: eq(F('action_status'), K('Closed')), requiredRule: eq(F('action_status'), K('Closed')) },
       { key: 'closure_date', label: 'Closure Date', type: 'date', enteredBy: 'System', showRule: eq(F('action_status'), K('Closed')), stampOnSubmitOf: 'action_status' },
       { key: 'pic_decision', label: 'PIC Decision for Action Plan', type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }

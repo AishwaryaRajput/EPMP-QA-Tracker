@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 120)
+  assert.equal(STORE_VERSION, 121)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -519,7 +519,7 @@ t('Process audit: delay reason per row only when the target date is after the MR
   assert.equal(isRequired(col, early, rule), false)
 })
 t('Process audit (client, Dec 2): the PIC fills the audit; OK closes it without the vendor; NG observations go to the vendor, who gives plan + date (PIC approves / rejects) and closes each action in parallel on one screen, no rounds; the PIC closes once all are addressed', async () => {
-  const { startReview, decideRow, submitLateCells, transitionEntry, approveAllowed, cellEditable: ce } = await import('../src/engine')
+  const { startReview, decideRow, submitLateCells, lateCellsMissing, transitionEntry, approveAllowed, cellEditable: ce } = await import('../src/engine')
   const a = act('mpp-5')
   const f = a.fields.find((x) => x.key === 'ng_observations')!
   const col = (k: string) => f.columns!.find((c) => c.key === k)!
@@ -549,11 +549,18 @@ t('Process audit (client, Dec 2): the PIC fills the audit; OK closes it without 
   assert.deepEqual(decided.ng_observations.map((r: any) => r.obs_status), ['Plan approved', 'Plan rejected'])
   assert.equal(ce(f, col('action_plan'), r2, 'Vendor', 'Draft'), true, 'rejected: the vendor changes the plan')
   // The vendor closes action 1 (after approval) and fixes plan 2, closing it too; the PIC approves plan 2.
-  const v3 = c(submitLateCells(a, { ...decided, ng_observations: [{ ...r1, action_status: 'Closed' }, r2] }, 'Vendor', '2026-11-20T09:00:00Z'))
+  // Closed needs its Closure Remarks: without them nothing is submitted yet (the form says what is missing).
+  const rule = rowRuleFor(a, decided, extra)
+  const noRemark = { ...decided, ng_observations: [{ ...r1, action_status: 'Closed' }, r2] }
+  assert.deepEqual(lateCellsMissing(a, noRemark, rule), { ng_observations: ['NG observations · row 1: fill Closure Remarks'] })
+  assert.equal(submitLateCells(a, noRemark, 'Vendor', '2026-11-20T09:00:00Z', rule).ng_observations[0]._sent?.includes('action_status') ?? false, false)
+  assert.equal(c(noRemark).ng_observations[0].obs_status, 'Plan approved', 'not closed without its remarks')
+  const v3 = c(submitLateCells(a, { ...decided, ng_observations: [{ ...r1, action_status: 'Closed', closure_remarks: 'Sensor fitted' }, r2] }, 'Vendor', '2026-11-20T09:00:00Z', rule))
+  assert.deepEqual(v3.ng_observations[0]._sent.filter((k: string) => k === 'action_status' || k === 'closure_remarks'), ['action_status', 'closure_remarks'])
   assert.equal(v3.ng_observations[0].obs_status, 'Closed')
   assert.equal(v3.ng_observations[0].closure_date, '2026-11-20T09:00')
   assert.equal(approveAllowed(a, v3, extra), false, 'observation 2 still open')
-  const re2 = startReview(a, { ...v3, ng_observations: [v3.ng_observations[0], { ...v3.ng_observations[1], target_date: '2026-11-22', action_status: 'Closed' }] }, v3, '2026-11-21T09:00:00Z')
+  const re2 = startReview(a, { ...v3, ng_observations: [v3.ng_observations[0], { ...v3.ng_observations[1], target_date: '2026-11-22', action_status: 'Closed', closure_remarks: 'Done' }] }, v3, '2026-11-21T09:00:00Z')
   const fin = c({ ...re2, ng_observations: [re2.ng_observations[0], decideRow(f, re2.ng_observations[1], 'PIC', { pic_decision: 'Accept' }).row!] })
   assert.deepEqual([fin.ng_observations.map((r: any) => r.obs_status), fin.audit_case_status, approveAllowed(a, fin, extra)], [['Closed', 'Closed'], 'Closed', true])
   assert.equal(close(fin).validationState, 'Approved', 'the PIC closes the activity')

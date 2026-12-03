@@ -1227,7 +1227,7 @@ const obs = (n: number, text: string, step: 'new' | 'sent' | 'approved' | 'rejec
   return { ...base, ...plan, _stage: 1, _outcome: 'Accepted', pic_decision: 'Accept', _log: [sentLog, { at: '2026-10-16T09:00:00Z', by: 'PIC', action: 'Accept' }], ...extra }
 }
 /** The vendor's action marked closed, submitted at `at` (its Closure Date). */
-const closedAt = (at: string): Obs => ({ action_status: 'Closed', closure_date: at, _sent: ['action_status'] })
+const closedAt = (at: string): Obs => ({ action_status: 'Closed', closure_remarks: 'Action implemented and verified at the station; evidence shared.', closure_date: at, _sent: ['action_status', 'closure_remarks'] })
 const PA_PLANS = ['Poka-yoke sensor added at the station', 'WIS updated and displayed at the station', 'Operator retrained; skill matrix updated', 'Gauge calibration plan put in place', 'Red bin and NG tag rule implemented', 'First-off / last-off check added to the shift start']
 const PA_OBS = ['No poka-yoke for missing clip', 'WIS not displayed at the station', 'Operator not trained on the new fixture', 'Gauge calibration overdue', 'NG parts not segregated in a red bin', 'No first-off approval record']
 interface PaSample { values: Obs; note: string }
