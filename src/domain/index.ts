@@ -717,7 +717,18 @@ export interface FieldDefinition {
    * `limit` records whose `matchColumn` equals the part's `matchPart` attribute, newest by `dateColumn` first; only the
    * table's lessons-learnt columns are shown.
    */
-  sapView?: { table: 'defect-report'; matchColumn: string; matchPart: 'partName' | 'partNo'; dateColumn?: string; limit?: number }
+  sapView?: {
+    table: 'defect-report'; matchColumn: string; matchPart: 'partName' | 'partNo'; dateColumn?: string; limit?: number
+    /** The record's own id in the SAP table (default notification_number): what marks and added rows refer to. */
+    idColumn?: string
+    /**
+     * Cells of `fromColumns` can be clicked by `by` to add a row to the form's table `table`, with the cell's text in
+     * `column` and "<record id> · <column label>" in `refColumn` (e.g. a counter measure becomes an NG observation).
+     */
+    addTo?: { table: string; column: string; fromColumns: string[]; refColumn?: string; by: PersonaId }
+    /** A checkbox after each record, ticked by `by`: `on` when ticked, else `off`. Kept in the form as `<field key>__marks`. */
+    mark?: { label: string; on: string; off: string; by: PersonaId }
+  }
   /** Editable by its role even after the form was submitted / approved (still subject to rules and group locks). */
   alwaysEditable?: boolean
   /** C7: a dropdown / multi-select takes its options from this master list (MasterList.id) instead of `options`. */

@@ -563,7 +563,13 @@ const OBS_ADDRESSED = AND(eq(F('pic_decision'), K('Accept')), eq(F('action_statu
 const OBS_STATUSES = ['Awaiting plan', 'Plan rejected', 'Awaiting MSIL', 'Plan approved', 'Closed']
 const MPP5: PpFieldSpec[] = [
   // SAP defect report (integrated table): the latest 10 defects of parts with the same part name, lessons-learnt columns.
-  { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: { table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10 } },
+  { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: {
+    table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10,
+    // The PIC clicks a counter measure to raise it as an NG observation, and ticks each defect's counter measures as
+    // implemented at this vendor (or not).
+    addTo: { table: 'ng_observations', column: 'observation', fromColumns: ['counter_measure_occurrence', 'countermeasure_outflow'], refColumn: 'sap_ref', by: 'PIC' },
+    mark: { label: 'Implemented', on: 'Implemented', off: 'Not implemented', by: 'PIC' }
+  } },
   { k: 'audit_planned_date', l: 'Audit planned date', t: 'date', by: 'PIC', vendor: true },
   { k: 'audit_actual_date', l: 'Audit actual date', t: 'date', by: 'PIC', vendor: true },
   {
@@ -595,6 +601,8 @@ const MPP5: PpFieldSpec[] = [
           { when: filled(F('pic_remark')), value: val('Plan rejected') }
         ], else: val('Awaiting plan') } },
       { key: 'observation', label: 'NG observation', type: 'longText', required: true, enteredBy: 'PIC' },
+      // Raised from the SAP defect history: the notification and the counter measure it came from (PIC only).
+      { key: 'sap_ref', label: 'From SAP', type: 'text', enteredBy: 'System', hiddenFromVendor: true, showRule: filled(F('sap_ref')) },
       { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', required: true },
       { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', required: true },
       // Only when the target date is after the MRD.

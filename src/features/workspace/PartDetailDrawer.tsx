@@ -61,6 +61,7 @@ import {
   fillAfterAcceptOpen,
   entryCellsOpen,
   cellEditable,
+  canAddReviewRows,
   logPendingEdits,
   submitLateCells,
   lateCellsMissing,
@@ -2110,7 +2111,18 @@ function FormTab({
           )
         }
         // A link to records pulled from SAP for this part (FieldDefinition.sapView).
-        if (field.sapView) return <SapRecordsLink key={field.key} field={field} part={part as unknown as Record<string, any>} />
+        if (field.sapView) {
+          const add = field.sapView.addTo
+          const tf = add ? activity.fields.find((f) => f.key === add.table) : undefined
+          const addBlocked = !tf ? undefined
+            : conditionalState[tf.key]?.visible === false ? `Set the audit status to NG to add ${tf.rowNoun ?? 'row'}s from here.`
+            : !canAddReviewRows(tf, currentPersona, entryState) ? `${tf.label} cannot be added to now.` : undefined
+          return (
+            <SapRecordsLink key={field.key} field={field} part={part as unknown as Record<string, any>} values={localValues}
+              onChange={onFieldChange} persona={currentPersona} readOnly={following || !currentPersona || entryState === 'Approved'}
+              newRow={tf ? () => newRowFor(tf, currentPersona, calcValues ?? localValues) : undefined} addBlocked={addBlocked} />
+          )
+        }
         const fieldState = conditionalState[field.key]
         const isMandatory = fieldState?.mandatory ?? field.mandatory
         const isEditable = !following && canEditField(field, currentPersona, entry, fieldState, inGroupKeys.has(field.key))

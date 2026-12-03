@@ -1460,5 +1460,6 @@ export function sapViewRecords(
   const hits = table.rows.filter((r) => norm(r[view.matchColumn]) === want)
   const d = view.dateColumn
   const sorted = d ? [...hits].sort((a, b) => String(b[d] ?? '').localeCompare(String(a[d] ?? ''))) : hits
-  return { columns, rows: sorted.slice(0, view.limit ?? 10).map((r) => Object.fromEntries(columns.map((c) => [c.key, r[c.key] ?? '']))), total: hits.length }
+  const id = view.idColumn ?? 'notification_number'
+  return { columns, rows: sorted.slice(0, view.limit ?? 10).map((r) => ({ ...Object.fromEntries(columns.map((c) => [c.key, r[c.key] ?? ''])), _id: r[id] ?? '' })), total: hits.length }
 }
