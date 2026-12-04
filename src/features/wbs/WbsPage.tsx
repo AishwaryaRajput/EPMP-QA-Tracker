@@ -78,64 +78,75 @@ export function WbsPage() {
     [entries, activities, parts, templateRows, models, model, attrFilter]
   )
 
-  // Build the tree: Part → Milestone (PP / MPP / SOP) → Activity → Task. A milestone has one date (the model's
-  // date for that trial), so it has no start and shows as a dot / vertical line, not a bar.
+  // Group by (?group=parts): Milestone → Activity → Part → Task (activities, the default) or
+  // Milestone → Part → Activity → Task (parts). A milestone has one date (the model's date for that trial), so it has
+  // no start and shows as a dot / vertical line, not a bar.
+  const groupBy: 'activities' | 'parts' = params.get('group') === 'parts' ? 'parts' : 'activities'
+  const setGroupBy = (g: 'activities' | 'parts') => {
+    const next = new URLSearchParams(params)
+    if (g === 'parts') next.set('group', 'parts'); else next.delete('group')
+    setParams(next, { replace: true })
+    setCollapsed(new Set())
+  }
   const tree = useMemo<WbsNode[]>(() => {
     const k = (id: string) => { const n = msDefs.findIndex((m) => m.id === id); return n >= 0 ? n : 50 + (MS_ORDER.indexOf(id) + 1 || 49) }
-    const byPart = new Map<string, FilteredInstance[]>()
-    for (const inst of instances) byPart.set(inst.part.partNo, [...(byPart.get(inst.part.partNo) ?? []), inst])
-    const nodes: WbsNode[] = []
-    const statusOf = (xs: WbsNode[]) => (xs.every((a) => a.status === 'Completed') ? 'Completed' : xs.some((a) => a.status === 'Ongoing' || a.status === 'Completed') ? 'Ongoing' : 'Open')
-    Array.from(byPart.keys()).sort().forEach((pno, pi) => {
-      const all = byPart.get(pno)!
-      const part = all[0].part
-      const partId = `${pi + 1}`
-      const byMs = new Map<string, FilteredInstance[]>()
-      for (const inst of all) byMs.set(inst.row.milestoneId, [...(byMs.get(inst.row.milestoneId) ?? []), inst])
-      const msNodes: WbsNode[] = Array.from(byMs.keys()).sort((a, b) => k(a) - k(b)).map((ms, mi) => {
-        const msId = `${partId}.${mi + 1}`
-        const msDate = modelRec(part.model)?.mrds[ms] || undefined
-        const insts = byMs.get(ms)!.sort((a, b) => a.activity.id.localeCompare(b.activity.id, undefined, { numeric: true }))
-        const actNodes: WbsNode[] = insts.map((inst, ai) => {
-          const start = inst.dates.status === 'resolved' ? inst.dates.start : undefined
-          const end = inst.dates.status === 'resolved' ? inst.dates.end : undefined
-          const actId = `${msId}.${ai + 1}`
-          // Tasks from the activity's flow (e.g. Vendor Submit → PIC Approve), with where the item stands.
-          const tasks: WbsNode[] = flowTasks(inst, { releases: partReleases, acks: partAcks }).map((t, ti) => ({
-            id: `${actId}.${ti + 1}`, kind: 'task', label: t.label, weight: 0, effort: daySpan(t.start, t.end),
-            start: t.start, end: t.end, depth: 3, msDate,
-            status: t.state === 'done' ? 'Completed' : t.state === 'current' ? 'Ongoing' : t.state === 'na' ? 'Not applicable' : 'Open',
-            current: t.state === 'current',
-          }))
-          return {
-            id: actId, kind: 'activity', label: inst.activity.name, msDate,
-            weight: 5, effort: daySpan(start, end), start, end,
-            status: inst.notApplicable ? 'Open' : pmStatus(inst.status), depth: 2,
-            children: tasks,
-          }
+    const statusOf = (xs: WbsNode[]) => (xs.length > 0 && xs.every((a) => a.status === 'Completed') ? 'Completed' : xs.some((a) => a.status === 'Ongoing' || a.status === 'Completed') ? 'Ongoing' : 'Open')
+    const group = <T,>(xs: T[], key: (x: T) => string) => { const m = new Map<string, T[]>(); for (const x of xs) m.set(key(x), [...(m.get(key(x)) ?? []), x]); return m }
+    const byNum = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })
+    /** A summary node spanning its children (dates, effort, weight, status). */
+    const summary = (id: string, kind: NodeKind, label: string, kids: WbsNode[], depth: number, msDate?: string): WbsNode => {
+      const starts = kids.map((c) => c.start).filter(Boolean).sort() as string[]
+      const ends = kids.map((c) => c.end).filter(Boolean).sort() as string[]
+      return {
+        id, kind, label, msDate, depth, children: kids,
+        weight: kids.reduce((n, c) => n + c.weight, 0), effort: kids.reduce((n, c) => n + c.effort, 0),
+        start: starts[0], end: ends[ends.length - 1], status: statusOf(kids),
+      }
+    }
+    /** The item of one part in one activity: its planned dates and status, with the flow's tasks under it. */
+    const itemNode = (inst: FilteredInstance, id: string, kind: 'activity' | 'part', depth: number, msDate?: string): WbsNode => {
+      const start = inst.dates.status === 'resolved' ? inst.dates.start : undefined
+      const end = inst.dates.status === 'resolved' ? inst.dates.end : undefined
+      // Tasks from the activity's flow (e.g. Vendor Submit → PIC Approve), with where the item stands.
+      const tasks: WbsNode[] = flowTasks(inst, { releases: partReleases, acks: partAcks }).map((t, ti) => ({
+        id: `${id}.${ti + 1}`, kind: 'task', label: t.label, weight: 0, effort: daySpan(t.start, t.end),
+        start: t.start, end: t.end, depth: depth + 1, msDate,
+        status: t.state === 'done' ? 'Completed' : t.state === 'current' ? 'Ongoing' : t.state === 'na' ? 'Not applicable' : 'Open',
+        current: t.state === 'current',
+      }))
+      return {
+        id, kind, msDate, depth, children: tasks,
+        label: kind === 'activity' ? inst.activity.name : `${inst.part.partNo} — ${inst.part.partName}`,
+        weight: 5, effort: daySpan(start, end), start, end,
+        status: inst.notApplicable ? 'Open' : pmStatus(inst.status),
+      }
+    }
+    const byMs = group(instances, (i) => i.row.milestoneId)
+    return Array.from(byMs.keys()).sort((a, b) => k(a) - k(b)).map((ms, mi) => {
+      const msId = `${mi + 1}`
+      const insts = byMs.get(ms)!
+      const msDate = modelRec(insts[0].part.model)?.mrds[ms] || undefined
+      let level2: WbsNode[]
+      if (groupBy === 'activities') {
+        const byAct = group(insts, (i) => i.activity.id)
+        level2 = Array.from(byAct.keys()).sort(byNum).map((aid, ai) => {
+          const id = `${msId}.${ai + 1}`
+          const rows = byAct.get(aid)!.sort((a, b) => a.part.partNo.localeCompare(b.part.partNo))
+          return summary(id, 'activity', rows[0].activity.name, rows.map((inst, pi) => itemNode(inst, `${id}.${pi + 1}`, 'part', 2, msDate)), 1, msDate)
         })
-        return {
-          id: msId, kind: 'milestone', label: `${trialLabelOf(ms)} milestone`, msDate,
-          weight: actNodes.reduce((n, a) => n + a.weight, 0),
-          effort: actNodes.reduce((n, a) => n + a.effort, 0),
-          start: undefined, end: msDate,
-          status: statusOf(actNodes), children: actNodes, depth: 1,
-        }
-      })
-      const acts = msNodes.flatMap((m) => m.children ?? [])
-      const starts = acts.map((a) => a.start).filter(Boolean).sort()
-      const ends = acts.map((a) => a.end).filter(Boolean).sort()
-      nodes.push({
-        id: partId, kind: 'part', label: `${part.partNo} — ${part.partName}`,
-        weight: acts.reduce((n, a) => n + a.weight, 0),
-        effort: acts.reduce((n, a) => n + a.effort, 0),
-        start: starts[0], end: ends[ends.length - 1],
-        status: statusOf(acts),
-        children: msNodes, depth: 0
-      })
+      } else {
+        const byPart = group(insts, (i) => i.part.partNo)
+        level2 = Array.from(byPart.keys()).sort().map((pno, pi) => {
+          const id = `${msId}.${pi + 1}`
+          const rows = byPart.get(pno)!.sort((a, b) => byNum(a.activity.id, b.activity.id))
+          const part = rows[0].part
+          return summary(id, 'part', `${part.partNo} — ${part.partName}`, rows.map((inst, ai) => itemNode(inst, `${id}.${ai + 1}`, 'activity', 2, msDate)), 1, msDate)
+        })
+      }
+      const ms_ = summary(msId, 'milestone', `${trialLabelOf(ms)} milestone`, level2, 0, msDate)
+      return { ...ms_, start: undefined, end: msDate }
     })
-    return nodes
-  }, [instances, msDefs, partReleases, partAcks, models]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [instances, msDefs, partReleases, partAcks, models, groupBy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Flatten respecting collapse state.
   const flat = useMemo<WbsNode[]>(() => {
@@ -170,7 +181,7 @@ export function WbsPage() {
       <PageHeader
         title="WBS Management"
         section="Project Execution"
-        description="Work breakdown structure per model — Part → Milestone → Activity → Task (from the activity flow) — with planned effort, dates, dependency and status. A milestone has one date, shown as a dot in the Gantt chart and as an event in My Calendar."
+        description="Work breakdown structure per model — Milestone → Activity → Part → Task, or Milestone → Part → Activity → Task (Group by), with tasks from the activity flow — with planned effort, dates, dependency and status. A milestone has one date, shown as a dot in the Gantt chart and as an event in My Calendar."
       />
 
       <section className="epmp-card mb-4 flex flex-wrap items-center gap-3 px-4 py-3">
@@ -189,9 +200,16 @@ export function WbsPage() {
           <button onClick={() => setAttrFilter({})} className="text-[10.5px] font-medium text-[var(--color-accent)] hover:underline">Clear</button>
         )}
         <div className="ml-auto flex items-center gap-2 text-[10.5px]">
+          <span className="font-semibold uppercase tracking-wide text-[var(--color-muted)]">Group by</span>
+          <div className="inline-flex rounded-lg bg-[#eef0f4] p-0.5" role="group" aria-label="Group by" data-wbs-group>
+            {(['activities', 'parts'] as const).map((g) => (
+              <button key={g} type="button" onClick={() => setGroupBy(g)} aria-pressed={groupBy === g}
+                className={`rounded-md px-2.5 py-1 font-medium capitalize ${groupBy === g ? 'bg-white text-[#101828] shadow-sm' : 'text-[#475467]'}`}>{g}</button>
+            ))}
+          </div>
           <button onClick={() => setCollapsed(new Set())} className="rounded-lg border border-[var(--color-border)] bg-white px-2.5 py-1 font-medium text-[#344054] hover:border-[#bfdbfe]">Expand all</button>
           <button
-            onClick={() => setCollapsed(new Set(tree.flatMap((p) => [p.id, ...(p.children ?? []).flatMap((m) => [m.id, ...(m.children ?? []).map((a) => a.id)])])))}
+            onClick={() => { const ids: string[] = []; const walk = (ns: WbsNode[]) => ns.forEach((n) => { if (n.children?.length) { ids.push(n.id); walk(n.children) } }); walk(tree); setCollapsed(new Set(ids)) }}
             className="rounded-lg border border-[var(--color-border)] bg-white px-2.5 py-1 font-medium text-[#344054] hover:border-[#bfdbfe]"
           >
             Collapse all
@@ -199,13 +217,13 @@ export function WbsPage() {
         </div>
       </section>
 
-      <Tabs className="mb-3" activeId={view} onChange={(id) => setParams(id === 'gantt' ? { tab: 'gantt' } : {}, { replace: true })}
+      <Tabs className="mb-3" activeId={view} onChange={(id) => { const next = new URLSearchParams(params); if (id === 'gantt') next.set('tab', 'gantt'); else next.delete('tab'); setParams(next, { replace: true }) }}
         items={[{ id: 'table', label: 'WBS table' }, { id: 'gantt', label: 'Gantt chart' }]} />
 
       {flat.length === 0 ? (
         <Card><p className="py-10 text-center text-sm text-[var(--color-muted)]">No activities for this model yet.</p></Card>
       ) : view === 'gantt' ? (
-        <GanttChart rows={flat} collapsed={collapsed} onToggle={toggle} today={DEMO_TODAY} />
+        <GanttChart rows={flat} collapsed={collapsed} onToggle={toggle} today={DEMO_TODAY} heading={groupBy === 'activities' ? 'Milestone / Activity / Part / Task' : 'Milestone / Part / Activity / Task'} />
       ) : (
         <Card flush>
           <div className="table-scroll">
@@ -213,7 +231,7 @@ export function WbsPage() {
               <thead>
                 <tr className="border-b border-[var(--color-border)] bg-[#dce8fb] text-left text-[10.5px] font-medium text-[#344054]">
                   <th className="px-4 py-3 min-w-[110px]">WBS ID</th>
-                  <th className="px-4 py-3 min-w-[280px]">Part / Milestone / Activity / Task</th>
+                  <th className="px-4 py-3 min-w-[280px]">{groupBy === 'activities' ? 'Milestone / Activity / Part / Task' : 'Milestone / Part / Activity / Task'}</th>
                   <th className="px-4 py-3 text-right">EV Weightage (%)</th>
                   <th className="px-4 py-3 text-right">Planned Effort (d)</th>
                   <th className="px-4 py-3">Planned Start</th>
@@ -227,7 +245,7 @@ export function WbsPage() {
                   const hasKids = !!n.children?.length
                   const isOpen = !collapsed.has(n.id)
                   return (
-                    <tr key={n.id} className={`border-b border-[var(--color-border)] last:border-0 ${n.kind === 'part' ? 'bg-[#f5f7ff]' : n.kind === 'milestone' ? 'bg-[#f8f7ff]' : ''}`}>
+                    <tr key={n.id} className={`border-b border-[var(--color-border)] last:border-0 ${n.depth === 1 ? 'bg-[#f5f7ff]' : n.depth === 0 ? 'bg-[#f8f7ff]' : ''}`}>
                       <td className="px-4 py-2.5 font-mono text-[10.5px] text-[var(--color-muted)]">WBS-{n.id}</td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2" style={{ paddingLeft: `${n.depth * 20}px` }}>
@@ -237,7 +255,7 @@ export function WbsPage() {
                             </button>
                           ) : <span className="h-4 w-4 flex-none" />}
                           <span className={`flex-none rounded px-1.5 py-0.5 text-[9px] font-medium capitalize ${kindTag[n.kind]}`}>{n.kind}</span>
-                          <span className={`${n.kind === 'part' ? 'font-semibold text-[#101828]' : n.kind === 'milestone' ? 'font-medium text-[#3730a3]' : 'text-[#344054]'}`}>{n.label}</span>
+                          <span className={`${n.depth === 1 ? 'font-semibold text-[#101828]' : n.kind === 'milestone' ? 'font-medium text-[#3730a3]' : 'text-[#344054]'}`}>{n.label}</span>
                         </div>
                       </td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{n.kind === 'task' ? '—' : n.weight}</td>
@@ -245,7 +263,7 @@ export function WbsPage() {
                       <td className="px-4 py-2.5 whitespace-nowrap text-[var(--color-muted)]">{n.start ? fmtDate(n.start) : '—'}</td>
                       <td className="px-4 py-2.5 whitespace-nowrap text-[var(--color-muted)]">{n.end ? fmtDate(n.end) : '—'}</td>
                       <td className="px-4 py-2.5">
-                        {n.kind === 'activity' || (n.kind === 'task' && !n.id.endsWith('.1'))
+                        {n.depth === 2 || (n.kind === 'task' && !n.id.endsWith('.1'))
                           ? <span className="rounded-md bg-[#eef4ff] px-2 py-0.5 text-[10px] font-medium text-primary">Finish to Start (FS)</span>
                           : <span className="text-[var(--color-muted)]">—</span>}
                       </td>
