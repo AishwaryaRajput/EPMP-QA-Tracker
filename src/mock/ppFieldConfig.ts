@@ -420,6 +420,8 @@ const POINT_COLS: TableColumn[] = [
   { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
 ]
 const PP11: PpFieldSpec[] = [
+  // SAP defect report (integrated table), view only (PIC): the latest 10 defects of parts with the same part name, lessons-learnt columns.
+  { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: { table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10 } },
   { k: 'inspection_applicability', l: 'Inspection applicability (on basis of part applicable for PP trial)', t: 'yesNo', by: 'Vendor', val: true, req: true },
   {
     k: 'applicability_reason', l: 'Reason (not applicable)', t: 'longText', by: 'Vendor', val: true,
