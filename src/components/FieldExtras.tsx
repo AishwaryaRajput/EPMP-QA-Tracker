@@ -139,7 +139,7 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
                 const system = owner === 'System' || !!c.calc
                 // A cell's row lock (TableColumn.lockRule, e.g. the earlier dates are not in yet) keeps it read-only.
                 const cellLocked = !!c.lockRule && !!rowRule?.(c.lockRule, r)
-                const editable = !system && !!colEditable?.(c) && !!setCell && !rowLocked(field, i, rows.length, r, rowRule) && !cellLocked && !cellSubmitted?.(c, r, i)
+                const editable = !system && !!colEditable?.(c) && !!setCell && !(rowLocked(field, i, rows.length, r, rowRule) && !c.openInEarlierRows) && !cellLocked && !cellSubmitted?.(c, r, i)
                 const required = c.required || (c.requiredRule && rowRule?.(c.requiredRule, r))
                 const v = r[c.key]
                 const lockNote = cellLocked && !system && !!colEditable?.(c) && (v === undefined || v === null || v === '') ? c.lockMessage : undefined

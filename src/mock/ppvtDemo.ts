@@ -114,12 +114,13 @@ const fields: FieldDefinition[] = [
     columns: [
       ...measureCols(),
       // The PIC classifies the countermeasures (the vendor does not see the categories).
-      { key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: CAP_NG },
+      // Open on every round (also after the vendor closed its action); fixed once the PIC submits it.
+      { key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: CAP_NG, openInEarlierRows: true, fillAfterSubmit: true },
       { key: 'capacity_action_plan', label: 'Capacity Action Plan', type: 'longText', showRule: CAP_NG, requiredRule: CAP_NG },
       { key: 'capacity_target_date', label: 'Capacity Action Target Date', type: 'date', showRule: CAP_NG, requiredRule: CAP_NG },
       ...actionCols('capacity', 'Capacity', CAP_NG),
       { key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG, requiredRule: QUAL_NG },
-      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: QUAL_NG },
+      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: QUAL_NG, openInEarlierRows: true, fillAfterSubmit: true },
       { key: 'quality_action_plan', label: 'Quality Action Plan', type: 'longText', showRule: QUAL_NG, requiredRule: QUAL_NG },
       { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG, requiredRule: QUAL_NG },
       { key: 'quality_target_date', label: 'Quality Action Target Date', type: 'date', showRule: QUAL_NG, requiredRule: QUAL_NG },
@@ -148,7 +149,7 @@ const fields: FieldDefinition[] = [
       // The vendor's quality status of the same round (not shown): the category is asked here only when the vendor's
       // PPVT did not already ask it (vendor quality OK, MSIL quality NG).
       { key: 'vendor_quality', label: 'Vendor quality status (same round)', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [], else: { kind: 'operand', operand: F('@vendor_ppvt.quality_status') } } },
-      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', showRule: AND(QUAL_NG, ne(F('vendor_quality'), K('NG'))) }
+      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', showRule: AND(QUAL_NG, ne(F('vendor_quality'), K('NG'))), openInEarlierRows: true }
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
     rules: [{ action: 'show', when: eq(F('scope'), K('MSIL scope')) }],
