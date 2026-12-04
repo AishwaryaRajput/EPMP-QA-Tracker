@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 130
+export const STORE_VERSION = 131
+// v131: 40 parts spread over every step of every activity (about 10 or more per step) — reseeded.
 // v130: OTOP examples kept with the vendor — reseeded.
 // v129: 10 more OTOP status examples with the vendor (Vendor submit); PPVT C/M categories open on every round — reseeded.
 // v128: Process audit: PIC approves each action plan, then each closure (as in Part inspection) — reseeded.

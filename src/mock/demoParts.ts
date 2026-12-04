@@ -131,6 +131,20 @@ const OTOP_PART_LIST: [string, string, string, string, string][] = [
 const OTOP_PARTS: DemoPartSeed[] = OTOP_PART_LIST.map(([partNo, partName, model, department, pic], i) => ({
   partNo, partName, model, vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic, type: i % 5 === 4 ? 'ECN' : 'NewPart', release: 'ack', only: ['mpp-1']
 }))
+// 40 more parts that run every activity, each at a different step in each one (with the vendor, with the PIC, with
+// the SIC, closed), so every activity has about 10 or more examples at each step of its flow: see STAGE_INDEX.
+const STAGE_NAMES = ['Door Handle Outer FR', 'Door Handle Outer RR', 'Seat Belt Buckle', 'Sun Visor LH', 'Sun Visor RH', 'Roof Lining', 'Parcel Tray', 'Boot Lid Garnish', 'Fog Lamp LH', 'Fog Lamp RH',
+  'Indicator Side Repeater', 'High Mount Stop Lamp', 'Ignition Switch', 'Power Window Switch', 'Speed Sensor', 'Oxygen Sensor', 'Coolant Reservoir', 'Engine Mount RH', 'Engine Mount LH', 'Timing Belt Cover',
+  'Air Intake Duct', 'Oil Filter Bracket', 'Front Wheel Arch Liner', 'Rear Wheel Arch Liner', 'Cowl Top Panel', 'Bonnet Hinge LH', 'Bonnet Hinge RH', 'Tailgate Strut', 'Fuel Filler Lid', 'Mud Flap FR',
+  'Dashboard Vent Centre', 'Gear Shift Knob', 'Steering Column Cover', 'Glove Box Latch', 'Cup Holder Rear', 'Door Pocket Liner', 'AC Control Panel', 'USB Charger Socket', 'Reverse Parking Sensor', 'Horn Assy High']
+const STAGE_DEPTS = ['Lighting', 'Body', 'Electrical', 'Engine', 'Interior']
+const STAGE_MODELS: [string, string][] = [['Swift', 'Rahul Verma'], ['Brezza', 'Anita Desai'], ['Baleno', 'Suresh Nair'], ['Dzire', 'Suresh Nair'], ['Fronx', 'Anita Desai']]
+const STAGE_PARTS: DemoPartSeed[] = STAGE_NAMES.map((partName, k) => {
+  const [model, pic] = STAGE_MODELS[k % STAGE_MODELS.length]
+  return { partNo: `${40100 + k * 211}-M9S${String(k + 1).padStart(2, '0')}`, partName, model, vendorName: 'Minda Industries', vendorCode: 'V1001', department: STAGE_DEPTS[(k * 3) % STAGE_DEPTS.length], pic, type: k % 6 === 5 ? 'ECN' : 'NewPart', release: 'ack' }
+})
+/** A stage part's position (0–39): it decides the part's step in each activity. */
+const STAGE_INDEX = new Map(STAGE_PARTS.map((p, k) => [p.partNo, k]))
 const DEMO_PARTS: DemoPartSeed[] = [
   ...DEMO_PARTS_BASE,
   // Bundling: colour / variant part numbers bundled with a main part. Same part name, vendor, PIC and model as the main
@@ -142,6 +156,8 @@ const DEMO_PARTS: DemoPartSeed[] = [
   ...PA_PARTS,
   // 10 more OTOP status examples, all with the vendor (Vendor submit): see OTOP_VENDOR_SAMPLES.
   ...OTOP_PARTS,
+  // 40 parts spread over every step of every activity: see STAGE_INDEX.
+  ...STAGE_PARTS,
 ]
 /** The bundled part in the sample that has its own data for one activity (the rest follow their main part). */
 const OWN_DATA_PART = '71811-M82P00-ZQN'
@@ -270,7 +286,16 @@ export function buildDemoData(
         // A part seeded for some activities only (e.g. the Process audit examples): the rest are not started.
         if (DEMO_PARTS[pi].only && !DEMO_PARTS[pi].only!.includes(row.activityId)) return
         // Scenario cycles so every part shows a mix of states.
-        const scenario = (pi + ri) % 5 // 0 approved, 1 submitted, 2 sent back, 3 draft, 4 untouched
+        let scenario = (pi + ri) % 5 // 0 approved, 1 submitted, 2 sent back, 3 draft, 4 untouched
+        // A stage part: with the filler (draft / sent back), with the PIC, or closed, in turn across the parts.
+        const sk = STAGE_INDEX.get(part.partNo)
+        if (sk !== undefined) {
+          // PPVT and Process audit have their own examples (seedStageCustom).
+          if (row.activityId === 'sop-15d' || row.activityId === 'mpp-5') return
+          const steps = def.flow.steps.length
+          const turn = (sk + ri) % (steps > 1 ? 3 : 2)
+          scenario = steps > 1 ? (turn === 0 ? (sk % 2 ? 2 : 3) : turn === 1 ? 1 : 0) : (turn === 0 ? 3 : 0)
+        }
         if (scenario === 4) return
         const mrd = getMilestoneMrd(model, row.subType ? subTypeMrdKey(row.milestoneId, row.subType) : row.milestoneId) ?? '2026-10-24'
         const vendorFlow = def.flow.steps.length > 1
@@ -449,6 +474,7 @@ export function buildDemoData(
   seedPpvt(entries, parts, actById, templateRows, models, 'sop-15d', PPVT_DEMO_SAMPLES)
   seedProcessAudit(entries, parts, actById, templateRows, models)
   seedOtopVendor(entries, parts, actById, templateRows, models)
+  seedStageCustom(entries, parts, actById, templateRows, models)
   delayReasons.push(...seedVendorDelays(entries, parts, activities, templateRows, models, partReleases, partAcks, delayReasons))
   return { parts, entries, partReleases, partAcks, delayReasons, models }
 }
@@ -1001,7 +1027,9 @@ function seedVendorDelays(
       a.flow.steps[0]?.role === 'Vendor' && a.fields.some((f) => f.enteredBy === 'Vendor' && f.source !== 'calculated') &&
       !taken.has(makeEntryId(i.row.id, i.part.partNo)) &&
       // The OTOP examples stay with the vendor at their own step (seedOtopVendor).
-      !(i.activity.id === 'mpp-1' && OTOP_PART_LIST.some(([no]) => no === i.part.partNo))
+      !(i.activity.id === 'mpp-1' && OTOP_PART_LIST.some(([no]) => no === i.part.partNo)) &&
+      // The stage parts keep their step (with the vendor where they were put there).
+      !STAGE_INDEX.has(i.part.partNo)
     )
   })
   // Only the 10 chosen below should wait on the vendor. Any other late item the vendor holds is shown as already submitted.
@@ -1354,4 +1382,52 @@ function seedOtopVendor(entries: ActivityEntry[], parts: PartRecord[], actById: 
     }
     entries.push({ id, templateRowId: row.id, activityId: 'mpp-1', partNo, values, validationState: sample.state, currentStepIndex: 0, updatedAt: NOW, updatedBy: sample.state === 'Sent back' ? 'PIC' : 'Vendor', history })
   })
+}
+
+// ── Stage parts: PPVT and Process audit, from their hand-written examples ────────────────────────────────────────────
+/** The PPVT examples by step: with the vendor, with the PIC, with the SIC, closed. */
+const ppvtByStep = (): PpvtSample[][] => [
+  PPVT_DEMO_SAMPLES.filter((x) => x.state === 'Draft' || x.state === 'Sent back'),
+  PPVT_DEMO_SAMPLES.filter((x) => x.state === 'Submitted' && (x.step ?? 1) === 1),
+  PPVT_DEMO_SAMPLES.filter((x) => x.state === 'Submitted' && x.step === 2),
+  PPVT_DEMO_SAMPLES.filter((x) => x.state === 'Approved')
+]
+/** Process audit examples closed by the PIC: OK, or NG with every plan and closure approved. */
+const PA_CLOSED: Obs[] = [
+  { audit_planned_date: '2026-09-25', audit_actual_date: '2026-09-26', audit_status: 'OK' },
+  { audit_planned_date: '2026-09-22', audit_actual_date: '2026-09-23', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[0], 'approved', closureOk('2026-10-08T10:15'))] },
+  { audit_planned_date: '2026-09-20', audit_actual_date: '2026-09-21', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[1], 'approved', closureOk('2026-10-06T12:00')), obs(2, PA_OBS[3], 'approved', closureOk('2026-10-09T16:30'))] }
+]
+function seedStageCustom(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[]) {
+  // PPVT: 10 per step (vendor, PIC, SIC, closed), each a copy of an example of that step under the stage part's number.
+  const steps = ppvtByStep()
+  const ppvt: PpvtSample[] = []
+  for (const [no, k] of STAGE_INDEX) {
+    const list = steps[k % 4]
+    if (list.length) ppvt.push({ ...list[Math.floor(k / 4) % list.length], partNo: no })
+  }
+  seedPpvt(entries, parts, actById, templateRows, models, 'sop-15d', ppvt)
+  // Process audit: half with the PIC at different steps (data entry, observations with the vendor, closures to
+  // approve), half closed by the PIC.
+  const def = actById.get('mpp-5')
+  if (!def) return
+  const open = PROCESS_AUDIT_SAMPLES.filter((x) => Object.keys(x.values).length > 0)
+  for (const [partNo, k] of STAGE_INDEX) {
+    const part = parts.find((p) => p.partNo === partNo)
+    const row = part && templateRows.find((r) => r.activityId === 'mpp-5' && r.section === part.section)
+    if (!part || !row) continue
+    const closed = k % 2 === 1
+    const raw = closed ? PA_CLOSED[Math.floor(k / 2) % PA_CLOSED.length] : open[Math.floor(k / 2) % open.length].values
+    const mrd = getMilestoneMrd(models.find((m) => m.name === part.model), row.milestoneId) ?? '2026-11-10'
+    const values = evaluateCalculatedFields(def, { applicability_part_wise: 'Y', ...structuredClone(raw) }, part, mrd)
+    const id = makeEntryId(row.id, partNo)
+    const at = entries.findIndex((e) => e.id === id)
+    if (at >= 0) entries.splice(at, 1)
+    entries.push({
+      id, templateRowId: row.id, activityId: 'mpp-5', partNo, values, validationState: closed ? 'Approved' : 'Draft', currentStepIndex: 0, updatedAt: NOW, updatedBy: 'PIC',
+      history: closed
+        ? [{ timestamp: '2026-10-10T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Approved', comment: 'Closed by the PIC' }]
+        : [{ timestamp: '2026-10-10T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Saved' }]
+    })
+  }
 }
