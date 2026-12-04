@@ -16,7 +16,10 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 127
+export const STORE_VERSION = 130
+// v130: OTOP examples kept with the vendor — reseeded.
+// v129: 10 more OTOP status examples with the vendor (Vendor submit); PPVT C/M categories open on every round — reseeded.
+// v128: Process audit: PIC approves each action plan, then each closure (as in Part inspection) — reseeded.
 // v127: PPVT: requirement optional, PIC "Close activity"; closing every action of the latest round opens the next Vendor PPVT round — reseeded.
 // v126: PPVT: closure remarks (required) when the vendor closes a capacity / quality action — reseeded.
 // v125: Part inspection: view-only link to the SAP defect history (lessons learnt) — reseeded.

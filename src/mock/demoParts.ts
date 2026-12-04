@@ -115,6 +115,22 @@ const PA_PART_LIST: [string, string, string, string, string][] = [
 const PA_PARTS: DemoPartSeed[] = PA_PART_LIST.map(([partNo, partName, model, department, pic], i) => ({
   partNo, partName, model, vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic, type: i % 4 === 3 ? 'ECN' : 'NewPart', release: 'ack', only: ['mpp-5']
 }))
+// 10 more OTOP status examples, all with the vendor (Vendor submit), each at a different step: see OTOP_VENDOR_SAMPLES.
+const OTOP_PART_LIST: [string, string, string, string, string][] = [
+  ['84210-M74E10', 'Combination Switch Assy', 'Swift', 'Electrical', 'Rahul Verma'],
+  ['84220-M74E20', 'Hazard Switch', 'Swift', 'Electrical', 'Rahul Verma'],
+  ['71410-M74E30', 'Front Bumper Bracket LH', 'Swift', 'Body', 'Rahul Verma'],
+  ['36110-M82E10', 'Wiring Harness Floor', 'Brezza', 'Electrical', 'Anita Desai'],
+  ['36120-M82E20', 'Wiring Harness Roof', 'Brezza', 'Electrical', 'Anita Desai'],
+  ['72510-M82E30', 'Fender Liner FR LH', 'Brezza', 'Body', 'Anita Desai'],
+  ['13240-M55E10', 'Throttle Body Assy', 'Dzire', 'Engine', 'Suresh Nair'],
+  ['16510-M55E20', 'Fuel Pump Bracket', 'Dzire', 'Engine', 'Suresh Nair'],
+  ['38610-M62E10', 'Wiper Blade FR RH', 'Fronx', 'Electrical', 'Rahul Verma'],
+  ['38620-M62E20', 'Washer Tank Assy', 'Fronx', 'Electrical', 'Rahul Verma']
+]
+const OTOP_PARTS: DemoPartSeed[] = OTOP_PART_LIST.map(([partNo, partName, model, department, pic], i) => ({
+  partNo, partName, model, vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic, type: i % 5 === 4 ? 'ECN' : 'NewPart', release: 'ack', only: ['mpp-1']
+}))
 const DEMO_PARTS: DemoPartSeed[] = [
   ...DEMO_PARTS_BASE,
   // Bundling: colour / variant part numbers bundled with a main part. Same part name, vendor, PIC and model as the main
@@ -124,6 +140,8 @@ const DEMO_PARTS: DemoPartSeed[] = [
   ...bundle('84701-M55R10', ['84701-M55R10-A01']),
   // 20 more Process audit examples, all with the PIC (PIC data entry): see PROCESS_AUDIT_SAMPLES.
   ...PA_PARTS,
+  // 10 more OTOP status examples, all with the vendor (Vendor submit): see OTOP_VENDOR_SAMPLES.
+  ...OTOP_PARTS,
 ]
 /** The bundled part in the sample that has its own data for one activity (the rest follow their main part). */
 const OWN_DATA_PART = '71811-M82P00-ZQN'
@@ -430,6 +448,7 @@ export function buildDemoData(
   seedPpvt(entries, parts, actById, templateRows, models)
   seedPpvt(entries, parts, actById, templateRows, models, 'sop-15d', PPVT_DEMO_SAMPLES)
   seedProcessAudit(entries, parts, actById, templateRows, models)
+  seedOtopVendor(entries, parts, actById, templateRows, models)
   delayReasons.push(...seedVendorDelays(entries, parts, activities, templateRows, models, partReleases, partAcks, delayReasons))
   return { parts, entries, partReleases, partAcks, delayReasons, models }
 }
@@ -980,7 +999,9 @@ function seedVendorDelays(
       acked.has(i.part.partNo) && released.has(i.part.partNo) && !i.notApplicable && !followsMainPart(i) &&
       i.dates.status === 'resolved' && i.dates.end < SAMPLE_TODAY &&
       a.flow.steps[0]?.role === 'Vendor' && a.fields.some((f) => f.enteredBy === 'Vendor' && f.source !== 'calculated') &&
-      !taken.has(makeEntryId(i.row.id, i.part.partNo))
+      !taken.has(makeEntryId(i.row.id, i.part.partNo)) &&
+      // The OTOP examples stay with the vendor at their own step (seedOtopVendor).
+      !(i.activity.id === 'mpp-1' && OTOP_PART_LIST.some(([no]) => no === i.part.partNo))
     )
   })
   // Only the 10 chosen below should wait on the vendor. Any other late item the vendor holds is shown as already submitted.
@@ -1224,10 +1245,12 @@ const obs = (n: number, text: string, step: 'new' | 'sent' | 'approved' | 'rejec
   if (step === 'new') return { ...base, ...extra }
   if (step === 'sent') return { ...base, ...plan, _stage: 0, _log: [sentLog], ...extra }
   if (step === 'rejected') return { ...base, ...plan, _stage: -1, pic_remark: 'Target date too late for MPP: bring it forward.', _note: { by: 'PIC', text: 'Target date too late for MPP: bring it forward.' }, _log: [sentLog, { at: '2026-10-16T09:00:00Z', by: 'PIC', action: 'Reject', text: 'Target date too late for MPP: bring it forward.', to: 'Vendor' }], ...extra }
-  return { ...base, ...plan, _stage: 1, _outcome: 'Accepted', pic_decision: 'Accept', _log: [sentLog, { at: '2026-10-16T09:00:00Z', by: 'PIC', action: 'Accept' }], ...extra }
+  return { ...base, ...plan, _stage: 1, pic_decision: 'Accept', _log: [sentLog, { at: '2026-10-16T09:00:00Z', by: 'PIC', action: 'Accept' }], ...extra }
 }
 /** The vendor's action marked closed, submitted at `at` (its Closure Date). */
 const closedAt = (at: string): Obs => ({ action_status: 'Closed', closure_remarks: 'Action implemented and verified at the station; evidence shared.', closure_date: at, _sent: ['action_status', 'closure_remarks'] })
+/** … and the PIC approved that closure (the observation is addressed). */
+const closureOk = (at: string): Obs => ({ ...closedAt(at), _stage: 2, _outcome: 'Accepted', pic_closure_decision: 'Accept' })
 const PA_PLANS = ['Poka-yoke sensor added at the station', 'WIS updated and displayed at the station', 'Operator retrained; skill matrix updated', 'Gauge calibration plan put in place', 'Red bin and NG tag rule implemented', 'First-off / last-off check added to the shift start']
 const PA_OBS = ['No poka-yoke for missing clip', 'WIS not displayed at the station', 'Operator not trained on the new fixture', 'Gauge calibration overdue', 'NG parts not segregated in a red bin', 'No first-off approval record']
 interface PaSample { values: Obs; note: string }
@@ -1257,11 +1280,11 @@ const PROCESS_AUDIT_SAMPLES: PaSample[] = [
   // NG, one plan rejected: back with the vendor; the other approved.
   { values: { audit_planned_date: '2026-10-03', audit_actual_date: '2026-10-04', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[1], 'rejected', { target_date: '2026-11-28' }), obs(2, PA_OBS[3], 'approved')] }, note: 'NG, a plan rejected' },
   // NG, plans approved; actions being closed by the vendor.
-  { values: { audit_planned_date: '2026-10-02', audit_actual_date: '2026-10-03', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[4], 'approved', closedAt('2026-10-28T15:05')), obs(2, PA_OBS[5], 'approved')] }, note: 'NG, 1 of 2 actions closed' },
+  { values: { audit_planned_date: '2026-10-02', audit_actual_date: '2026-10-03', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[4], 'approved', closureOk('2026-10-28T15:05')), obs(2, PA_OBS[5], 'approved', closedAt('2026-11-02T11:15'))] }, note: 'NG, 1 closure approved, 1 to approve' },
   { values: { audit_planned_date: '2026-10-01', audit_actual_date: '2026-10-02', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[2], 'approved'), obs(2, PA_OBS[0], 'approved'), obs(3, PA_OBS[1], 'approved')] }, note: 'NG, plans approved, actions open' },
   // NG, every observation addressed: the PIC closes it.
-  { values: { audit_planned_date: '2026-09-29', audit_actual_date: '2026-09-30', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[3], 'approved', closedAt('2026-10-21T10:40')), obs(2, PA_OBS[4], 'approved', closedAt('2026-10-24T16:10'))] }, note: 'NG, all addressed, ready to close' },
-  { values: { audit_planned_date: '2026-09-30', audit_actual_date: '2026-10-01', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[5], 'approved', closedAt('2026-10-19T09:30'))] }, note: 'NG, all addressed, ready to close' }
+  { values: { audit_planned_date: '2026-09-29', audit_actual_date: '2026-09-30', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[3], 'approved', closureOk('2026-10-21T10:40')), obs(2, PA_OBS[4], 'approved', closureOk('2026-10-24T16:10'))] }, note: 'NG, all addressed, ready to close' },
+  { values: { audit_planned_date: '2026-09-30', audit_actual_date: '2026-10-01', audit_status: 'NG', ng_observations: [obs(1, PA_OBS[5], 'approved', closedAt('2026-10-19T09:30'))] }, note: 'NG, action closed, closure to approve' }
 ]
 /** Writes the Process audit examples onto the 20 Process audit parts (all with the PIC: draft, or not started). */
 function seedProcessAudit(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[]) {
@@ -1283,5 +1306,52 @@ function seedProcessAudit(entries: ActivityEntry[], parts: PartRecord[], actById
       id, templateRowId: row.id, activityId: 'mpp-5', partNo, values, validationState: 'Draft', currentStepIndex: 0, updatedAt: NOW, updatedBy: 'PIC',
       history: [{ timestamp: '2026-10-10T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Saved', comment: `Process audit: ${sample.note}.` }]
     })
+  })
+}
+
+// ── OTOP status examples (Vendor submit): 10 parts, all with the vendor, each at a different step ────────────────────
+// Dates follow each part's MPP MRD (m): the system target is m − 30; today is 15 Oct 2026 (no actual in the future).
+type OtopSample = { values: (m: string) => Record<string, any>; state: 'Draft' | 'Sent back'; note: string; sentBack?: string }
+const otopPlan = (m: string, end = -32) => ({ otop_planned_start_date: addDays(m, -55), otop_planned_end_date: addDays(m, end), otop_check: [{}] })
+const vendorReason = (m: string, extra: Record<string, any> = {}) => ({ round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: 'Tool Not Ready', detail: 'Die trial NG: dimension out on 2 points; rework of the die needed.', action_plan: 'Die correction and re-trial', revised_otop_date: addDays(m, -6), ...extra })
+const OTOP_VENDOR_SAMPLES: OtopSample[] = [
+  { values: () => ({}), state: 'Draft', note: 'not started: plan to give' },
+  { values: () => ({}), state: 'Draft', note: 'not started: plan to give' },
+  { values: (m) => otopPlan(m), state: 'Draft', note: 'plan given, not started yet' },
+  { values: (m) => ({ ...otopPlan(m), otop_actual_start_date: addDays(m, -54) }), state: 'Draft', note: 'started, actual end to give' },
+  { values: (m) => ({ ...otopPlan(m), otop_actual_start_date: addDays(m, -54), otop_actual_end_date: addDays(m, -33) }), state: 'Draft', note: 'done on plan, ready to submit' },
+  // Done after its plan, still within the MRD: OTOP with a delay reason owed.
+  { values: (m) => ({ ...otopPlan(m, -42), otop_actual_start_date: addDays(m, -54), otop_actual_end_date: addDays(m, -32), otop_delay_reason: [{}] }), state: 'Draft', note: 'done late (within MRD): delay reason to give' },
+  // Plan beyond the MRD: Non-OTOP, the vendor gives the reasons.
+  { values: (m) => otopPlan(m, 12), state: 'Draft', note: 'plan beyond MRD (Non-OTOP): reasons to give' },
+  { values: (m) => ({ ...otopPlan(m, 12), non_otop_reasons: [vendorReason(m)] }), state: 'Draft', note: 'Non-OTOP reason with plan, to send to MSIL' },
+  // The PIC raised a reason: the vendor owes its plan and revised OTOP date.
+  { values: (m) => ({ ...otopPlan(m, 12), non_otop_reasons: [{ round: 1, point_no: 1, raised_by: 'PIC', due_to_ecn: 'N', breakup: 'Process Not Ready', detail: 'Cycle time 48 s against 40 s target at the welding station.' }] }), state: 'Sent back', note: 'PIC raised a Non-OTOP reason: plan to give', sentBack: 'Non-OTOP: give the action plan and revised OTOP date for the reason raised by MSIL.' },
+  // The PIC rejected the vendor's plan: back to the vendor with the PIC's remark.
+  { values: (m) => ({ ...otopPlan(m, 12), non_otop_reasons: [vendorReason(m, { revised_otop_date: addDays(m, 4), pic_remark: 'Revised date is after the MRD: bring it within MPP MRD.', _stage: -1, _note: { by: 'PIC', text: 'Revised date is after the MRD: bring it within MPP MRD.' }, _log: [{ at: '2026-10-10T10:00:00Z', by: 'Vendor', action: 'Sent' }, { at: '2026-10-12T09:30:00Z', by: 'PIC', action: 'Reject', text: 'Revised date is after the MRD: bring it within MPP MRD.', to: 'Vendor' }] })] }), state: 'Sent back', note: 'Non-OTOP plan rejected by MSIL: revise it', sentBack: 'Revised date is after the MRD: bring it within MPP MRD.' }
+]
+/** Writes the OTOP examples onto the 10 OTOP parts (all with the vendor: draft, or sent back). */
+function seedOtopVendor(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[]) {
+  const def = actById.get('mpp-1')
+  if (!def) return
+  OTOP_PART_LIST.forEach(([partNo], i) => {
+    const sample = OTOP_VENDOR_SAMPLES[i]
+    const part = parts.find((p) => p.partNo === partNo)
+    const row = part && templateRows.find((r) => r.activityId === 'mpp-1' && r.section === part.section)
+    if (!part || !row || !sample) return
+    const id = makeEntryId(row.id, partNo)
+    const at = entries.findIndex((e) => e.id === id)
+    if (at >= 0) entries.splice(at, 1)
+    const model = models.find((m) => m.name === part.model)
+    const mrd = getMilestoneMrd(model, row.milestoneId) ?? '2026-11-05'
+    const raw = sample.values(mrd)
+    if (Object.keys(raw).length === 0) return // not started: no entry
+    const values = evaluateCalculatedFields(def, structuredClone(raw), part, mrd)
+    const history: ActivityEntry['history'] = [{ timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', actorName: part.vendorName, action: 'Saved', comment: `OTOP: ${sample.note}.` }]
+    if (sample.state === 'Sent back') {
+      history.unshift({ timestamp: '2026-10-08T10:00:00Z', persona: 'Vendor', actorName: part.vendorName, action: 'Submitted' })
+      history.push({ timestamp: '2026-10-12T09:30:00Z', persona: 'PIC', actorName: part.pic, action: 'Sent back', comment: sample.sentBack })
+    }
+    entries.push({ id, templateRowId: row.id, activityId: 'mpp-1', partNo, values, validationState: sample.state, currentStepIndex: 0, updatedAt: NOW, updatedBy: sample.state === 'Sent back' ? 'PIC' : 'Vendor', history })
   })
 }
