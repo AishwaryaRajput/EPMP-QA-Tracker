@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { PageHeader, Card } from '../../components'
 import { useQAStore } from '../../store/qaStore'
 import { usePersonaStore } from '../../store/personaStore'
+import { wbsDependencies } from '../../domain'
 import { DEP_LABEL, WBS_TYPE_LABEL } from '../../domain/governance'
 
 export function DependenciesPage() {
@@ -20,8 +21,9 @@ export function DependenciesPage() {
     if (!arc) return []
     const byId = new Map(arc.wbs.map((o, i) => [o.id, { o, no: i + 1 }]))
     return arc.wbs
-      .map((o, i) => ({ o, no: i + 1, on: o.dependency ? byId.get(o.dependency.onObjectId) : undefined }))
-      .filter((r) => r.o.dependency && r.on)
+      // One line per predecessor (an object may depend on several).
+      .flatMap((o, i) => wbsDependencies(o).map((d) => ({ o, d, no: i + 1, on: byId.get(d.onObjectId) })))
+      .filter((r) => r.on)
   }, [arc])
 
   return (
@@ -65,15 +67,15 @@ export function DependenciesPage() {
                 <tr><td colSpan={5} className="px-4 py-10 text-center text-[var(--color-muted)]">
                   {arc ? `No dependencies defined in ${arc.name} yet.` : 'No archetypes yet.'}
                 </td></tr>
-              ) : rows.map(({ o, no, on }) => (
-                <tr key={o.id} className="border-b border-[var(--color-border)] last:border-0">
+              ) : rows.map(({ o, d, no, on }) => (
+                <tr key={`${o.id}-${d.onObjectId}`} className="border-b border-[var(--color-border)] last:border-0">
                   <td className="px-4 py-2.5 font-medium text-[#101828]"><span className="mr-1.5 tabular-nums text-[var(--color-muted)]">{no}.</span>{o.name}</td>
                   <td className="px-4 py-2.5 text-[#344054]">{WBS_TYPE_LABEL[o.type]}</td>
                   <td className="px-4 py-2.5 text-[#344054]"><span className="mr-1.5 tabular-nums text-[var(--color-muted)]">{on!.no}.</span>{on!.o.name}</td>
                   <td className="px-4 py-2.5">
-                    <span className="rounded-md bg-[#eef4ff] px-2 py-0.5 text-[10px] font-medium text-primary">{DEP_LABEL[o.dependency!.type]}</span>
+                    <span className="rounded-md bg-[#eef4ff] px-2 py-0.5 text-[10px] font-medium text-primary">{DEP_LABEL[d.type]}</span>
                   </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{o.dependency!.lagDays}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{d.lagDays}</td>
                 </tr>
               ))}
             </tbody>

@@ -15,7 +15,7 @@ import { useQAStore } from '../../store/qaStore'
 import { usePersonaStore } from '../../store/personaStore'
 import type { DependencyType, MilestoneDateType, ProjectArchetype, WbsChecklistItem, WbsDependency, WbsLevel, WbsObject, WbsObjectType } from '../../domain'
 import { DEP_LABEL, DEP_TYPES, RISKSPHERE_PORTAL_URL, WBS_TYPES, activityIdFor, hasChecklist, nextArchetypeId } from '../../domain/governance'
-import { isBuildable } from '../../domain'
+import { isBuildable, wbsDependencies } from '../../domain'
 import { WBS_LEVELS, WBS_LEVEL_LABEL, allowedLevels, dateOptions, reparent, subtreeIds, wbsTree } from '../../domain/wbsTree'
 
 const inputCls = 'h-9 w-full rounded-lg border border-[var(--color-border)] bg-[#f9fafb] px-3 text-[11.5px] text-[#344054] focus:outline-none focus:ring-2 focus:ring-[#bfdbfe] disabled:opacity-70'
@@ -94,7 +94,7 @@ export function ArchetypeDetailsPage() {
       const gone = subtreeIds(a.wbs, oid)
       return {
         ...a,
-        wbs: reparent(a.wbs.filter((o) => !gone.has(o.id)).map((o) => (o.dependency && gone.has(o.dependency.onObjectId) ? { ...o, dependency: undefined } : o))),
+        wbs: reparent(a.wbs.filter((o) => !gone.has(o.id)).map((o) => (wbsDependencies(o).some((d) => gone.has(d.onObjectId)) ? { ...o, dependency: undefined, dependencies: wbsDependencies(o).filter((d) => !gone.has(d.onObjectId)) } : o))),
       }
     })
 
@@ -137,7 +137,8 @@ export function ArchetypeDetailsPage() {
       wbs: tree.map((n) => n.obj).filter((o) => keep.has(o.id)).map((o) => ({
         ...o,
         name: o.name.trim(),
-        dependency: o.dependency && keep.has(o.dependency.onObjectId) ? o.dependency : undefined,
+        dependency: undefined,
+        dependencies: wbsDependencies(o).filter((d) => keep.has(d.onObjectId)),
         ...(o.level === 'Milestone' ? { dateTypes: (o.dateTypes ?? []).filter((t) => t.label.trim()).map((t) => ({ ...t, label: t.label.trim() })) } : {}),
       })),
     })
@@ -255,12 +256,16 @@ export function ArchetypeDetailsPage() {
                       )}
                     </td>
                     <td className="px-3 py-1.5">
-                      {o.dependency ? (
-                        <button type="button" onClick={() => setDepFor(o.id)}
-                          className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full bg-[#eef4ff] px-2.5 py-1 text-left text-[10px] font-medium text-primary hover:brightness-95"
-                          title={`${DEP_LABEL[o.dependency.type]} on “${nameOf(o.dependency.onObjectId)}”, lag ${o.dependency.lagDays} day(s)`}>
-                          <span className="whitespace-nowrap">{DEP_LABEL[o.dependency.type]}</span>
-                          <span className="truncate font-normal text-[#344054]">· {codeOf.get(o.dependency.onObjectId)} {nameOf(o.dependency.onObjectId)}{o.dependency.lagDays ? ` +${o.dependency.lagDays}d` : ''}</span>
+                      {wbsDependencies(o).length > 0 ? (
+                        <button type="button" onClick={() => setDepFor(o.id)} data-testid="dep-chips"
+                          className="flex max-w-[300px] flex-col items-start gap-1 text-left hover:brightness-95"
+                          title={wbsDependencies(o).map((d) => `${DEP_LABEL[d.type]} on “${nameOf(d.onObjectId)}”, lag ${d.lagDays} day(s)`).join('\n')}>
+                          {wbsDependencies(o).map((d) => (
+                            <span key={d.onObjectId} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[#eef4ff] px-2.5 py-1 text-[10px] font-medium text-primary">
+                              <span className="whitespace-nowrap">{DEP_LABEL[d.type]}</span>
+                              <span className="truncate font-normal text-[#344054]">· {codeOf.get(d.onObjectId)} {nameOf(d.onObjectId)}{d.lagDays ? ` +${d.lagDays}d` : ''}</span>
+                            </span>
+                          ))}
                         </button>
                       ) : isAdmin ? (
                         <button type="button" onClick={() => setDepFor(o.id)} aria-label={`Set dependency for ${code}`}
@@ -368,7 +373,7 @@ export function ArchetypeDetailsPage() {
           candidates={tree.map((n) => n.obj).filter((o) => o.id !== depObj.id && o.name.trim()).map((o) => ({ ...o, name: `${codeOf.get(o.id)} · ${o.name}` }))}
           readOnly={!isAdmin}
           onClose={() => setDepFor(null)}
-          onSave={(dep) => { setObj(depObj.id, { dependency: dep }); setDepFor(null) }}
+          onSave={(deps) => { setObj(depObj.id, { dependency: undefined, dependencies: deps }); setDepFor(null) }}
         />
       )}
       {chkObj && (
@@ -455,49 +460,63 @@ function DependencyModal({ obj, candidates, readOnly, onClose, onSave }: {
   candidates: WbsObject[]
   readOnly: boolean
   onClose: () => void
-  onSave: (dep: WbsDependency | undefined) => void
+  onSave: (deps: WbsDependency[]) => void
 }) {
-  const [on, setOn] = useState(obj.dependency?.onObjectId ?? '')
-  const [type, setType] = useState<DependencyType>(obj.dependency?.type ?? 'FS')
-  const [lag, setLag] = useState(obj.dependency?.lagDays ?? 0)
+  // One line per predecessor: the WBS object, the dependency type and the lag.
+  const start = wbsDependencies(obj)
+  const [deps, setDeps] = useState<WbsDependency[]>(start.length ? start : [{ onObjectId: '', type: 'FS', lagDays: 0 }])
   const clampLag = (n: number) => Math.max(0, Math.min(LAG_MAX, Math.round(n) || 0))
+  const setDep = (i: number, patch: Partial<WbsDependency>) => setDeps((xs) => xs.map((d, j) => (j === i ? { ...d, ...patch } : d)))
+  const chosen = deps.filter((d) => d.onObjectId)
+  const usedElsewhere = (i: number) => new Set(deps.filter((_, j) => j !== i).map((d) => d.onObjectId).filter(Boolean))
   return (
-    <Modal open onClose={onClose} size="sm" title="Set Dependency"
+    <Modal open onClose={onClose} size="lg" title="Set Dependencies"
       footer={readOnly ? <Button variant="secondary" size="md" onClick={onClose}>Close</Button> : (
         <>
-          {obj.dependency && <Button variant="ghost" size="md" className="mr-auto" onClick={() => onSave(undefined)}>Remove</Button>}
+          {start.length > 0 && <Button variant="ghost" size="md" className="mr-auto" onClick={() => onSave([])}>Remove all</Button>}
           <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" size="md" disabled={!on} onClick={() => onSave({ onObjectId: on, type, lagDays: clampLag(lag) })}>Set Dependency</Button>
+          <Button variant="primary" size="md" disabled={chosen.length === 0} onClick={() => onSave(chosen.map((d) => ({ ...d, lagDays: clampLag(d.lagDays) })))}>
+            {chosen.length > 1 ? `Set ${chosen.length} dependencies` : 'Set Dependency'}
+          </Button>
         </>
       )}>
-      <p className="mb-3 text-[11.5px] text-[var(--color-muted)]">For <strong className="text-[#101828]">{obj.name || 'this object'}</strong></p>
-      <label className="mb-3 block">
-        <span className="mb-1 block text-[10.5px] font-medium text-[#344054]">Choose Dependent Task <span className="text-red-500">*</span></span>
-        <select value={on} disabled={readOnly} onChange={(e) => setOn(e.target.value)} className={inputCls}>
-          <option value="">Select a WBS object…</option>
-          {candidates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </label>
-      <label className="mb-3 block">
-        <span className="mb-1 block text-[10.5px] font-medium text-[#344054]">Choose Dependent Type <span className="text-red-500">*</span></span>
-        <select value={type} disabled={readOnly} onChange={(e) => setType(e.target.value as DependencyType)} className={inputCls}>
-          {DEP_TYPES.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-        </select>
-      </label>
-      <div>
-        <span className="mb-1 block text-[10.5px] font-medium text-[#344054]">Lag (Days)</span>
-        <div className="inline-flex items-center rounded-lg border border-[var(--color-border)] bg-[#f9fafb]">
-          <button type="button" disabled={readOnly || lag <= 0} onClick={() => setLag((l) => clampLag(l - 1))} aria-label="Decrease lag" className="h-9 w-9 text-[15px] text-[#344054] disabled:opacity-40">−</button>
-          <input type="number" min={0} max={LAG_MAX} value={lag} disabled={readOnly} aria-label="Lag in days"
-            onChange={(e) => setLag(clampLag(Number(e.target.value)))} className="h-9 w-14 border-x border-[var(--color-border)] bg-white text-center text-[11.5px]" />
-          <button type="button" disabled={readOnly || lag >= LAG_MAX} onClick={() => setLag((l) => clampLag(l + 1))} aria-label="Increase lag" className="h-9 w-9 text-[15px] text-[#344054] disabled:opacity-40">+</button>
-        </div>
-        <span className="mt-1 block text-[10px] text-[var(--color-muted)]">Max {LAG_MAX}</span>
+      <p className="mb-3 text-[11.5px] text-[var(--color-muted)]">For <strong className="text-[#101828]">{obj.name || 'this object'}</strong>: it can depend on several WBS objects, each with its own type and lag.</p>
+      <div className="mb-1 grid grid-cols-[minmax(260px,1fr)_170px_120px_28px] gap-2 text-[10.5px] font-medium text-[#344054]">
+        <span>Dependent task <span className="text-red-500">*</span></span><span>Dependency type <span className="text-red-500">*</span></span><span>Lag (days, max {LAG_MAX})</span><span />
       </div>
+      <div className="space-y-2" data-testid="dep-rows">
+        {deps.map((d, i) => {
+          const used = usedElsewhere(i)
+          return (
+            <div key={i} className="grid grid-cols-[minmax(260px,1fr)_170px_120px_28px] items-center gap-2">
+              <select value={d.onObjectId} disabled={readOnly} onChange={(e) => setDep(i, { onObjectId: e.target.value })} className={inputCls} aria-label={`Dependent task ${i + 1}`}>
+                <option value="">Select a WBS object…</option>
+                {candidates.map((c) => <option key={c.id} value={c.id} disabled={used.has(c.id)}>{c.name}</option>)}
+              </select>
+              <select value={d.type} disabled={readOnly} onChange={(e) => setDep(i, { type: e.target.value as DependencyType })} className={inputCls} aria-label={`Dependency type ${i + 1}`}>
+                {DEP_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select>
+              <div className="inline-flex items-center rounded-lg border border-[var(--color-border)] bg-[#f9fafb]">
+                <button type="button" disabled={readOnly || d.lagDays <= 0} onClick={() => setDep(i, { lagDays: clampLag(d.lagDays - 1) })} aria-label="Decrease lag" className="h-9 w-8 text-[15px] text-[#344054] disabled:opacity-40">−</button>
+                <input type="number" min={0} max={LAG_MAX} value={d.lagDays} disabled={readOnly} aria-label={`Lag in days ${i + 1}`}
+                  onChange={(e) => setDep(i, { lagDays: clampLag(Number(e.target.value)) })} className="h-9 w-12 border-x border-[var(--color-border)] bg-white text-center text-[11.5px]" />
+                <button type="button" disabled={readOnly || d.lagDays >= LAG_MAX} onClick={() => setDep(i, { lagDays: clampLag(d.lagDays + 1) })} aria-label="Increase lag" className="h-9 w-8 text-[15px] text-[#344054] disabled:opacity-40">+</button>
+              </div>
+              {!readOnly ? (
+                <button type="button" onClick={() => setDeps((xs) => (xs.length > 1 ? xs.filter((_, j) => j !== i) : [{ onObjectId: '', type: 'FS', lagDays: 0 }]))} aria-label={`Remove dependency ${i + 1}`}
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--color-muted)] hover:bg-red-50 hover:text-red-600">✕</button>
+              ) : <span />}
+            </div>
+          )
+        })}
+      </div>
+      {!readOnly && deps.length < candidates.length && (
+        <button type="button" onClick={() => setDeps((xs) => [...xs, { onObjectId: '', type: 'FS', lagDays: 0 }])} data-testid="dep-add"
+          className="mt-3 text-[11px] font-semibold text-[var(--color-accent)] hover:underline">+ Add another dependency</button>
+      )}
     </Modal>
   )
 }
-
 function ChecklistModal({ obj, readOnly, onClose, onSave }: {
   obj: WbsObject
   readOnly: boolean

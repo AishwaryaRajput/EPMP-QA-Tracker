@@ -1034,6 +1034,10 @@ export interface WbsDependency {
   lagDays: number
 }
 
+/** A WBS object's dependencies (the list, or the old single one). */
+export function wbsDependencies(o: { dependency?: WbsDependency; dependencies?: WbsDependency[] }): WbsDependency[] {
+  return o.dependencies ?? (o.dependency ? [o.dependency] : [])
+}
 /** One row of an archetype's WBS template. */
 export interface WbsObject {
   id: string
@@ -1046,7 +1050,10 @@ export interface WbsObject {
   dateRequired?: boolean
   /** Milestones: further planned dates (MRD types) under this milestone. */
   dateTypes?: MilestoneDateType[]
+  /** Old single dependency (read through wbsDependencies; new saves use `dependencies`). */
   dependency?: WbsDependency
+  /** Predecessors: the object may depend on several WBS objects, each with its own type and lag. */
+  dependencies?: WbsDependency[]
   /** QA objects: checklist items (Mandatory / Non-mandatory). */
   checklist?: WbsChecklistItem[]
   /** QA objects: "QA ownership to be with Release Manager". */

@@ -4,7 +4,7 @@
  * QA rows are rolled up from the same part × activity instances the work screens use.
  */
 import type { ActivityDefinition, ActivityEntry, ModelRecord, PartRecord, PicAssignment, ProjectArchetype, TemplateRow, WbsObject } from '../domain'
-import { isBuildable } from '../domain'
+import { isBuildable, wbsDependencies } from '../domain'
 import type { Project } from '../domain/projects'
 import { projectParts } from '../domain/projects'
 import { DEP_LABEL, WBS_TYPE_LABEL } from '../domain/governance'
@@ -44,10 +44,10 @@ export function worstRyg(list: string[]): ExecutionRyg {
 }
 
 function describeDependency(obj: WbsObject, arc: ProjectArchetype): string {
-  const d = obj.dependency
-  if (!d) return ''
-  const on = arc.wbs.find((o) => o.id === d.onObjectId)?.name ?? '—'
-  return `${DEP_LABEL[d.type]} · ${on}${d.lagDays ? ` · +${d.lagDays}d` : ''}`
+  return wbsDependencies(obj).map((d) => {
+    const on = arc.wbs.find((o) => o.id === d.onObjectId)?.name ?? '—'
+    return `${DEP_LABEL[d.type]} · ${on}${d.lagDays ? ` · +${d.lagDays}d` : ''}`
+  }).join('; ')
 }
 
 const ALL = { milestone: 'All', section: 'All', model: 'All', vendor: 'All', type: 'All' } as const
