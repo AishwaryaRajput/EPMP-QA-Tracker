@@ -70,6 +70,18 @@ const ACTION_OPEN = OR(
 /** A capacity / quality action given and not closed yet. */
 const CAP_OPEN = AND(CAP_NG, filled(F('capacity_target_date')), ne(F('capacity_action_status'), K('Closed')))
 const QUAL_OPEN = AND(QUAL_NG, filled(F('quality_target_date')), ne(F('quality_action_status'), K('Closed')))
+/**
+ * The latest Vendor PPVT round had an action (capacity or quality) and every action of it is now closed: the vendor
+ * repeats the PPVT in a new round (all values again), whether or not the PIC has given the round's requirement.
+ */
+const L = (c: string) => F(`vendor_ppvt.${c}`)
+const LATEST_CAP_GIVEN = AND(eq(L('capacity_status'), K('NG')), filled(L('capacity_target_date')))
+const LATEST_QUAL_GIVEN = AND(eq(L('quality_status'), K('NG')), filled(L('quality_target_date')))
+const LATEST_ACTIONS_CLOSED = AND(
+  OR(LATEST_CAP_GIVEN, LATEST_QUAL_GIVEN),
+  OR(ne(L('capacity_status'), K('NG')), blank(L('capacity_target_date')), AND(eq(L('capacity_action_status'), K('Closed')), filled(L('capacity_closure_remarks')))),
+  OR(ne(L('quality_status'), K('NG')), blank(L('quality_target_date')), AND(eq(L('quality_action_status'), K('Closed')), filled(L('quality_closure_remarks'))))
+)
 /** A delayed action whose reason for delay is not given yet. */
 const DELAY_REASON_OWED = OR(
   AND(oneOf(F('capacity_action_state'), ['Delayed', 'Closed late']), blank(F('capacity_delay_reason'))),
@@ -121,7 +133,8 @@ const fields: FieldDefinition[] = [
     // Once submitted, the vendor's entries stay as submitted; only cells not filled yet stay open (closure, delay reason).
     lockSubmittedCells: true,
     // Re-PPVT or Counter Measure Verification: a new round for the vendor (a blank requirement starts nothing).
-    nextRow: { when: oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']), sendBack: 'Next verification round: repeat the PPVT and enter the fresh results.' }
+    // … or, by itself, once every action of the latest round is closed (the PIC's requirement not needed).
+    nextRow: { when: OR(oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']), LATEST_ACTIONS_CLOSED), sendBack: 'Next verification round: repeat the PPVT and enter the fresh results (capacity and quality).' }
   },
   // The PIC's own PPVT (MSIL scope only), after the vendor's, in cards of its own. Never shown to the Vendor.
   {
@@ -162,13 +175,14 @@ const fields: FieldDefinition[] = [
           else: val('')
         }
       },
-      { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: ASKED },
+      { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED },
       // Optional: a round may have no capacity (or quality) NG; the vendor gives each action's closed-on date anyway.
       { key: 'capacity_cm_actual_date', label: 'Actual Date of Capacity NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting() },
       { key: 'quality_cm_actual_date', label: 'Actual Date of Quality NG C/M', type: 'date', enteredBy: 'PIC', showRule: acting() }
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'requirement',
-    nextRow: { when: oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']) }
+    // A new round has its own requirement card (also a round the vendor's closed actions started).
+    nextRow: { when: OR(oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']), LATEST_ACTIONS_CLOSED) }
   },
   // The PIC's comments when closing the activity (all OK, or OK As It Is).
   {
@@ -256,8 +270,10 @@ export const PPVT_DEMO: ActivityDefinition = {
   fields,
   // An action past its target date without a reason for delay: back to the vendor (notified) to give it.
   sendBackWhen: { when: gt(F('delay_reasons_owed'), K(0)), comment: 'Capacity / quality action not closed by its target date: mark it closed or give the reason for delay.' },
-  // Approve once the cycles have ended.
-  approveWhen: ne(F('cycle_status'), K('Open')),
+  // The PIC closes the activity once the cycles have ended, or with no requirement given (it is optional: none =
+  // no new round is asked for).
+  approveWhen: OR(ne(F('cycle_status'), K('Open')), blank(F('msil_requirement.requirement'))),
+  approveLabel: 'Close activity',
   flow: {
     steps: [
       { stepIndex: 0, role: 'Vendor', label: 'Vendor PPVT', allowedOutcomes: ['Submit'] },

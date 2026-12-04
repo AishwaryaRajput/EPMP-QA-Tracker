@@ -1641,7 +1641,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 className="h-8 min-w-[12rem] flex-1 border border-[var(--color-border)] rounded px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
               />
               <div className="flex flex-wrap gap-2">
-                {canApprove && <Button variant="primary" size="sm" onClick={handleApprove} disabled={!!loopBlock}><FbIcon name="check" size={14} className="mr-1" />Approve</Button>}
+                {canApprove && <Button variant="primary" size="sm" onClick={handleApprove} disabled={!!loopBlock}><FbIcon name="check" size={14} className="mr-1" />{activity.approveLabel ?? 'Approve'}</Button>}
                 {!canApprove && activity.approveHint && <span className="w-full text-[10.5px] text-[var(--color-muted)]" data-testid="approve-hint">{activity.approveHint}</span>}
                 <Button variant="secondary" size="sm" onClick={handlePicEdit}><FbIcon name="pen" size={14} className="mr-1" />Edit</Button>
                 <Button variant="danger" size="sm" onClick={() => setShowSendBackModal(true)}><FbIcon name="undo" size={14} className="mr-1" />Send back</Button>

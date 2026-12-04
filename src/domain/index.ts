@@ -855,6 +855,8 @@ export interface ActivityDefinition {
   approveWhen?: ConditionNode
   /** Shown to the approver while approveWhen does not hold (what is still missing before Approve appears). */
   approveHint?: string
+  /** The label of the reviewer's Approve button (e.g. "Close activity"). Default "Approve". */
+  approveLabel?: string
   /** Saved Live-preview test cases; re-run in the Builder with one click. */
   testScenarios?: TestScenario[]
   flow: ApprovalFlow
