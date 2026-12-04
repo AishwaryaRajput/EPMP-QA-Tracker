@@ -1406,7 +1406,8 @@ function seedStageCustom(entries: ActivityEntry[], parts: PartRecord[], actById:
     const list = steps[k % 4]
     if (list.length) ppvt.push({ ...list[Math.floor(k / 4) % list.length], partNo: no })
   }
-  seedPpvt(entries, parts, actById, templateRows, models, 'sop-15d', ppvt)
+  // One call with every PPVT example: seedPpvt resets the PPVT entries of parts not in its list.
+  seedPpvt(entries, parts, actById, templateRows, models, 'sop-15d', [...PPVT_DEMO_SAMPLES, ...ppvt])
   // Process audit: half with the PIC at different steps (data entry, observations with the vendor, closures to
   // approve), half closed by the PIC.
   const def = actById.get('mpp-5')

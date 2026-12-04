@@ -572,6 +572,12 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     transitionEntryState(entryId, 'Submit', undefined, currentPersona)
     // One role fills and approves (e.g. Process audit): once it may be approved, its submit closes the activity.
     if (closesOnSubmit) transitionEntryState(entryId, 'Approve', 'Closed by the PIC', currentPersona)
+    // The submit opened the next round for this role (e.g. every PPVT action closed): say so, the form stays with it.
+    const after = useQAStore.getState().entries.find((e) => e.id === entryId)
+    if (after?.validationState === 'Sent back') {
+      const why = [...(after.history ?? [])].reverse().find((h) => h.action === 'Sent back')?.comment
+      toast(`Submitted. ${why ?? 'A new round is open: fill it in and submit again.'}`)
+    }
   }
   // The latest submit (fresh values and state) for the delay pop-up to call once the reason is given.
   useEffect(() => {
