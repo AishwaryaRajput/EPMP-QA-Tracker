@@ -77,6 +77,10 @@ export function reviewPipeline(field: Pick<FieldDefinition, 'rowReview'>, rows: 
  * (with the filler, or with an earlier reviewer). Without the setting no row is ever held.
  */
 export function isRowHeld(rv: RowReview, rows: Row[], row: Row): boolean {
+  const s0 = rowStage(row, rv)
+  // RowReviewStage.waitFor: the stage waits for the filler (e.g. the closure approval for the action's closure).
+  const wf = s0 >= 0 && s0 < rv.stages.length ? rv.stages[s0].waitFor : undefined
+  if (wf && !matches(wf, row)) return true
   if (!rv.wholeSet) return false
   const s = rowStage(row, rv)
   if (s <= 0 || s >= rv.stages.length) return false
@@ -316,6 +320,16 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
     return { row }
   }
   const note = { by: st.role as string, text: noteText || '(no comment)' }
+  // RowReviewStage.reopenColumns: only those filler cells go back (cleared, open again); the row stays at this stage.
+  if (route.to === 'Vendor' && st.reopenColumns?.length) {
+    for (const k of stageColumnKeys(st)) if (k !== st.commentColumn) delete row[k]
+    for (const k of st.reopenColumns) delete row[k]
+    if (Array.isArray(row._sent)) row._sent = row._sent.filter((k: string) => !st.reopenColumns!.includes(k))
+    if (st.commentColumn && noteText) row[st.commentColumn] = noteText
+    row._note = note
+    delete row._outcome
+    return { row }
+  }
   if (route.to === 'Vendor') {
     clearFrom(0) // the whole row is decided again after the Vendor resubmits; the trail stays in _log
     row._stage = -1
@@ -354,13 +368,14 @@ export function decisionStatus(field: FieldDefinition, rows: Row[], persona: str
   const rv = field.rowReview
   const awaiting = rowsAwaiting(field, rows, persona)
   if (!rv || awaiting.length === 0) return { awaiting, missing: '' }
-  const st = rv.stages.find((s) => s.role === persona)!
   const cols = field.columns ?? []
   const colOf = (k: string) => cols.find((c) => c.key === k)
   const noDecision: string[] = []
   const incomplete: string[] = []
   for (const i of awaiting) {
     const r = rows[i]
+    // The row's own stage (a role may hold several, e.g. the plan, then the closure).
+    const st = rv.stages[rowStage(r, rv)]
     const sl = String(r._sl ?? i + 1)
     if (isBlank(r[st.decisionColumn])) { noDecision.push(sl); continue }
     const bad = stageColumnKeys(st)

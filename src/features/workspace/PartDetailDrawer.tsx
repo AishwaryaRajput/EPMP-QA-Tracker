@@ -617,12 +617,13 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const rv = reviewField.rowReview!
     const nounOf = (n: number) => `${n} ${reviewField.rowNoun ?? 'item'}${n === 1 ? '' : 's'}`
     if (decisionInfo.awaiting.length === 0) return `Send back ${nounOf(objections.rows.length)}`
-    const st = rv.stages.find((s) => s.role === currentPersona)
-    if (!st) return ''
+    if (!rv.stages.some((s) => s.role === currentPersona)) return ''
     const rows: Array<Record<string, any>> = localValues[reviewField.key] ?? []
     const noun = reviewField.rowNoun ?? 'item'
     const plural = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`
-    const rejected = decisionInfo.awaiting.filter((i) => rows[i]?.[st.decisionColumn] === st.rejectValue).length + objections.rows.length
+    // Each row is decided at its own stage (a role may hold several stages, e.g. the plan, then the closure).
+    const stOf = (r: Record<string, any> | undefined) => rv.stages[r ? rowStage(r, rv) : -1]
+    const rejected = decisionInfo.awaiting.filter((i) => { const st = stOf(rows[i]); return !!st && rows[i]?.[st.decisionColumn] === st.rejectValue }).length + objections.rows.length
     if (rejected > 0) return `Send back ${plural(rejected)}`
     const next = rows.map((r, i) => (decisionInfo.awaiting.includes(i) ? decideRow(reviewField, r, currentPersona, r).row ?? r : r))
     const values = { ...calculatedValues, [reviewField.key]: next }
@@ -634,13 +635,12 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   function handleSubmitDecisions() {
     if (!reviewField || decisionInfo.missing || objections.missing || (decisionInfo.awaiting.length === 0 && objections.rows.length === 0)) return
     const rv = reviewField.rowReview!
-    const stageIdx = rv.stages.findIndex((s) => s.role === currentPersona)
-    if (stageIdx < 0) return
+    if (!rv.stages.some((s) => s.role === currentPersona)) return
     const rows: Array<Record<string, any>> = localValues[reviewField.key] ?? []
     // Only the rows awaiting this role (with "whole set", rows held for an earlier stage wait).
     const awaiting = new Set(rowsAwaiting(reviewField, rows, currentPersona))
     const objected = new Set(objections.rows)
-    const next = rows.map((r, i) => (objected.has(i) ? objectToRow(reviewField, r, currentPersona, r).row ?? r : rowStage(r, rv) === stageIdx && awaiting.has(i) ? decideRow(reviewField, r, currentPersona, r).row ?? r : r))
+    const next = rows.map((r, i) => (objected.has(i) ? objectToRow(reviewField, r, currentPersona, r).row ?? r : awaiting.has(i) ? decideRow(reviewField, r, currentPersona, r).row ?? r : r))
     const values = { ...localValues, [reviewField.key]: next }
     if (!persist(values)) return
     setLocalValues(values)
@@ -1919,7 +1919,7 @@ function FormTab({
                       value: localValues[k.key],
                       onChange: (v) => onFieldChange(k.key, v),
                       // An earlier round's check stays open while it is not done (FieldDefinition.earlierRowsOpenUntilDone).
-                      disabled: tableDisabled(k) || (g < last && !earlierRowOpen(k, rowsOf(k)[n], rowRule)),
+                      disabled: tableDisabled(k) || (g < last && !earlierRowOpen(k, rowsOf(k)[n], rowRule) && !(k.columns ?? []).some((c) => c.openInEarlierRows && (c.enteredBy ?? k.enteredBy) === currentPersona)),
                       currentPersona,
                       entryState,
                       allValues: localValues,
@@ -1961,9 +1961,11 @@ function FormTab({
     const last = Math.max(1, rowsOf(host).length, ...kids.map((k) => (rowsOf(k).length ? rowsOf(k).length + (k.groupOffset ?? 0) : 0)))
     const titleOf = (g: number) => (host.groupTitles ? (g === 1 ? host.groupTitles.first : host.groupTitles.next.replace('{n}', String(g - 1))) : `${host.label} ${g}`)
     const shown = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? showDate(String(v)) : String(v))
-    // An earlier row of a table that keeps only its latest row open (lockEarlierRows) is history in its card: read-only.
+    // An earlier row of a table that keeps only its latest row open (lockEarlierRows) is history in its card: read-only,
+    // except this role's columns that stay open there (TableColumn.openInEarlierRows; the table gates each cell).
+    const ownOpenInEarlier = (f: FieldDefinition) => (f.columns ?? []).some((c) => c.openInEarlierRows && (c.enteredBy ?? f.enteredBy) === currentPersona)
     const editor = (f: FieldDefinition, n: number, label: string, hideLabel: boolean) =>
-      getFieldRenderer('table').editor({ field: { ...f, label }, hideLabel, value: localValues[f.key], onChange: (v) => onFieldChange(f.key, v), disabled: tableDisabled(f) || (!!f.lockEarlierRows && n < rowsOf(f).length - 1 && !earlierRowOpen(f, rowsOf(f)[n], rowRule)), currentPersona, entryState, allValues: localValues, rowRule, onlyRow: n })
+      getFieldRenderer('table').editor({ field: { ...f, label }, hideLabel, value: localValues[f.key], onChange: (v) => onFieldChange(f.key, v), disabled: tableDisabled(f) || (!!f.lockEarlierRows && n < rowsOf(f).length - 1 && !earlierRowOpen(f, rowsOf(f)[n], rowRule) && !ownOpenInEarlier(f)), currentPersona, entryState, allValues: localValues, rowRule, onlyRow: n })
     return (
       <div className="space-y-3">
         {Array.from({ length: last }, (_, i) => i + 1).map((g) => {

@@ -114,6 +114,8 @@ export interface PpActivityConfig {
   /** Approve only while … (ActivityDefinition.approveWhen). */
   approveWhen?: ConditionNode
   approveHint?: string
+  /** ActivityDefinition.approveLabel (e.g. "Close activity"). */
+  approveLabel?: string
   testScenarios?: TestScenario[]
   /** false = the generic "Reason for delay" pop-up is off (the activity has its own delay-reason field). */
   delayPopup?: boolean
@@ -557,12 +559,14 @@ const PP6: PpFieldSpec[] = [
 // ── MPP05 · Process audit status (client, Dec 2): one shared screen, no rounds ────────────────────────────────────
 // The PIC fills the audit (planned and actual date, OK / NG). OK: the PIC closes the activity; the vendor is not
 // involved. NG: the PIC adds the observations (each one goes to the vendor at once); the vendor gives each its action
-// plan and target date and sends it to MSIL; the PIC approves or rejects the plan (rejected: back to the vendor). In
-// parallel the vendor marks each action Closed with its closure remarks (the closure date is the time it is submitted). Once every observation
-// has its plan approved and its action closed, the PIC closes the activity.
-/** An observation is addressed: its plan approved by the PIC and its action closed by the vendor. */
-const OBS_ADDRESSED = AND(eq(F('pic_decision'), K('Accept')), eq(F('action_status'), K('Closed')), filled(F('closure_remarks')))
-const OBS_STATUSES = ['Awaiting plan', 'Plan rejected', 'Awaiting MSIL', 'Plan approved', 'Closed']
+// plan and target date and sends it to MSIL; the PIC approves or rejects the plan (rejected: back to the vendor). The
+// vendor then marks the action Closed with its closure remarks (the closure date is the time it is submitted) and the
+// PIC approves or rejects the closure (rejected: only the closure goes back, the approved plan stays) — the same
+// plan → closure approvals as Part inspection, on one screen without rounds. Once every observation has its closure
+// approved, the PIC closes the activity.
+/** An observation is addressed: its plan and its closure approved by the PIC. */
+const OBS_ADDRESSED = AND(eq(F('pic_decision'), K('Accept')), eq(F('pic_closure_decision'), K('Accept')))
+const OBS_STATUSES = ['Awaiting plan', 'Plan rejected', 'Awaiting MSIL', 'Plan approved', 'Closure awaiting MSIL', 'Closure rejected', 'Closed']
 const MPP5: PpFieldSpec[] = [
   // SAP defect report (integrated table): the latest 10 defects of parts with the same part name, lessons-learnt columns.
   { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: {
@@ -581,7 +585,7 @@ const MPP5: PpFieldSpec[] = [
   { k: 'audit_status', l: 'Audit status', t: 'dropdown', o: ['OK', 'NG'], by: 'PIC', vendor: true, dash: true, list: true },
   // Observations: how many, how many addressed; the next observation number.
   { k: 'audit_obs_count', l: 'Observations', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'ng_observations' }] } } },
-  { k: 'audit_obs_open', l: 'Observations not addressed', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'ng_observations' }], where: { op: 'OR', items: [ne(F('pic_decision'), K('Accept')), ne(F('action_status'), K('Closed'))] } } } },
+  { k: 'audit_obs_open', l: 'Observations not addressed', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'ng_observations' }], where: { op: 'OR', items: [ne(F('pic_decision'), K('Accept')), ne(F('pic_closure_decision'), K('Accept'))] } } } },
   { k: 'audit_next_point_no', l: 'Next observation number', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'math', op: '+', left: F('audit_obs_count'), right: K(1) } } },
   // OK, or NG with every observation addressed: Closed (the PIC closes the activity); NG otherwise: Open.
   {
@@ -598,6 +602,8 @@ const MPP5: PpFieldSpec[] = [
       { key: 'obs_status', label: 'Status', type: 'dropdown', options: OBS_STATUSES, enteredBy: 'System',
         calc: { rules: [
           { when: OBS_ADDRESSED, value: val('Closed') },
+          { when: AND(eq(F('pic_decision'), K('Accept')), eq(F('action_status'), K('Closed'))), value: val('Closure awaiting MSIL') },
+          { when: AND(eq(F('pic_decision'), K('Accept')), filled(F('pic_closure_remark'))), value: val('Closure rejected') },
           { when: eq(F('pic_decision'), K('Accept')), value: val('Plan approved') },
           { when: ge(F('_stage'), K(0)), value: val('Awaiting MSIL') },
           { when: filled(F('pic_remark')), value: val('Plan rejected') }
@@ -615,17 +621,25 @@ const MPP5: PpFieldSpec[] = [
       { key: 'closure_remarks', label: 'Closure Remarks', type: 'longText', enteredBy: 'Vendor', fillAfterSubmit: true, showRule: eq(F('action_status'), K('Closed')), requiredRule: eq(F('action_status'), K('Closed')) },
       { key: 'closure_date', label: 'Closure Date', type: 'date', enteredBy: 'System', showRule: eq(F('action_status'), K('Closed')), stampOnSubmitOf: 'action_status' },
       { key: 'pic_decision', label: 'PIC Decision for Action Plan', type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
-      { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
+      { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } },
+      // Then the closure: once the vendor marks the action Closed (with remarks), the PIC approves or rejects it.
+      { key: 'pic_closure_decision', label: 'PIC Decision for Closure', type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true, showRule: OR(eq(F('action_status'), K('Closed')), filled(F('pic_closure_decision'))) },
+      { key: 'pic_closure_remark', label: 'PIC closure remark', type: 'longText', enteredBy: 'PIC', showRule: OR(eq(F('pic_closure_decision'), K('Reject')), filled(F('pic_closure_remark'))), requiredWhen: { column: 'pic_closure_decision', equals: ['Reject'] } }
     ],
     rowReview: {
-      stages: [{ role: 'PIC', decisionColumn: 'pic_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_remark'], commentColumn: 'pic_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }] }],
+      stages: [
+        // 1. The action plan and target date.
+        { role: 'PIC', decisionColumn: 'pic_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_remark'], commentColumn: 'pic_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }] },
+        // 2. The closure: waits for the vendor's Action Status Closed; rejected → only the closure goes back to the vendor.
+        { role: 'PIC', decisionColumn: 'pic_closure_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_closure_remark'], commentColumn: 'pic_closure_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }], waitFor: { column: 'action_status', equals: ['Closed'] }, reopenColumns: ['action_status', 'closure_remarks', 'closure_date'] }
+      ],
       // The PIC closes the activity once every observation is addressed (not on the plans alone).
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
       fillerEditsWhilePending: true
     },
-    rowStatus: { column: 'obs_status', tones: { 'Awaiting plan': 'neutral', 'Plan rejected': 'warning', 'Awaiting MSIL': 'accent', 'Plan approved': 'accent', Closed: 'success' } }
+    rowStatus: { column: 'obs_status', tones: { 'Awaiting plan': 'neutral', 'Plan rejected': 'warning', 'Awaiting MSIL': 'accent', 'Plan approved': 'accent', 'Closure awaiting MSIL': 'accent', 'Closure rejected': 'warning', Closed: 'success' } }
   }
 ]
 
@@ -1004,9 +1018,10 @@ export const PP_FIELD_CONFIG: Record<string, PpActivityConfig> = {
     fields: MPP5, showApplicability: true,
     // The PIC fills the audit and closes the activity; the vendor works on the observations on the same screen.
     flow: { steps: [{ stepIndex: 0, role: 'PIC', label: 'PIC: audit and closure', allowedOutcomes: ['Approve', 'Edit'] }] },
-    // OK, or NG with every observation's plan approved and action closed.
+    // OK, or NG with every observation's plan and closure approved.
     approveWhen: eq(F('audit_case_status'), K('Closed')),
-    approveHint: 'Close it once the audit is OK, or every NG observation has its plan approved and its action closed.'
+    approveHint: 'Close it once the audit is OK, or every NG observation has its plan and its closure approved.',
+    approveLabel: 'Close activity'
   },
   // Homologation marking confirmation: same configuration under MPP and under SOP (camera inspection).
   'mpp-7': HOMOLOG_CONFIG,

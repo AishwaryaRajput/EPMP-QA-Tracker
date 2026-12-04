@@ -37,6 +37,11 @@ export interface TableColumn {
    * e.g. a point's Action status "Closed". Once submitted it cannot be changed.
    */
   fillAfterSubmit?: boolean
+  /**
+   * With FieldDefinition.lockEarlierRows: this column stays editable on earlier rows too (e.g. the PIC's countermeasure
+   * category of every PPVT round, also after the vendor closed that round's action).
+   */
+  openInEarlierRows?: boolean
   /** A timestamp the system writes when the filler submits the column named here (e.g. Closure date ← Action status). */
   stampOnSubmitOf?: string
   key: string
@@ -136,6 +141,16 @@ export interface RowReviewStage {
    * Accept / Reject of a point the vendor reports closed is kept as the point's closure decision.
    */
   recordTo?: { column: string; when?: ColumnCondition }
+  /**
+   * The row reaches this stage but waits for the filler until this holds on it (e.g. the PIC's closure approval waits
+   * for the vendor's Action Status "Closed"): only then is the decision offered.
+   */
+  waitFor?: ColumnCondition
+  /**
+   * Reject at this stage sends back only these filler columns (cleared, open again), e.g. the action's closure: the
+   * row stays at this stage (earlier decisions kept) and waits again (`waitFor`). The comment stays in `commentColumn`.
+   */
+  reopenColumns?: string[]
 }
 
 /** A destination for a rejected row: close it, return it to the Vendor, or return it to an earlier stage's role. */

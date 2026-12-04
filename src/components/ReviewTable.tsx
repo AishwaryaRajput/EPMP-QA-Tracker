@@ -112,7 +112,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       .map((row, index) => ({ row, index }))
       .filter(({ row }) => onlyGroup === undefined || !groupColumn || String(row[groupColumn] ?? '').trim() === onlyGroup)
       .filter(({ row }) => {
-        if (!rv || idx <= 0) return true // the Vendor, Admin and the first stage see every row
+        if (!rv || idx <= 0) return true // the Vendor, Admin and the first stage (also a role holding it and later ones) see every row
         const s = rowStage(row, rv)
         // A later stage sent it back past this one (e.g. the DPM to the PIC): this reviewer still sees it, with the note.
         const laterSentBack = s >= 0 && s < idx && !!row._note && rv.stages.findIndex((st) => st.role === row._note.by) > idx

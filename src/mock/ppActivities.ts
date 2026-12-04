@@ -165,6 +165,7 @@ export const PP_ACTIVITIES: ActivityDefinition[] = EPMP_ACTIVITIES.map((spec) =>
     sendBackWhen: cfg?.sendBackWhen,
     approveWhen: cfg?.approveWhen,
     approveHint: cfg?.approveHint,
+    approveLabel: cfg?.approveLabel,
     delayPopup: cfg?.delayPopup,
     showApplicability: cfg?.showApplicability || undefined,
     lockWhen: cfg?.lockWhen,

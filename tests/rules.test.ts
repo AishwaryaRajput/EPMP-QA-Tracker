@@ -353,7 +353,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 127)
+  assert.equal(STORE_VERSION, 130)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -554,14 +554,28 @@ t('Process audit (client, Dec 2): the PIC fills the audit; OK closes it without 
   const noRemark = { ...decided, ng_observations: [{ ...r1, action_status: 'Closed' }, r2] }
   assert.deepEqual(lateCellsMissing(a, noRemark, rule), { ng_observations: ['NG observations · row 1: fill Closure Remarks'] })
   assert.equal(submitLateCells(a, noRemark, 'Vendor', '2026-11-20T09:00:00Z', rule).ng_observations[0]._sent?.includes('action_status') ?? false, false)
-  assert.equal(c(noRemark).ng_observations[0].obs_status, 'Plan approved', 'not closed without its remarks')
+  assert.equal(c(noRemark).ng_observations[0].obs_status, 'Closure awaiting MSIL', 'the vendor ticked Closed (not yet submitted)')
+  const { isRowHeld, rowsAwaiting } = await import('../src/engine')
+  assert.equal(isRowHeld(f.rowReview!, decided.ng_observations, decided.ng_observations[0]), true, 'plan approved: the closure approval waits for the vendor')
   const v3 = c(submitLateCells(a, { ...decided, ng_observations: [{ ...r1, action_status: 'Closed', closure_remarks: 'Sensor fitted' }, r2] }, 'Vendor', '2026-11-20T09:00:00Z', rule))
   assert.deepEqual(v3.ng_observations[0]._sent.filter((k: string) => k === 'action_status' || k === 'closure_remarks'), ['action_status', 'closure_remarks'])
-  assert.equal(v3.ng_observations[0].obs_status, 'Closed')
   assert.equal(v3.ng_observations[0].closure_date, '2026-11-20T09:00')
-  assert.equal(approveAllowed(a, v3, extra), false, 'observation 2 still open')
-  const re2 = startReview(a, { ...v3, ng_observations: [v3.ng_observations[0], { ...v3.ng_observations[1], target_date: '2026-11-22', action_status: 'Closed', closure_remarks: 'Done' }] }, v3, '2026-11-21T09:00:00Z')
-  const fin = c({ ...re2, ng_observations: [re2.ng_observations[0], decideRow(f, re2.ng_observations[1], 'PIC', { pic_decision: 'Accept' }).row!] })
+  // Closed by the vendor: the PIC now approves or rejects the closure (as in Part inspection).
+  assert.equal(v3.ng_observations[0].obs_status, 'Closure awaiting MSIL')
+  assert.deepEqual(rowsAwaiting(f, v3.ng_observations, 'PIC'), [0])
+  assert.equal(approveAllowed(a, v3, extra), false, 'closure not approved yet')
+  // Rejected closure: only the closure goes back (plan stays approved); the vendor closes it again.
+  const back = decideRow(f, v3.ng_observations[0], 'PIC', { pic_closure_decision: 'Reject', pic_closure_remark: 'No evidence of the sensor' }).row!
+  assert.deepEqual([back._stage, back.pic_decision, back.action_status, back.closure_remarks, back.pic_closure_remark], [1, 'Accept', undefined, undefined, 'No evidence of the sensor'])
+  assert.equal(c({ ...v3, ng_observations: [back, v3.ng_observations[1]] }).ng_observations[0].obs_status, 'Closure rejected')
+  assert.equal(ce(f, col('action_status'), back, 'Vendor', 'Submitted'), true, 'the vendor can close it again')
+  const again = submitLateCells(a, { ...v3, ng_observations: [{ ...back, action_status: 'Closed', closure_remarks: 'Sensor fitted, photo attached' }, v3.ng_observations[1]] }, 'Vendor', '2026-11-21T08:00:00Z', rule)
+  const ok1 = decideRow(f, again.ng_observations[0], 'PIC', { pic_closure_decision: 'Accept' }).row!
+  assert.deepEqual([ok1._stage, ok1._outcome], [2, 'Accepted'])
+  // Observation 2: the vendor fixes the plan and closes it; the PIC approves the plan, then the closure.
+  const re2 = startReview(a, { ...v3, ng_observations: [ok1, { ...v3.ng_observations[1], target_date: '2026-11-22', action_status: 'Closed', closure_remarks: 'Done' }] }, v3, '2026-11-21T09:00:00Z')
+  const p2 = decideRow(f, re2.ng_observations[1], 'PIC', { pic_decision: 'Accept' }).row!
+  const fin = c({ ...re2, ng_observations: [re2.ng_observations[0], decideRow(f, p2, 'PIC', { pic_closure_decision: 'Accept' }).row!] })
   assert.deepEqual([fin.ng_observations.map((r: any) => r.obs_status), fin.audit_case_status, approveAllowed(a, fin, extra)], [['Closed', 'Closed'], 'Closed', true])
   assert.equal(close(fin).validationState, 'Approved', 'the PIC closes the activity')
 })
