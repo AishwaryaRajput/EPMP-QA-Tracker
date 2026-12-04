@@ -33,7 +33,7 @@ const QUAL_CM = ['Part Correction', 'Process Correction', 'Both']
 /**
  * A vendor action against its target date (capacity or quality countermeasure): blank while open; the vendor marks it Closed with the date
  * it closed; the system shows where it stands (Open / Delayed / Closed on time / Closed late). Not closed by the target
- * date, or closed after it: a delay, and the vendor gives the reason for delay (with a remark).
+ * date, or closed after it: a delay, and the vendor gives the reason for delay (with a remark). Closing it asks for closure remarks.
  */
 const ACTION_STATES = ['Open', 'Delayed', 'Closed on time', 'Closed late']
 const actionCols = (p: 'capacity' | 'quality', label: string, ng: ConditionNode): TableColumn[] => {
@@ -42,6 +42,8 @@ const actionCols = (p: 'capacity' | 'quality', label: string, ng: ConditionNode)
   const delayed = oneOf(F(`${p}_action_state`), ['Delayed', 'Closed late'])
   return [
     { key: `${p}_action_status`, fillAfterSubmit: true, label: `${label} Action Status`, type: 'dropdown', options: ['Closed'], showRule: AND(ng, filled(target)) },
+    // What was done to close it: given with the Closed status (required), fixed once submitted.
+    { key: `${p}_closure_remarks`, fillAfterSubmit: true, label: `${label} Closure Remarks`, type: 'longText', showRule: AND(ng, closed), requiredRule: AND(ng, closed) },
     // Dated by the system: the day the vendor marks the action Closed.
     { key: `${p}_closed_on`, label: `${label} Action Closed On`, type: 'date', enteredBy: 'System', showRule: AND(ng, closed), stampDateWhen: AND(ng, closed) },
     {
