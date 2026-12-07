@@ -920,9 +920,10 @@ const PPVT_DEMO_SAMPLES: PpvtSample[] = [
     msil_requirement: [{ requirement: 'Counter Measure Verification', quality_cm_actual_date: '2026-10-02' }, {}],
     closure_comments: 'Countermeasure verified; capacity and quality OK on both PPVTs.' }, state: 'Approved', step: 1,
     history: (pic) => [{ timestamp: '2026-09-27T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-10T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'All PPVTs OK.' }] },
-  // Vendor PPVT OK, MSIL PPVT capacity NG: the PIC's requirement is asked.
-  { partNo: '82810-M82P30', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 640, obs: 700, date: '2026-10-12', quality: 'OK' })], msil_ppvt: [msilRow(640, 580, '2026-10-13', 'OK')] }, state: 'Submitted', step: 1,
-    history: () => [{ timestamp: '2026-10-12T15:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
+  // Vendor PPVT OK, MSIL PPVT capacity NG: back to the vendor for the capacity action plan and target date; the
+  // PIC's requirement follows once they are in.
+  { partNo: '82810-M82P30', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 640, obs: 700, date: '2026-10-12', quality: 'OK' })], msil_ppvt: [msilRow(640, 580, '2026-10-13', 'OK')], msil_requirement: [{}] }, state: 'Sent back',
+    history: (pic) => [{ timestamp: '2026-10-12T15:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-13T16:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'MSIL PPVT: capacity NG (580 vs 640 / day).' }, { timestamp: '2026-10-13T16:00:01Z', persona: 'System' as any, action: 'Sent back', comment: 'Action needed: give the action plan and target date for the NG found in the MSIL PPVT, or the reason for delay of an action not closed by its target date.' }] },
   // Vendor capacity NG, MSIL OK → PIC: Counter Measure Verification → only the vendor's PPVT repeats (no new MSIL round).
   { partNo: '71811-M82P00', values: { scope: 'MSIL scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 520, obs: 430, date: '2026-10-06', quality: 'OK' }, CAP), ...CAP_DONE('2026-11-06') }, {}],

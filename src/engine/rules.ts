@@ -648,7 +648,12 @@ export function applyCalcFields(def: Pick<ActivityDefinition, 'fields' | 'parame
     }
     calcPass(def, ordered, values, extra)
   }
-  if (def.fields.some((f) => f.columns?.some((c) => c.calc))) calcColumns()
+  if (def.fields.some((f) => f.columns?.some((c) => c.calc))) {
+    calcColumns()
+    // A column reading another table's row of the same round ("@table.column") may come before that table: once more,
+    // so it sees that table's own results (e.g. the vendor's row reading the MSIL PPVT's status).
+    if (def.fields.some((f) => f.columns?.some((c) => c.calc && JSON.stringify(c.calc).includes('"@')))) calcColumns()
+  }
   // Dates the system writes on a row (TableColumn.stampDateWhen): today's date once the condition holds (after the row's
   // own calculations, e.g. its NG status), then kept; the row's calculations run again with it.
   let stamped = false
