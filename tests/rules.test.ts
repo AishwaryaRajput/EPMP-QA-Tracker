@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 154)
+  assert.equal(STORE_VERSION, 155)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1207,6 +1207,17 @@ t('PPVT Confirmation (client, Dec 2): Total / Capacity / Overall per row; scope 
   const owed = (st: string) => save({ scope: 'Vendor scope', vendor_ppvt: [{ ...pv, capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10', quality_issue: 'q', quality_action_plan: 'z', rejection_pct: 5, quality_target_date: '2026-11-10' }], msil_requirement: [{ requirement: 'OK As It Is', current_status: 'Verified', ng_case_status: st }] }).x.pending_dates_owed
   assert.equal(owed('Open'), 1)
   assert.equal(owed('Closed'), 0)
+  // The PIC's requirement card reaches the vendor only once the PIC shares it (submit / send back / close).
+  const { stampShared, vendorView, keepUnshared } = await import('../src/engine/rules')
+  const draft = { msil_requirement: [{ requirement: 'Re-PPVT', current_status: 'Please perform Re PPVT', ng_case_status: 'Open' }] }
+  assert.deepEqual(vendorView(def, draft).msil_requirement[0], {}, 'PIC still drafting: the vendor sees nothing')
+  const shared = stampShared(def, draft, 'PIC')
+  assert.equal(vendorView(def, shared).msil_requirement[0].ng_case_status, 'Open')
+  assert.equal(vendorView(def, shared).msil_requirement[0].current_status, 'Please perform Re PPVT')
+  const edited = { msil_requirement: [{ ...shared.msil_requirement[0], current_status: 'draft edit' }] }
+  assert.equal(vendorView(def, edited).msil_requirement[0].current_status, 'Please perform Re PPVT', 'a later PIC draft stays hidden')
+  const vendorSave = keepUnshared(def, { msil_requirement: [{ ...vendorView(def, edited).msil_requirement[0], pending_target_date: '2026-12-20' }] }, edited)
+  assert.deepEqual([vendorSave.msil_requirement[0].current_status, vendorSave.msil_requirement[0].pending_target_date], ['draft edit', '2026-12-20'], 'the vendor\'s save keeps the PIC\'s draft')
   assert.equal(req.columns!.find((c) => c.key === 'requirement')!.hiddenFromVendor, true)
   assert.deepEqual(def.flow!.steps.map((x) => x.role), ['Vendor', 'PIC', 'SIC'])
 })

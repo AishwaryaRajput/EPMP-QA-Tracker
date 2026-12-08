@@ -40,7 +40,7 @@ import { syncArchetype } from '../domain/governance'
 import { mainPartOf } from '../domain/bundling'
 import { putBlob, deleteBlob, clearBlobs } from './docBlobs'
 import { newRowFor, startReview, reopenRows, rowStage } from '../engine/rowReview'
-import { reopenSubmittedCells, resolveEnteredBy, detectNotifyChanges, toChange, groupSubmit, groupDecide, canDecideGroup, groupFieldKeys, groupsToRepeat, groupRepeat, rowsToStart, rowsToWithdraw, carryRows, joinRows, uncarryRows, rowRuleFor, sendBackDue, approveAllowed, ruleExtra, deviationRequired, overrideEvents, overrideNotices, fieldMissing, openLoopMessage } from '../engine/rules'
+import { reopenSubmittedCells, stampShared, resolveEnteredBy, detectNotifyChanges, toChange, groupSubmit, groupDecide, canDecideGroup, groupFieldKeys, groupsToRepeat, groupRepeat, rowsToStart, rowsToWithdraw, carryRows, joinRows, uncarryRows, rowRuleFor, sendBackDue, approveAllowed, ruleExtra, deviationRequired, overrideEvents, overrideNotices, fieldMissing, openLoopMessage } from '../engine/rules'
 import { evaluateRules, validateSave, issuesForTouched } from '../engine/saveRules'
 import type { SaveIssue } from '../engine/saveRules'
 import { STORE_VERSION } from './migrate'
@@ -93,7 +93,8 @@ export interface QAStoreState {
   /** Blocking problems of a save (field checks, sum rules, change reason, override remark) — the same step every save path and the store guard use. */
   checkSave: (templateRowId: string, partNo: string, newValues: Record<string, any>, persona: string, opts?: { mandatory?: boolean; touchedOnly?: boolean }) => SaveIssue[]
   /** Checks, then saves. Returns the blocking issues; an empty list means it was saved. Every screen that saves values uses this. */
-  saveChecked: (templateRowId: string, partNo: string, newValues: Record<string, any>, persona: string) => SaveIssue[]
+  /** opts.hold: a draft kept on closing the form; a reviewer's entries are not shared with the vendor yet (FieldDefinition.shareOnSubmit). */
+  saveChecked: (templateRowId: string, partNo: string, newValues: Record<string, any>, persona: string, opts?: { hold?: boolean }) => SaveIssue[]
   /** Raises the activity's configured E-Doc deviation (C8) once, when its trigger holds. */
   raiseConfiguredDeviation: (templateRowId: string, partNo: string, edocNumber: string, persona: PersonaId) => void
 
@@ -328,7 +329,8 @@ export interface QAStoreState {
     templateRowId: string,
     partNo: string,
     values: Record<string, any>,
-    currentPersona?: string
+    currentPersona?: string,
+    opts?: { hold?: boolean }
   ) => void
   /**
    * Mark (notApplicable=true) or reverse (false) applicability for several parts of one template row.
@@ -555,9 +557,9 @@ export const useQAStore = create<QAStoreState>()(
         const all = validateSave(resolveEnteredBy(activity, merged, extra), entry, merged, part, extra, { persona, changedKeys: Object.keys(newValues), mandatory: opts?.mandatory }).issues
         return opts?.touchedOnly === false ? all.filter((i) => i.severity === 'block') : issuesForTouched(all, Object.keys(newValues))
       },
-      saveChecked: (templateRowId, partNo, newValues, persona) => {
+      saveChecked: (templateRowId, partNo, newValues, persona, opts) => {
         const issues = get().checkSave(templateRowId, partNo, newValues, persona)
-        if (issues.length === 0) get().updateEntryValues(templateRowId, partNo, newValues, persona as PersonaId)
+        if (issues.length === 0) get().updateEntryValues(templateRowId, partNo, newValues, persona as PersonaId, opts)
         return issues
       },
       submitGroup: (templateRowId, partNo, groupId, persona, partialKeys, before) =>
@@ -1411,7 +1413,7 @@ export const useQAStore = create<QAStoreState>()(
               : x)),
           }
         }),
-      updateEntryValues: (templateRowId, partNo, newValues, currentPersona) =>
+      updateEntryValues: (templateRowId, partNo, newValues, currentPersona, opts) =>
         set((state) => {
           const entryId = makeEntryId(templateRowId, partNo)
           const row = state.templateRows.find((r) => r.id === templateRowId)
@@ -1613,7 +1615,11 @@ export const useQAStore = create<QAStoreState>()(
             vals = evaluateCalculatedFields(activity, vals, part, rctx.mrd, undefined, { ...rctx, groupState: updatedEntry.groupReviews })
             updatedEntry = { ...updatedEntry, values: vals, history: [...updatedEntry.history, ...withdrawing.map((f) => ({ timestamp: now, persona: actor as any, action: `${f.label}: ${f.rowNoun ?? 'row'} withdrawn (waiting for the corrected points)` }))] }
           }
-          const starting = rowsToStart(activity, updatedEntry.values, { ...rctx, groupState: updatedEntry.groupReviews })
+          // A reviewer's draft (kept on closing the form) on an activity whose entries are shared on submit
+          // (FieldDefinition.shareOnSubmit): nothing reaches the vendor yet — no new round, no send-back — until they share it.
+          const reviewer = !!currentPersona && currentPersona !== 'Vendor' && currentPersona !== 'System'
+          const holdShare = !!opts?.hold && reviewer && activity.fields.some((f) => f.shareOnSubmit)
+          const starting = holdShare ? [] : rowsToStart(activity, updatedEntry.values, { ...rctx, groupState: updatedEntry.groupReviews })
           if (starting.length > 0) {
             let vals = { ...updatedEntry.values }
             // A started row carries the cells the system fills (e.g. its target date from the latest correction timeline).
@@ -1647,12 +1653,17 @@ export const useQAStore = create<QAStoreState>()(
 
           // "Send back to the vendor when …" (e.g. NG points that need the vendor's timeline and plan): a submitted form
           // returns to the vendor with the configured comment.
-          if ((updatedEntry.validationState === 'Submitted' || updatedEntry.validationState === 'Approved') && sendBackDue(activity, updatedEntry.values, { ...rctx, groupState: updatedEntry.groupReviews })) {
+          if (!holdShare && (updatedEntry.validationState === 'Submitted' || updatedEntry.validationState === 'Approved') && sendBackDue(activity, updatedEntry.values, { ...rctx, groupState: updatedEntry.groupReviews })) {
             const comment = activity.sendBackWhen!.comment
             notifications = [...notifications, { id: `ntf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: now, roles: ['Vendor'], partNo, rowId: templateRowId, activityId, title: `${activity.name}: sent back`, detail: comment }]
             updatedEntry = { ...updatedEntry, validationState: 'Sent back', currentStepIndex: 0, history: [...updatedEntry.history, { timestamp: now, persona: actor as any, action: 'Sent back', comment } as any] }
           }
 
+          // A reviewer's save (not a held draft) shares what they filled with the vendor (FieldDefinition.shareOnSubmit).
+          if (reviewer && !holdShare) {
+            const shared = stampShared(activity, updatedEntry.values, currentPersona!)
+            if (shared !== updatedEntry.values) updatedEntry = { ...updatedEntry, values: shared }
+          }
           const updatedEntries = state.entries.map((e) =>
             e.id === entryId ? updatedEntry : e
           )
@@ -2074,6 +2085,11 @@ export const useQAStore = create<QAStoreState>()(
             if (action === 'Approve' && row && !approveAllowed(activity, entry.values, ruleContext(activity, row, part, entry, model))) return {}
           }
           let transitioned = transitionEntry(activity, entry, action, comment, currentPersona, actorName)
+          // What this role filled reaches the vendor now (FieldDefinition.shareOnSubmit).
+          if (currentPersona && currentPersona !== 'Vendor' && currentPersona !== 'System') {
+            const shared = stampShared(activity, transitioned.values ?? {}, currentPersona)
+            if (shared !== transitioned.values) transitioned = { ...transitioned, values: shared }
+          }
           // A reviewer's send-back for correction: the filler's latest submitted row can be changed again.
           if (action === 'Send back' && currentPersona && currentPersona !== 'System' && transitioned.validationState === 'Sent back') {
             const reopened = reopenSubmittedCells(activity, transitioned.values ?? {})
@@ -2243,7 +2259,7 @@ export const useQAStore = create<QAStoreState>()(
     {
       name: 'qa-tracker-store',
       // Stale data is dropped, not migrated: a persisted state of an older version (the old target store was at v48) is
-      // discarded and the seeds are used. The v47 → v154 chain in ./migrate (migrateStore) is kept for the rules tests only.
+      // discarded and the seeds are used. The v47 → v155 chain in ./migrate (migrateStore) is kept for the rules tests only.
       version: STORE_VERSION,
       migrate: () => ({})
     }

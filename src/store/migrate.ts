@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 154
+export const STORE_VERSION = 155
+// v155: PPVT requirement card: the PIC's entries reach the vendor only once shared (FieldDefinition.shareOnSubmit)
 // v154: PPVT column H is the PPVT Actual Date (client, Dec 8), not a target date
 // v153: PPVT Confirmation per the client sheet "PPVT 30 Nov": PPVT Status (Done / Not Done), PPVT Target Date, Shortage = observed − total, Current Status (Description), Current Status for PPVT NG case, Target Date if pending
 // v152: OT: carried Non-OT reasons show the vendor's action plan (the accepted one) in later rounds; a new text on a carried point is a "Vendor comment" (as OTOP, Part inspection) — reseeded.

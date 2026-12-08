@@ -213,6 +213,8 @@ const fields: FieldDefinition[] = [
       { key: 'quality_cm_actual_date', label: 'Actual Date of Quality NG C/M', type: 'date', enteredBy: 'Vendor', showRule: QUAL_DATE_OWED, requiredRule: QUAL_DATE_OWED }
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'requirement',
+    // The PIC's entries reach the vendor only once the PIC shares them (submit / send back / close), not while drafting.
+    shareOnSubmit: true,
     // An earlier round's card stays open for the vendor until its countermeasure actual dates are in.
     earlierRowsOpenWhile: OR(AND(CAP_DATE_OWED, blank(F('capacity_cm_actual_date'))), AND(QUAL_DATE_OWED, blank(F('quality_cm_actual_date'))), AND(CASE_PENDING, blank(F('pending_target_date')))),
     // A new round has its own requirement card.

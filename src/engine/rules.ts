@@ -1050,6 +1050,52 @@ export function stampSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, val
   }
   return out
 }
+/** FieldDefinition.shareOnSubmit: the cells another role fills (not the vendor's own, not calculated). */
+const sharedCols = (f: FieldDefinition) => (f.columns ?? []).filter((c) => { const by = c.enteredBy ?? f.enteredBy; return by !== 'Vendor' && by !== 'System' && !c.calc && !c.autoFill })
+/** FieldDefinition.shareOnSubmit: `persona` shares what it filled now (its submit, send-back or approval). Same object when nothing changes. */
+export function stampShared(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, persona: string): Record<string, any> {
+  let out = values
+  for (const f of def.fields) {
+    if (!f.shareOnSubmit || f.type !== 'table' || !Array.isArray(values[f.key])) continue
+    const mine = sharedCols(f).filter((c) => (c.enteredBy ?? f.enteredBy) === persona)
+    if (!mine.length) continue
+    const rows = (values[f.key] as Record<string, any>[]).map((r) => {
+      if (!mine.some((c) => !isBlank(r?.[c.key]) || (r?._shared && c.key in r._shared))) return r
+      return { ...r, _shared: { ...(r?._shared ?? {}), ...Object.fromEntries(mine.map((c) => [c.key, r?.[c.key] ?? null])) } }
+    })
+    out = { ...out, [f.key]: rows }
+  }
+  return out
+}
+/** FieldDefinition.shareOnSubmit: the values as the vendor sees them — other roles' cells only as last shared. */
+export function vendorView(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>): Record<string, any> {
+  let out = values
+  for (const f of def.fields) {
+    if (!f.shareOnSubmit || f.type !== 'table' || !Array.isArray(values[f.key])) continue
+    const cols = sharedCols(f)
+    out = { ...out, [f.key]: (values[f.key] as Record<string, any>[]).map((r) => {
+      const o = { ...r }
+      for (const c of cols) { const v = r?._shared?.[c.key]; if (isBlank(v)) delete o[c.key]; else o[c.key] = v }
+      return o
+    }) }
+  }
+  return out
+}
+/** FieldDefinition.shareOnSubmit: a vendor's save keeps the other roles' cells as stored (not the shared view it saw). */
+export function keepUnshared(def: Pick<ActivityDefinition, 'fields'>, saved: Record<string, any>, stored: Record<string, any> | undefined): Record<string, any> {
+  let out = saved
+  for (const f of def.fields) {
+    if (!f.shareOnSubmit || f.type !== 'table' || !Array.isArray(saved[f.key])) continue
+    const cols = sharedCols(f), was: Record<string, any>[] = Array.isArray(stored?.[f.key]) ? stored![f.key] : []
+    out = { ...out, [f.key]: (saved[f.key] as Record<string, any>[]).map((r, i) => {
+      const o = { ...r }
+      for (const c of cols) { if (was[i] && c.key in was[i]) o[c.key] = was[i][c.key]; else delete o[c.key] }
+      if (was[i]?._shared) o._shared = was[i]._shared
+      return o
+    }) }
+  }
+  return out
+}
 /**
  * FieldDefinition.lockSubmittedCells: is this cell one its role already submitted (read-only now)? A reviewer's send-back
  * for correction opens the latest row again (reopenSubmittedCells); the system's own send-backs (a new round, a delay
