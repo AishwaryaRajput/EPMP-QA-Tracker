@@ -57,6 +57,13 @@ export function rowStage(row: Row, rv: RowReview): number {
   return Math.min(s, rv.stages.length)
 }
 export const isRowClosed = (row: Row, rv: RowReview) => rowStage(row, rv) >= rv.stages.length
+const norm = (v: unknown) => (isBlank(v) ? '' : String(v).trim())
+/** RowReview.mustChangeOnResend: the row was sent back and none of those cells has changed since. */
+export function unchangedSinceSendBack(rv: RowReview, row: Row): boolean {
+  const keys = rv.mustChangeOnResend
+  if (!keys?.length || !row?._returned || rowStage(row, rv) >= 0) return false
+  return keys.every((k) => norm(row[k]) === norm(row._returned[k]))
+}
 /**
  * Stage `i`'s decision can be given now: the row is at that stage, or (same go, client Dec 8) at the stage before it,
  * decided by the same role, whose decision is being set to accept right now (e.g. the PIC accepts the action plan and
@@ -343,6 +350,8 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
     return { row }
   }
   const note = { by: st.role as string, text: noteText || '(no comment)' }
+  // RowReview.mustChangeOnResend: what was sent back, to tell whether the filler changed it.
+  if (route.to === 'Vendor' && rv.mustChangeOnResend?.length) row._returned = Object.fromEntries(rv.mustChangeOnResend.map((k) => [k, row[k] ?? null]))
   // RowReviewStage.reopenColumns: only those filler cells go back (cleared, open again); the row stays at this stage.
   if (route.to === 'Vendor' && st.reopenColumns?.length) {
     for (const k of stageColumnKeys(st)) if (k !== st.commentColumn) delete row[k]
@@ -492,7 +501,10 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
       // Rows sent one by one (RowReview.sendEachRow, e.g. Process audit): a row not complete yet stays with its filler
       // (client, Dec 8: the PIC is never asked to decide a plan without its target date); it goes once it is filled.
       if (rv.sendEachRow && fillerCols.some((c) => isRequired(c, r) && isBlank(r[c.key]))) return r
+      // Sent back and not changed (RowReview.mustChangeOnResend): it stays with the filler.
+      if (unchangedSinceSendBack(rv, r)) return r
       const o: Row = submitLate(f, { ...r, _stage: 0 }, at)
+      delete o._returned
       for (const st of rv.stages) for (const k of stageColumnKeys(st)) delete o[k]
       const again = rowLog(r).length > 0 || !!r._note
       const old = before[i]
@@ -619,6 +631,7 @@ export function canSendRow(field: FieldDefinition, row: Row, persona: string, en
   if (!rv?.sendEachRow || rowStage(row, rv) >= 0 || field.enteredBy !== persona) return false
   const own = (field.columns ?? []).filter((c) => columnStage(rv, c.key) < 0 && c.enteredBy !== 'System' && !c.calc && !c.autoFill && cellOwner(field, c, row) === persona)
   if (!own.some((c) => !isBlank(row[c.key]) && !(Array.isArray(row._kept) && row._kept.includes(c.key)))) return false
+  if (unchangedSinceSendBack(rv, row)) return false
   return missingRequiredCells(field, [row], persona, entryState, rule).length === 0
 }
 

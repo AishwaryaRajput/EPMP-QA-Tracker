@@ -56,6 +56,7 @@ import {
   reviewEntryState,
   reviewFields,
   rowStage,
+  unchangedSinceSendBack,
   newRowFor,
   rowRuleFor,
   approveAllowed,
@@ -493,7 +494,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     // Unfinished rows of a table sent row by row stay with the vendor (they go once filled): say which.
     const kept = reviewFields(activity).filter((f) => f.rowReview?.sendEachRow).flatMap((f) => {
       const rows: Record<string, any>[] = Array.isArray(localValues[f.key]) ? localValues[f.key] : []
-      return missingRequiredCells(f, rows.filter((r) => rowStage(r, f.rowReview!) < 0), currentPersona, entry?.validationState, rowRuleFor(activity, localValues, extra))
+      const open = rows.filter((r) => rowStage(r, f.rowReview!) < 0)
+      const same = open.filter((r) => unchangedSinceSendBack(f.rowReview!, r)).map((r) => `${f.label} · row ${r._sl ?? rows.indexOf(r) + 1}: change the ${(f.rowReview!.mustChangeOnResend ?? []).map((k) => f.columns?.find((c) => c.key === k)?.label ?? k).join(' / ').toLowerCase()} (sent back)`)
+      return [...missingRequiredCells(f, open, currentPersona, entry?.validationState, rowRuleFor(activity, localValues, extra)), ...same]
     })
     if (!handleSave(true)) return
     toast(`${activity.name} · ${partNo}: submitted to MSIL.${kept.length ? ` Kept with you until filled: ${kept.join('; ')}.` : ''}`)

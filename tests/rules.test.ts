@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 159)
+  assert.equal(STORE_VERSION, 160)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -684,7 +684,7 @@ t('Process audit (client, Dec 2): the PIC fills the audit; OK closes it without 
   const ok1 = decideRow(f, again.ng_observations[0], 'PIC', { pic_closure_decision: 'Accept' }).row!
   assert.deepEqual([ok1._stage, ok1._outcome, ok1.pic_closure_remark], [2, 'Accepted', undefined])
   // Observation 2: the vendor fixes the plan and closes it; the PIC approves the plan, then the closure.
-  const re2 = startReview(a, { ...v3, ng_observations: [ok1, { ...v3.ng_observations[1], target_date: '2026-11-22', action_status: 'Closed', closure_remarks: 'Done' }] }, v3, '2026-11-21T09:00:00Z')
+  const re2 = startReview(a, { ...v3, ng_observations: [ok1, { ...v3.ng_observations[1], action_plan: 'Revised plan (client, Dec 8: a plan sent back must change)', target_date: '2026-11-22', action_status: 'Closed', closure_remarks: 'Done' }] }, v3, '2026-11-21T09:00:00Z')
   const p2 = decideRow(f, re2.ng_observations[1], 'PIC', { pic_decision: 'Accept' }).row!
   const fin = c({ ...re2, ng_observations: [re2.ng_observations[0], decideRow(f, p2, 'PIC', { pic_closure_decision: 'Accept' }).row!] })
   assert.deepEqual([fin.ng_observations.map((r: any) => r.obs_status), fin.audit_case_status, approveAllowed(a, fin, extra)], [['Closed', 'Closed'], 'Closed', true])
@@ -2519,4 +2519,13 @@ t('Process audit (client, Dec 8): an unfinished observation stays with the vendo
   assert.deepEqual([out._stage, out._outcome], [2, 'Accepted'], 'plan and closure decided together')
   const planOnly = decideRow(f, sent[0], 'PIC', r0).row!
   assert.equal(planOnly._stage, 1, 'no closure decision given: only the plan is decided')
+  // A plan sent back goes again only once changed.
+  const back = decideRow(f, sent[0], 'PIC', { ...sent[0], pic_decision: 'Reject', pic_remark: 'redo' }).row!
+  const { canSendRow, unchangedSinceSendBack } = await import('../src/engine/rowReview')
+  assert.equal(unchangedSinceSendBack(rv, back), true)
+  assert.equal(canSendRow(f, back, 'Vendor', 'Submitted'), false, 'unchanged: cannot be sent')
+  assert.equal(startReview(a, { ng_observations: [back] }).ng_observations[0]._stage, -1, 'unchanged: stays with the vendor on Submit')
+  const fixed = { ...back, action_plan: 'PLAN 1 revised' }
+  assert.equal(canSendRow(f, fixed, 'Vendor', 'Submitted'), true)
+  assert.equal(startReview(a, { ng_observations: [fixed] }).ng_observations[0]._stage, 0)
 })

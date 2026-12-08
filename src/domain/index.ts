@@ -177,6 +177,8 @@ export interface RowReviewRoute {
 export interface RowReview {
   /** The filler sends each row to the first stage on its own, as soon as it is complete ("Send to MSIL"), without submitting the form. */
   sendEachRow?: boolean
+  /** After a send-back to the filler, at least one of these cells must change before the row can go again (client, Dec 8: a rejected action plan is not resent as it was). */
+  mustChangeOnResend?: string[]
   /**
    * The filler keeps updating its cells on a row that awaits a decision (e.g. the vendor's action plan status while the
    * PIC has not yet approved it); the reviewer decides on the latest values and each update is logged on the row.

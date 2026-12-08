@@ -654,6 +654,8 @@ const MPP5: PpFieldSpec[] = [
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
+      // A plan sent back goes again only once the vendor has changed it (client, Dec 8).
+      mustChangeOnResend: ['action_plan'],
       fillerEditsWhilePending: true
     },
     rowStatus: { column: 'obs_status', tones: { 'Awaiting plan': 'neutral', 'Plan rejected': 'warning', 'Awaiting MSIL': 'accent', 'Plan approved': 'accent', 'Closure awaiting MSIL': 'accent', 'Closure rejected': 'warning', Closed: 'success' } }

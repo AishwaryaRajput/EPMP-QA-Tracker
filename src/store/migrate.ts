@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 159
+export const STORE_VERSION = 160
+// v160: Process audit: a plan sent back goes again only once the vendor has changed it
 // v159: Process audit: Point Closure (Closed / Open) can be decided as soon as the plan is accepted
 // v158: Process audit: a plan sent back opens the closure again too (Action Status back to "Mark closed")
 // v153–v156 undone (client, Dec 8): PPVT Confirmation back to the version before the "PPVT 30 Nov" alignment; v157 reseeds it

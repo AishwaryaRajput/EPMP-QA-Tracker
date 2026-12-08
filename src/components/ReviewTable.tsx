@@ -11,7 +11,7 @@ import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
 import type { FieldDefinition, RowLogEntry, TableColumn } from '../domain'
-import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, decisionOpen, isRequired, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
+import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, decisionOpen, isRequired, unchangedSinceSendBack, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
 
 export function usesTableRules(field: FieldDefinition): boolean {
   return !!field.rowReview
@@ -199,6 +199,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
   const needsMe = (c: TableColumn, r: Row) => {
     if (!canFill(c, r)) return false
     const v = r[c.key]
+    // Sent back and not changed yet: the cells to change (RowReview.mustChangeOnResend).
+    if (rv && persona === field.enteredBy && rv.mustChangeOnResend?.includes(c.key) && unchangedSinceSendBack(rv, r)) return true
     if (!(v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))) return false
     const si = rv ? columnStage(rv, c.key) : -1
     // (A decision that may be given early is not asked for while the row still waits for its filler.)
@@ -206,6 +208,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     // A required cell, or the one action the row asks of this person (e.g. "Mark closed").
     return isRequired(c, r, rowRule) || (c.type === 'dropdown' && c.options?.length === 1)
   }
+  // The per-row Send button sits in the Status column when there is one, so it stays in view when the table scrolls sideways.
+  const sendCol = Math.max(0, shown.findIndex((c) => c.key === field.rowStatus?.column))
   const waiting = visibleItems.filter(({ row }) => shown.some((c) => needsMe(c, row))).length
 
   function renderCell(c: TableColumn, r: Row, i: number) {
@@ -379,17 +383,20 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                           {ci === 0 && noteForReviewer && (
                             <div className="mt-1 text-[11px] text-amber-700">Returned by {r._note.by}: {r._note.text}</div>
                           )}
-                          {ci === 0 && !locked && onSendRow && canSendRow(field, r, persona, entryState, rowRule) && (
+                          {ci === sendCol && !locked && onSendRow && canSendRow(field, r, persona, entryState, rowRule) && (
                             // Done with this one: it goes to its reviewer now, the rest stays with the filler.
                             <button type="button" onClick={() => onSendRow([i])} className="mt-1.5 block whitespace-nowrap rounded border border-[var(--color-primary)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-primary)] hover:bg-blue-50" data-testid="send-row" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${sendTo}`}>
                               Send to {sendTo}
                             </button>
                           )}
-                          {ci === 0 && !locked && onSendRow && rv?.sendEachRow && s < 0 && field.enteredBy === persona && !canSendRow(field, r, persona, entryState, rowRule) && (
+                          {ci === sendCol && !locked && onSendRow && rv?.sendEachRow && s < 0 && field.enteredBy === persona && !canSendRow(field, r, persona, entryState, rowRule) && (
                             // Always there, greyed until the row is complete (client, Dec 8: no hunting for the button).
-                            <button type="button" disabled title={missingRequiredCells(field, [r], persona, entryState, rowRule).join('; ') || 'Fill this row first'} className="mt-1.5 block cursor-not-allowed whitespace-nowrap rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium text-slate-400" data-testid="send-row-disabled" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${sendTo} (fill it first)`}>
+                            <button type="button" disabled title={unchangedSinceSendBack(rv!, r) ? `Change the ${(rv!.mustChangeOnResend ?? []).map((k) => colOf(k)?.label ?? k).join(' / ')} to send it again` : missingRequiredCells(field, [r], persona, entryState, rowRule).join('; ') || 'Fill this row first'} className="mt-1.5 block cursor-not-allowed whitespace-nowrap rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium text-slate-400" data-testid="send-row-disabled" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${sendTo} (fill it first)`}>
                               Send to {sendTo}
                             </button>
+                          )}
+                          {ci === sendCol && persona === field.enteredBy && rv && unchangedSinceSendBack(rv, r) && (
+                            <div className="mt-1 text-[10.5px] font-medium text-amber-700" data-testid="change-to-resend">Change the {(rv.mustChangeOnResend ?? []).map((k) => colOf(k)?.label ?? k).join(' / ').toLowerCase()} to send it again</div>
                           )}
                         </td>
                       ))}
