@@ -11,7 +11,7 @@ import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
 import type { FieldDefinition, RowLogEntry, TableColumn } from '../domain'
-import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, decisionOpen, isRequired, unchangedSinceSendBack, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
+import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, decisionOpen, earlyDecision, isRequired, unchangedSinceSendBack, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
 
 export function usesTableRules(field: FieldDefinition): boolean {
   return !!field.rowReview
@@ -190,7 +190,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
   /** May the current persona fill this cell now? */
   const canFill = (c: TableColumn, r: Row) => {
     const si = rv ? columnStage(rv, c.key) : -1
-    return !locked && !(si >= 0 && si === rowStage(r, rv!) && held(r) && !rv!.stages[si].decideAnytime) && columnVisible(field, c, r, persona, rowRule) && cellEditable(field, c, r, persona, entryState, rowRule)
+    return !locked && !(si >= 0 && si === rowStage(r, rv!) && held(r) && !earlyDecision(rv!.stages[si], r)) && columnVisible(field, c, r, persona, rowRule) && cellEditable(field, c, r, persona, entryState, rowRule)
   }
   /**
    * The cell waits for the current persona (client, Dec 8: an indicator where they must update or decide): a decision

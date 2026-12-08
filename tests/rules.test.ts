@@ -2528,4 +2528,9 @@ t('Process audit (client, Dec 8): an unfinished observation stays with the vendo
   const fixed = { ...back, action_plan: 'PLAN 1 revised' }
   assert.equal(canSendRow(f, fixed, 'Vendor', 'Submitted'), true)
   assert.equal(startReview(a, { ng_observations: [fixed] }).ng_observations[0]._stage, 0)
+  // Judged Open: no Closed / Open again until the vendor closes it anew.
+  const accepted = decideRow(f, sent[0], 'PIC', r0).row!
+  const open = decideRow(f, accepted, 'PIC', { ...accepted, pic_closure_decision: 'Reject', pic_closure_remark: 'not ok' }).row!
+  const colC = f.columns!.find((c) => c.key === 'pic_closure_decision')!
+  assert.equal(cellEditable(f, colC, open, 'PIC', 'Submitted'), false, 'after Open: waits for the vendor')
 })
