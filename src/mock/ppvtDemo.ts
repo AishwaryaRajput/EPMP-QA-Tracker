@@ -190,6 +190,8 @@ const fields: FieldDefinition[] = [
     ],
     // Each round's MSIL PPVT sits in that round's card, under the Vendor PPVT (client, Dec 8).
     showUnderGroupsOf: 'vendor_ppvt',
+    // … shown to the vendor only once MSIL has done it (both statuses in), client Dec 8.
+    vendorSeesRowWhen: filled(F('overall_status')),
     // The vendor's plan and target date stay open on an earlier round until given.
     earlierRowsOpenWhile: OR(AND(MSIL_CAP, OR(blank(F('capacity_action_plan')), blank(F('capacity_target_date')))), AND(MSIL_QUAL, OR(blank(F('quality_action_plan')), blank(F('quality_target_date'))))),
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
@@ -199,7 +201,7 @@ const fields: FieldDefinition[] = [
   },
   // Each round: the PIC's requirement and countermeasure dates, in cards of its own after the MSIL PPVT.
   {
-    ...base, key: 'msil_requirement', label: 'Re-PPVT/ Countermeasure Verification/ OK As it Is', type: 'table', enteredBy: 'PIC', visibleToVendor: true,
+    ...base, key: 'msil_requirement', label: 'Re-PPVT/ Countermeasure Verification/ OK As it Is', type: 'table', enteredBy: 'PIC', visibleToVendor: false,
     section: 'Verification cycles', groupTitles: { first: 'Requirement', next: 'Requirement' },
     // Each round's requirement sits in that round's card, under its Vendor / MSIL PPVT (client, Dec 8).
     showUnderGroupsOf: 'vendor_ppvt',

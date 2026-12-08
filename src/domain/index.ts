@@ -708,6 +708,8 @@ export interface FieldDefinition {
    * instead (e.g. the PIC's requirement in the MSIL PPVT cycles for MSIL scope, else in the Vendor PPVT cycles).
    */
   showUnderGroupsOfElse?: string
+  /** Rows shown inside round cards: the Vendor sees a row only once this holds for it (e.g. the MSIL PPVT once MSIL has done it). */
+  vendorSeesRowWhen?: ConditionNode
   groupOffset?: number
   /**
    * For a `table` field whose rows are rounds (other tables shown inside it, no groupRowsBy): card titles — `first` for

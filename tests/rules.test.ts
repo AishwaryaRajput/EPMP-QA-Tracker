@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 167)
+  assert.equal(STORE_VERSION, 168)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1190,7 +1190,7 @@ t('PPVT Confirmation (client, Dec 2): Total / Capacity / Overall per row; scope 
   assert.deepEqual([at(run(ng, ng, 'OK As It Is').x).validationState, at(run(ng, ng, 'OK As It Is').x).currentStepIndex], ['Submitted', 2], 'OK As It Is: to the SIC')
   // The Vendor sees its own PPVT and the MSIL PPVT (read-only); the PIC sees the scope, both PPVTs, the requirement (when asked) and the closure.
   const sees = (persona: string, v: any) => { const x = evaluateCalculatedFields(def, v, part, undefined); const st = evaluateAll(def, x).states; return def.fields.filter((f) => !f.hiddenFromForm && fieldVisibleToPersona(f, persona) && st[f.key]?.visible !== false && !(st[f.key]?.hiddenFor ?? []).includes(persona as any)).map((f) => f.key) }
-  assert.deepEqual(sees('Vendor', { scope: 'MSIL scope', vendor_ppvt: [ng], msil_ppvt: [ng] }), ['vendor_ppvt', 'msil_ppvt', 'msil_requirement'], 'the vendor sees the requirement cards for the C/M actual dates (not the requirement itself)')
+  assert.deepEqual(sees('Vendor', { scope: 'MSIL scope', vendor_ppvt: [ng], msil_ppvt: [ng] }), ['vendor_ppvt', 'msil_ppvt'], 'the requirement is the PIC\'s alone (client, Dec 8: rounds only)')
   assert.deepEqual(sees('PIC', { scope: 'MSIL scope', vendor_ppvt: [ng], msil_ppvt: [ng] }), ['scope', 'vendor_ppvt', 'msil_ppvt', 'msil_requirement'])
   assert.deepEqual(sees('PIC', { scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [ok] }), ['scope', 'vendor_ppvt', 'msil_ppvt', 'closure_comments'], 'all OK: no requirement; closure comments')
   assert.deepEqual(sees('PIC', { scope: 'Vendor scope', vendor_ppvt: [ng] }), ['scope', 'vendor_ppvt', 'msil_requirement'], 'Vendor scope: no MSIL PPVT')
