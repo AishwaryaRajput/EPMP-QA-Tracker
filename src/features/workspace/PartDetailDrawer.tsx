@@ -453,21 +453,31 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     onClose()
   }
 
-  function handleSave(sendRows = false) {
-    if (!validateForm()) return
+  function handleSave(sendRows = false): boolean {
+    if (!validateForm()) return false
     // A late cell given without the others it needs (e.g. Action Status Closed without its Closure Remarks): the
     // line under its table says what is missing.
-    if (Object.keys(lateMissing).length) return
+    if (Object.keys(lateMissing).length) return false
     handOverToFiller()
     // A save while the form is with the reviewer goes to them at once: what it fills counts as submitted.
     const withReviewer = !!entry && entry.validationState !== 'Draft' && entry.validationState !== 'Sent back' && !vendorTurn
     // The vendor's Submit on a form already with MSIL also sends its finished rows (e.g. a point it has just closed).
     const vals = sendRows ? startReview(activity, localValues, entry?.values) : localValues
-    if (!persist(withReviewer ? stampSubmittedCells(activity, vals, currentPersona) : vals)) return
+    if (!persist(withReviewer ? stampSubmittedCells(activity, vals, currentPersona) : vals)) return false
     // Once the form itself is submitted / approved there is no Submit left, so Save sends the role's loops instead.
     if (entry && entry.validationState !== 'Draft' && entry.validationState !== 'Sent back') sendLoopsWithForm()
     const ed = activity.deviation ? String(localValues[activity.deviation.edocField] ?? '').trim() : ''
     if (ed) raiseConfiguredDeviation(row.id, partNo, ed, currentPersona)
+    return true
+  }
+  /**
+   * The vendor's Submit on a form already with MSIL (staged dates, closures): saved and sent at once, so say so and close
+   * the form, as after any submit (nothing on the form itself changes to show it went).
+   */
+  function submitUpdate() {
+    if (!handleSave(true)) return
+    toast(`${activity.name} · ${partNo}: submitted to MSIL.`)
+    onClose()
   }
   /** Sends the review loops this role fills with the form (GroupReview.separateSubmit off) to their reviewer. */
   function sendLoopsWithForm() {
@@ -1710,7 +1720,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 // to MSIL as it is saved, so the button says Submit.
                 if (currentPersona === 'Vendor' && entryState === 'Submitted') return (
                   <span className="inline-flex items-center gap-2">
-                    <Button variant="primary" size="sm" onClick={() => handleSave(true)} disabled={!!vendorUpdateBlock}>Submit</Button>
+                    <Button variant="primary" size="sm" onClick={submitUpdate} disabled={!!vendorUpdateBlock}>Submit</Button>
                     {vendorUpdateBlock && <span className="text-[10.5px] font-medium text-rose-600">{vendorUpdateBlock}</span>}
                   </span>
                 )
