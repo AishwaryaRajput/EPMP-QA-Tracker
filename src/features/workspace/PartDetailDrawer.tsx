@@ -42,6 +42,7 @@ import {
   loopsSentWithForm,
   loopsAwaitingFiller,
   sendBackDue,
+  rowsToStart,
   openReviewLoops,
   pulledTableRows,
   rowsFromCount,
@@ -455,6 +456,22 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     if (issues.length === 0) setAdoptNext(true)
     return issues.length === 0
   }
+
+  /**
+   * One step after another (client, Dec 8): when what the vendor has typed opens the next round (a new plan or vendor
+   * comment with its date), it is kept as a draft at once, so the next round (with "Mark closed") shows straight away
+   * instead of after a Submit.
+   */
+  const autoStartKey = useRef('')
+  useEffect(() => {
+    if (currentPersona !== 'Vendor' || following || !editedRef.current || isNotApplicable(entry)) return
+    const due = rowsToStart(activity, calculatedValues, extra)
+    if (!due.length) return
+    const key = JSON.stringify(due.map((f) => [f.key, Array.isArray(calculatedValues[f.key]) ? calculatedValues[f.key].length : 0]))
+    if (autoStartKey.current === key) return
+    const t = setTimeout(() => { autoStartKey.current = key; persist(localValues) }, 600)
+    return () => clearTimeout(t)
+  })
 
   // Auto-save on close: unsaved changes to the fields this role may edit are kept as a draft (rule checks still apply).
   const blankToNull = (v: unknown) => (v === undefined || v === '' || (Array.isArray(v) && v.length === 0) ? null : v)

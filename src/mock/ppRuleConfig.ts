@@ -223,7 +223,9 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   /** The point needs (a new) plan and date. */
   const NEEDS = OR(blank(F('carried')), eq(F('pic_judgment'), K('Reject')), OVERDUE)
   /** Sent to MSIL (awaiting or accepted), with its plan and date: ready for the next round. */
-  const READY = AND(ne(F('pic_judgment'), K('Accept')), NEEDS, ge(F('_stage'), K(0)), filled(F(o.plan)), filled(F(o.date)))
+  // Client, Dec 8: one step after another — the next round opens as soon as the plan (or, after a closure left Open, the
+  // vendor comment) and its date are in, not only once sent. A plan the PIC sent back counts only once it has changed.
+  const READY = AND(ne(F('pic_judgment'), K('Accept')), NEEDS, OR(ge(F('_stage'), K(0)), blank(F('_note')), ne(F(o.plan), F(`_returned.${o.plan}`))), filled(F(o.plan)), filled(F(o.date)))
   /**
    * A carried point the vendor has not closed yet (and that is not overdue): its closure is owed, so the form comes back
    * to the vendor for it (as agreed first); past its date a new plan is owed instead.

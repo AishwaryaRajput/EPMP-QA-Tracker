@@ -176,6 +176,8 @@ export function resolveOperand(o: Operand, ctx: RuleCtx, row?: Record<string, an
       }
       const v = (row ?? ctx.values)[k]
       if (v !== undefined || !k.includes('.')) return v
+      // "_returned.column" on a row: a cell of what was sent back (RowReview.mustChangeOnResend).
+      if (k.startsWith('_')) { const [a, b] = k.split('.'); const o = ((row ?? ctx.values) as Record<string, any>)[a]; return o && typeof o === 'object' ? o[b] : undefined }
       return lastRowValue(ctx.values, k)
     }
     case 'offset': {
