@@ -22,7 +22,7 @@ import type { FieldDefinition } from '../domain'
 import { ReviewTable, usesTableRules } from './ReviewTable'
 import { cellSubmitted, earlierRowOpen, normalizeReasonRemark } from '../engine/rules'
 import type { RowRule } from '../engine/rowReview'
-import { CellWarn, ComparisonView, FileCell, FormRows, MultiSelectCell, RowLog, TableHead } from './FieldExtras'
+import { CellWarn, ComparisonView, FileCell, FormRows, MultiSelectCell, NEEDS_YOU_CLS, RowLog, TableHead } from './FieldExtras'
 import { columnVisible } from '../engine/rowReview'
 
 export interface FieldRendererProps {
@@ -483,7 +483,8 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                       // Waiting for the person viewing: a required cell still blank (client, Dec 8).
                       const needsYou = editable && blankCell && (!!c.required || !!(c.requiredRule && rowRule?.(c.requiredRule, r)))
                       return (
-                        <td key={c.key} className={`px-1 py-1 max-md:min-w-[128px] ${needsYou ? 'bg-amber-50 ring-2 ring-inset ring-amber-400' : ''}`} data-needs-you={needsYou || undefined}>
+                        <td key={c.key} className={`px-1 py-1 max-md:min-w-[128px] ${needsYou ? 'bg-clip-padding' : ''}`} data-needs-you={needsYou || undefined}>
+                          <div className={needsYou ? `${NEEDS_YOU_CLS} p-0.5` : ''}>
                           {c.type === 'file' ? (
                             <FileCell value={r[c.key]} label={`${field.label} · ${c.group ? `${c.group} ` : ''}${c.label} ${i + 1}`} editable={editable} onPick={(n) => setCell(i, c.key, n)} />
                           ) : c.type === 'multiSelect' ? (
@@ -513,6 +514,7 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                               {c.warn && rowRule?.(c.warn.when, r) && <CellWarn message={c.warn.message} />}
                             </span>
                           )}
+                          </div>
                         </td>
                       )
                     })}

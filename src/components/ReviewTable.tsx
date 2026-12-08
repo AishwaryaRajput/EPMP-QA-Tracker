@@ -6,7 +6,7 @@
  *   - Each persona sees the columns that are visible to them (engine/rowReview.columnVisible).
  *   - A reviewer picks a decision per row; nothing moves until they press "Submit decisions" in the drawer footer.
  */
-import { MultiSelectCell } from './FieldExtras'
+import { MultiSelectCell, NEEDS_YOU_CLS } from './FieldExtras'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
@@ -202,7 +202,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     if (!(v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))) return false
     const si = rv ? columnStage(rv, c.key) : -1
     if (si >= 0 && rv!.stages[si].decisionColumn === c.key) return rowStage(r, rv!) === si
-    return isRequired(c, r, rowRule)
+    // A required cell, or the one action the row asks of this person (e.g. "Mark closed").
+    return isRequired(c, r, rowRule) || (c.type === 'dropdown' && c.options?.length === 1)
   }
   const waiting = visibleItems.filter(({ row }) => shown.some((c) => needsMe(c, row))).length
 
@@ -371,8 +372,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                     <tr key={i} className="hover:bg-slate-50/70 transition-colors align-top">
                       <td className="px-2.5 py-2 text-center font-mono font-medium text-slate-600">{r._sl || i + 1}</td>
                       {shown.map((c, ci) => (
-                        <td key={c.key} className={`px-3 py-2 text-slate-800 ${needsMe(c, r) ? 'bg-amber-50 ring-2 ring-inset ring-amber-400' : ''}`} data-needs-you={needsMe(c, r) || undefined}>
-                          {renderCell(c, r, i)}
+                        <td key={c.key} className="px-3 py-2 text-slate-800" data-needs-you={needsMe(c, r) || undefined}>
+                          {needsMe(c, r) ? <div className={`${NEEDS_YOU_CLS} -m-1 p-1`}>{renderCell(c, r, i)}</div> : renderCell(c, r, i)}
                           {ci === 0 && noteForReviewer && (
                             <div className="mt-1 text-[11px] text-amber-700">Returned by {r._note.by}: {r._note.text}</div>
                           )}

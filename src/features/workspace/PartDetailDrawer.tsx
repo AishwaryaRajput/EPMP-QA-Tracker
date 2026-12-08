@@ -120,6 +120,15 @@ function followStore(before: Record<string, any>, next: Record<string, any>, loc
   return out
 }
 
+/**
+ * A field waiting for the person viewing (client, Dec 8: wherever they must fill something): mandatory and still blank,
+ * or the next step of a phase-wise entry — a date whose "fill … first" gate is open now.
+ */
+function needsYouField(f: FieldDefinition, editable: boolean, mandatory: boolean | undefined, v: unknown): boolean {
+  if (f.type === 'table' || !editable || !(v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))) return false
+  return !!mandatory || (f.type === 'date' && (f.rules ?? []).some((r) => r.action === 'makeReadOnly' && !!r.message))
+}
+
 export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose, embedTab }: PartDetailDrawerProps) {
   const { entries, activities, models, picAssignments, parts, partReleases, partAcks, delayReasons, saveChecked, submitGroup, transitionEntryState, markEntryNg, logAudit, documents, setNotApplicable, setVendorTimeline, addAction, updateAction, deleteAction, addDeviation, advanceDeviation, masterLists, raiseConfiguredDeviation, setBundleOwn } = useQAStore()
   const { currentPersona } = usePersonaStore()
@@ -2244,7 +2253,7 @@ function FormTab({
               </div>
             )}
 
-            <div className={error ? 'ring-1 ring-ryg-red rounded p-1' : !isTable && isEditable && isMandatory && (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) ? `${NEEDS_YOU_CLS} p-1` : ''} data-needs-you={(!error && !isTable && isEditable && isMandatory && (value === undefined || value === null || value === '')) || undefined}>
+            <div className={error ? 'ring-1 ring-ryg-red rounded p-1' : needsYouField(field, isEditable, isMandatory, value) ? `${NEEDS_YOU_CLS} p-1.5` : ''} data-needs-you={(!error && needsYouField(field, isEditable, isMandatory, value)) || undefined}>
               {isTable || field.type === 'pivotSummary' || field.pivotSummary
                 ? renderer.editor({
                     field: { ...field, mandatory: isMandatory },
