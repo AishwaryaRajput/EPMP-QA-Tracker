@@ -764,9 +764,10 @@ const MPP1: PpFieldSpec[] = [
   // Rounds, as OT: Round 1 · OTOP check (the vendor's plan and actual above, the status System | PIC), Non-OTOP
   // reasons per round with the PIC's ✓ / ✕, then a revised OTOP date round, until OTOP.
   // Client, Dec 8: the Non-OTOP reason of the part, next to its OTOP status — from the points' breakup: all Tool Not
-  // Ready, all Process Not Ready, or both (Tool & Process Not Ready).
-  { k: 'otop_tool_points', l: 'Points: Tool Not Ready', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('non_otop_reasons', eq(F('breakup'), K(TOOL_NR))) },
-  { k: 'otop_process_points', l: 'Points: Process Not Ready', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('non_otop_reasons', eq(F('breakup'), K(PROCESS_NR))) },
+  // Ready, all Process Not Ready, or both (Tool & Process Not Ready). Each point counted once, as raised (not its copies
+  // carried into later rounds, which keep the breakup they had when carried).
+  { k: 'otop_tool_points', l: 'Points: Tool Not Ready', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('non_otop_reasons', AND(blank(F('carried')), eq(F('breakup'), K(TOOL_NR)))) },
+  { k: 'otop_process_points', l: 'Points: Process Not Ready', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('non_otop_reasons', AND(blank(F('carried')), eq(F('breakup'), K(PROCESS_NR)))) },
   {
     k: 'otop_nonotop_reason', l: 'Non-OTOP reason', t: 'dropdown', o: [TOOL_NR, PROCESS_NR, TP_NOT_READY], by: 'System', src: 'calculated', vendor: true, list: true, dash: true, section: O2,
     frules: [{ when: OR(isNonOtop, filled(F('non_otop_reasons'))), action: 'show' }],
@@ -889,6 +890,8 @@ const MPP1: PpFieldSpec[] = [
     nextRow: { when: OTOP_REVISED_DUE, keepWhile: gt(F('otop_prev_round_ready'), K(0)), carry: { table: 'non_otop_reasons', roundColumn: 'round', when: OTOP_READY, keep: ['point_no', 'raised_by', 'due_to_ecn', 'breakup', 'detail'], fromColumn: 'carried', copy: liveCopy('revised_otop_date'), join: true, hostTarget: { column: 'due_date', from: 'pt_due' },
       // The copy knows whether MSIL has accepted the plan it carries; a rejected plan takes the copy (and any closure on it) back.
       ...OTOP_LIVE.carryLive,
+      // … and follows the point's breakup if the vendor corrects it after the copy was made (client, Dec 8).
+      sync: [...OTOP_LIVE.carryLive.sync, { to: 'breakup', from: 'breakup' }],
       // The round's OTOP actual end = the latest "Closed on" of its points, once each is closed or moved on (client, Dec 8).
       hostLatest: { column: 'actual_end', from: 'closed_on', when: AND(OTOP_VENDOR_CLOSED, ne(F('pic_judgment'), K('Reject'))), flag: 'round_done' } } },
     earlierRowsOpenUntilDone: true,

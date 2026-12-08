@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 172
+export const STORE_VERSION = 173
+// v173: OTOP: the Non-OTOP reason counts each point once; carried copies follow the point's breakup
 // v172: OTOP: point breakup Tool / Process Not Ready only; the form's Non-OTOP reason (Tool, Process, or both) from the points
 // v171: OTOP: delay reasons for the actual start and the actual end in their own tables, "Delay in" filled by the system
 // v170: OTOP: the PIC's OTOP status and verification date open once the vendor's actual end is in

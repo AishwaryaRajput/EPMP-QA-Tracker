@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 172)
+  assert.equal(STORE_VERSION, 173)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -944,6 +944,8 @@ t('OTOP: the vendor enters the dates in stages (any time, also while with the PI
   assert.deepEqual(otop.fields.find((f) => f.key === 'non_otop_reasons')!.columns!.find((c) => c.key === 'breakup')!.options, ['Tool Not Ready', 'Process Not Ready'])
   const nr = (rows: string[]) => evaluateCalculatedFields(otop, { non_otop_reasons: rows.map((b) => ({ breakup: b })) }, undefined, undefined).otop_nonotop_reason
   assert.deepEqual([nr(['Tool Not Ready', 'Tool Not Ready']), nr(['Process Not Ready']), nr(['Tool Not Ready', 'Process Not Ready', 'Tool Not Ready'])], ['Tool Not Ready', 'Process Not Ready', 'Tool & Process Not Ready'])
+  const withCopy = evaluateCalculatedFields(otop, { non_otop_reasons: [{ breakup: 'Process Not Ready' }, { breakup: 'Tool Not Ready', carried: 1 }] }, undefined, undefined).otop_nonotop_reason
+  assert.equal(withCopy, 'Process Not Ready', 'a copy carried into the next round is not counted again')
   const pic = otop.fields.find((f) => f.key === 'otop_check')!.columns!.find((c) => c.key === 'pic_status')!
   assert.equal(pic.enteredBy, 'PIC')
   assert.deepEqual(pic.options, ['OTOP', 'Non-OTOP'])
