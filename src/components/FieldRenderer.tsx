@@ -380,7 +380,7 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
       const rows: Record<string, any>[] = Array.isArray(value) ? value : []
       // Columns this role sees (hidden-from-Vendor, role lists); a column that applies to no row is left out.
       const cols = (field.columns ?? []).filter((c) => (rows.length ? rows : [{}]).some((r) => columnVisible(field, c, r, currentPersona ?? '', rowRule)))
-      if (field.layout === 'form') return <FieldWrapper label={field.label}><FormRows field={field} rows={rows} rowRule={rowRule} /></FieldWrapper>
+      if (field.layout === 'form') return <FieldWrapper label={field.label}><FormRows field={field} rows={rows} rowRule={rowRule} persona={currentPersona ?? ''} /></FieldWrapper>
       return (
         <FieldWrapper label={field.label}>
           {rows.length === 0 ? (
@@ -453,7 +453,7 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
       if (field.layout === 'form') {
         return (
           <FieldWrapper label={field.label} hideLabel={hideLabel}>
-            <FormRows field={field} rows={rows} rowRule={rowRule} colEditable={colEditable} cellSubmitted={(c, r, i) => cellSubmitted(field, c.key, r, i, rows.length, entryState)} setCell={setCell} removeRow={canAddRows && rows.length > Math.max(field.minRows ?? 0, 1) ? removeRow : undefined} onlyRow={onlyRow} />
+            <FormRows field={field} rows={rows} rowRule={rowRule} persona={currentPersona ?? ''} colEditable={colEditable} cellSubmitted={(c, r, i) => cellSubmitted(field, c.key, r, i, rows.length, entryState)} setCell={setCell} removeRow={canAddRows && rows.length > Math.max(field.minRows ?? 0, 1) ? removeRow : undefined} onlyRow={onlyRow} />
             {addButton}
           </FieldWrapper>
         )

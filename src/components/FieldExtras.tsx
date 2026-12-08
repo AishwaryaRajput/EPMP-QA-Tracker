@@ -1,3 +1,4 @@
+import { columnVisible } from '../engine/rowReview'
 /** Extra read-only pieces used by FieldRenderer: a table row's history and the side-by-side comparison field. */
 import { cellText, showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
@@ -89,6 +90,8 @@ export function ComparisonView({ field, allValues }: FieldRendererProps) {
 
 type Col = NonNullable<FieldDefinition['columns']>[number]
 interface FormRowsProps {
+  /** The person viewing: columns they may not see (e.g. System-only helpers) are left out. */
+  persona?: string
   field: FieldDefinition
   rows: Record<string, any>[]
   /** Row rule evaluator (column showRule / requiredRule); absent = every column shows. */
@@ -114,7 +117,7 @@ const rowLocked = (field: FieldDefinition, i: number, n: number, row?: Record<st
  */
 /** Marks a cell or field waiting for the person viewing (client, Dec 8: shows where the next input goes). */
 export const NEEDS_YOU_CLS = 'rounded-lg bg-amber-50/80 ring-1 ring-amber-300 shadow-[0_0_0_3px_rgba(251,191,36,0.18)]'
-export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, setCell, removeRow, onlyRow }: FormRowsProps) {
+export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, setCell, removeRow, onlyRow, persona }: FormRowsProps) {
   const cols = field.columns ?? []
   const noun = field.rowNoun ? field.rowNoun[0].toUpperCase() + field.rowNoun.slice(1) : 'Row'
   const many = onlyRow === undefined && (field.maxRows !== 1 || rows.length > 1)
@@ -124,7 +127,8 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
     <div className="space-y-3">
       {rows.map((r, i) => {
         if (onlyRow !== undefined && i !== onlyRow) return null
-        const shown = cols.filter((c) => !(c.showRule && rowRule && !rowRule(c.showRule, r)))
+        // Same column rules as the grid: the role's own columns only (visibleTo / hidden from vendor), and the row's show rule.
+        const shown = cols.filter((c) => (persona === undefined ? !(c.showRule && rowRule && !rowRule(c.showRule, r)) : columnVisible(field, c, r, persona, rowRule)))
         const log: unknown[] = Array.isArray(r?._log) ? r._log : []
         return (
           <div key={i} className="rounded-xl border border-[var(--color-border)] bg-white p-3">
