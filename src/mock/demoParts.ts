@@ -25,6 +25,8 @@ import { subTypeMrdKey } from '../domain/timelineCatalog'
 import { rowsToStart, ruleExtra, stampSubmittedCells } from '../engine/rules'
 import { newRowFor } from '../engine/rowReview'
 import { sapTier2Rows } from './index'
+import { otopShowcaseCases } from './otopShowcase'
+import { APP_TODAY } from '../domain/today'
 import { sampleIntakeAttrs } from './partIntakeFields'
 
 const NOW = '2026-10-15T09:00:00Z'
@@ -131,6 +133,25 @@ const OTOP_PART_LIST: [string, string, string, string, string][] = [
 const OTOP_PARTS: DemoPartSeed[] = OTOP_PART_LIST.map(([partNo, partName, model, department, pic], i) => ({
   partNo, partName, model, vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic, type: i % 5 === 4 ? 'ECN' : 'NewPart', release: 'ack', only: ['mpp-1']
 }))
+// OTOP showcase for the client: 12 parts of a model whose MPP MRD is still ahead, one per step of the flow (see
+// otopShowcaseCases). PIC Rahul Verma, so they show under "Tagged to me".
+const OTOP_SHOWCASE_LIST: [string, string, string][] = [
+  ['84702-M99S10', 'Outside Mirror Assy LH', 'Body'],
+  ['84701-M99S10', 'Outside Mirror Assy RH', 'Body'],
+  ['35910-M99S20', 'LED Tail Lamp LH', 'Electrical'],
+  ['35920-M99S20', 'LED Tail Lamp RH', 'Electrical'],
+  ['71711-M99S30', 'Front Bumper Fascia', 'Body'],
+  ['71811-M99S30', 'Rear Bumper Fascia', 'Body'],
+  ['82811-M99S40', 'Flush Door Handle FR', 'Body'],
+  ['82812-M99S40', 'Flush Door Handle RR', 'Body'],
+  ['77211-M99S50', 'Roof Rail Garnish LH', 'Body'],
+  ['77221-M99S50', 'Roof Rail Garnish RH', 'Body'],
+  ['95411-M99S60', 'Climate Control Panel', 'Electrical'],
+  ['33910-M99S70', 'Charging Port Lid Assy', 'Electrical']
+]
+const OTOP_SHOWCASE_PARTS: DemoPartSeed[] = OTOP_SHOWCASE_LIST.map(([partNo, partName, department]) => ({
+  partNo, partName, model: 'e Vitara', vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic: 'Rahul Verma', type: 'NewPart', release: 'ack', only: ['mpp-1']
+}))
 // 40 more parts that run every activity, each at a different step in each one (with the vendor, with the PIC, with
 // the SIC, closed), so every activity has about 10 or more examples at each step of its flow: see STAGE_INDEX.
 const STAGE_NAMES = ['Door Handle Outer FR', 'Door Handle Outer RR', 'Seat Belt Buckle', 'Sun Visor LH', 'Sun Visor RH', 'Roof Lining', 'Parcel Tray', 'Boot Lid Garnish', 'Fog Lamp LH', 'Fog Lamp RH',
@@ -156,6 +177,8 @@ const DEMO_PARTS: DemoPartSeed[] = [
   ...PA_PARTS,
   // 10 more OTOP status examples, all with the vendor (Vendor submit): see OTOP_VENDOR_SAMPLES.
   ...OTOP_PARTS,
+  // OTOP showcase for the client: one part per step of the flow (see seedOtopShowcase).
+  ...OTOP_SHOWCASE_PARTS,
   // 40 parts spread over every step of every activity: see STAGE_INDEX.
   ...STAGE_PARTS,
 ]
@@ -474,6 +497,7 @@ export function buildDemoData(
   seedPpvt(entries, parts, actById, templateRows, models, 'sop-15d', PPVT_DEMO_SAMPLES)
   seedProcessAudit(entries, parts, actById, templateRows, models)
   seedOtopVendor(entries, parts, actById, templateRows, models)
+  seedOtopShowcase(entries, parts, actById, templateRows, models)
   seedStageCustom(entries, parts, actById, templateRows, models)
   delayReasons.push(...seedVendorDelays(entries, parts, activities, templateRows, models, partReleases, partAcks, delayReasons))
   return { parts, entries, partReleases, partAcks, delayReasons, models }
@@ -1382,6 +1406,32 @@ function seedOtopVendor(entries: ActivityEntry[], parts: PartRecord[], actById: 
       history.push({ timestamp: '2026-10-12T09:30:00Z', persona: 'PIC', actorName: part.pic, action: 'Sent back', comment: sample.sentBack })
     }
     entries.push({ id, templateRowId: row.id, activityId: 'mpp-1', partNo, values, validationState: sample.state, currentStepIndex: 0, updatedAt: NOW, updatedBy: sample.state === 'Sent back' ? 'PIC' : 'Vendor', history })
+  })
+}
+
+/** Writes the OTOP showcase cases (otopShowcaseCases) onto the showcase parts, dated from the app's today. */
+function seedOtopShowcase(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[]) {
+  const def = actById.get('mpp-1')
+  if (!def) return
+  const first = parts.find((p) => p.partNo === OTOP_SHOWCASE_LIST[0][0])
+  const model = models.find((m) => m.name === first?.model)
+  const firstRow = first && templateRows.find((r) => r.activityId === 'mpp-1' && r.section === first.section)
+  const mrd = (firstRow && getMilestoneMrd(model, firstRow.milestoneId)) ?? '2027-02-15'
+  const cases = otopShowcaseCases(def, first, mrd, APP_TODAY)
+  const at = (days: number, hh: string) => `${addDays(APP_TODAY, days)}T${hh}:00Z`
+  OTOP_SHOWCASE_LIST.forEach(([partNo], i) => {
+    const c = cases[i]
+    const part = parts.find((p) => p.partNo === partNo)
+    const row = part && templateRows.find((r) => r.activityId === 'mpp-1' && r.section === part.section)
+    if (!part || !row || !c || c.state === 'None') return
+    const id = makeEntryId(row.id, partNo)
+    const k = entries.findIndex((e) => e.id === id)
+    if (k >= 0) entries.splice(k, 1)
+    const values = evaluateCalculatedFields(def, structuredClone(c.values), part, getMilestoneMrd(models.find((m) => m.name === part.model), row.milestoneId) ?? mrd, APP_TODAY)
+    const history: ActivityEntry['history'] = [{ timestamp: at(-2, '10:00'), persona: 'Vendor', actorName: part.vendorName, action: 'Saved', comment: `Showcase ${c.title}. Next: ${c.next}` }]
+    if (c.state !== 'Draft') history.push({ timestamp: at(-1, '10:00'), persona: 'Vendor', actorName: part.vendorName, action: 'Submitted' })
+    if (c.state === 'Sent back') history.push({ timestamp: at(0, '09:00'), persona: 'PIC', actorName: part.pic, action: 'Sent back', comment: c.sentBack })
+    entries.push({ id, templateRowId: row.id, activityId: 'mpp-1', partNo, values, validationState: c.state, currentStepIndex: c.state === 'Submitted' ? 1 : 0, updatedAt: at(0, '09:00'), updatedBy: c.state === 'Sent back' ? 'PIC' : 'Vendor', history })
   })
 }
 

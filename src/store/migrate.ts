@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 139
+export const STORE_VERSION = 140
+// v140: OTOP showcase for the client — 12 parts of a new model (e Vitara, MPP MRD ahead), one per step of the OTOP flow, dated from today — reseeded.
 // v139 also: OTOP back to the flow first agreed — the form returns to the vendor for the closure of each carried point; only the actual dates make a delay (never the plan dates).
 // v139: Part inspection follows the OTOP point flow (client, Dec 8): the re-inspection opens when the vendor sends a plan (no wait for the PIC, no lock on the re-inspection); no Action Status on the plan's row — the point is closed (only "Closed") on its row in the next round, judged once the plan is accepted; a rejected plan sets the closure aside; overdue → new plan with a reason; status chips; PIC decisions named — reseeded.
 // v138: OTOP: point status shows at once that the vendor closed a point ("Vendor closed", "… plan pending", "Closure rejected"), counted in the round header; a revised round's OTOP actual end is the system's (the latest Closed on of its points); no bounce back to the vendor for closures; the vendor's Submit on a form with MSIL also sends its finished points — reseeded.

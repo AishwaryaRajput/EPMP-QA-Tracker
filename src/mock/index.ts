@@ -60,7 +60,9 @@ const BASE_MODELS: ModelRecord[] = [
     mrds: { PP: '2026-11-02', MPP: '2026-11-16', SOP: '2026-12-28', Jig: '2026-11-10', Kani: '2026-11-12', Weld: '2026-11-18', Engine: '2026-11-22', Assembly: '2026-12-01', ...subTypeSeed('2026-11-02', '2026-11-16', '2026-12-28') }
   },
   { name: 'Fronx', mrds: { PP: '2026-10-22', MPP: '2026-11-04', SOP: '2026-12-14', Jig: '2026-10-28', ...subTypeSeed('2026-10-22', '2026-11-04', '2026-12-14') } },
-  { name: 'Dzire', mrds: { PP: '2026-10-20', MPP: '2026-11-02', SOP: '2026-12-12', Kani: '2026-11-05', ...subTypeSeed('2026-10-20', '2026-11-02', '2026-12-12') } }
+  { name: 'Dzire', mrds: { PP: '2026-10-20', MPP: '2026-11-02', SOP: '2026-12-12', Kani: '2026-11-05', ...subTypeSeed('2026-10-20', '2026-11-02', '2026-12-12') } },
+  // OTOP showcase model (client demo): its MPP MRD is still ahead, so OTOP and Non-OTOP both show as they would live.
+  { name: 'e Vitara', mrds: { PP: '2027-01-20', MPP: '2027-02-15', SOP: '2027-03-30', ...subTypeSeed('2027-01-20', '2027-02-15', '2027-03-30') } }
 ]
 export const SEED_MODELS: ModelRecord[] = BASE_MODELS
 
