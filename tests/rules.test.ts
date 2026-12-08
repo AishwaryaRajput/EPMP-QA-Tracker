@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 149)
+  assert.equal(STORE_VERSION, 150)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -940,6 +940,13 @@ t('OTOP: the vendor enters the dates in stages (any time, also while with the PI
   assert.equal(keys[keys.length - 1], 'deviation_approval_status')
   assert.ok(keys.indexOf('deviation_raised') < keys.indexOf('e_doc_number'))
   assert.equal(otop.deviation!.raisedField, 'deviation_raised')
+})
+t('OT (client, Dec 8): dates in phases as OTOP — the tool dates and the actual OT date stay editable while with MSIL, MSIL told of each, a reason to change one already sent', () => {
+  const ot = SEED_ACTIVITIES.find((a) => a.id === 'pp-9')!
+  const dates = ot.fields.filter((f) => /^tool_(cutting|assembly|trial)_(planned|actual)_/.test(f.key))
+  assert.equal(dates.length, 10)
+  for (const f of dates) assert.deepEqual([f.alwaysEditable, f.notifyOnChange?.onEntry, f.notifyOnChange?.reasonOnceSent], [true, true, true], f.key)
+  for (const k of ['ot_check', 'ot_delay_reason']) assert.equal(ot.fields.find((f) => f.key === k)!.alwaysEditable, true, k)
 })
 t('OTOP: Non-OTOP reasons per round — round and "raised by" by the system, action plan and revised OTOP date by the vendor, the PIC Accept / Reject each', () => {
   const f = otop.fields.find((x) => x.key === 'non_otop_reasons')!

@@ -96,6 +96,12 @@ const trial = buildStage({ prefix: 'tool_trial', label: 'Tool Trial', kind: 'sin
  * A later date of a chain can't be entered until every step before it is done (client point 185, sanity rule): each
  * actual after the first is read-only while any earlier step is missing its planned or its actual date.
  */
+/**
+ * Dates given in phases (client, Dec 8 — OTOP, then OT): editable whenever, also while the form is with MSIL; MSIL is
+ * told of each date entered; a change to a date already sent needs a reason.
+ */
+const STAGED_DATE_NOTIFY = { roles: ['PIC' as const], requireReason: true, onEntry: true, reasonOnceSent: true }
+const staged = (s: PpFieldSpec): PpFieldSpec => (s.t === 'date' && s.by === 'Vendor' ? { ...s, alwaysEditable: true, notify: STAGED_DATE_NOTIFY } : s)
 function gateChain(specs: PpFieldSpec[], chain: [actual: string, planned: string][]): PpFieldSpec[] {
   return specs.map((s) => {
     const i = chain.findIndex(([a]) => a === s.k)
@@ -386,7 +392,8 @@ const PP9: PpFieldSpec[] = [
   { k: 'applicability_of_msil_tool_go_ahead', l: 'MSIL tool go-ahead applicability', t: 'yesNo', by: 'System', src: 'enovia', vendor: true, section: S1 },
   { k: 'msil_tool_go_ahead_date', l: 'MSIL tool go-ahead date', t: 'date', by: 'System', src: 'enovia', vendor: true, section: S1, frules: [{ when: goAheadApplicable, action: 'show' }] },
   { k: 'tool_go_ahead_remark', l: 'Tool go-ahead remark (Vendor)', t: 'longText', by: 'Vendor', val: true, section: S1, frules: [{ when: goAheadApplicable, action: 'show' }] },
-  ...gateChain([...cutting.fields, ...assembly.fields, ...trial.fields].map(toSpec), OT_ACTUAL_CHAIN),
+  // The tool dates in phases, as OTOP (client, Dec 8): each date when it happens, also once the form is with MSIL.
+  ...gateChain([...cutting.fields, ...assembly.fields, ...trial.fields].map(toSpec), OT_ACTUAL_CHAIN).map(staged),
   // Stage 5 · OT in rounds. Round 1 is the OT check: the plan (ENOVIA), the vendor's Actual OT date, the OT status the
   // system works out (beyond MRD = Non-OT) and the PIC's OT status (the PIC may turn the system's OT into Non-OT). Non-OT
   // opens the round's reasons: one row per reason (who raised it and the round filled by the system), its remark, the
@@ -395,7 +402,8 @@ const PP9: PpFieldSpec[] = [
   // MRD stays Non-OT: no further revised OT target date, the case closes with the E-Doc deviation.
   { k: 'ot_planned_date', l: 'OT planned date', t: 'date', by: 'System', src: 'enovia', vendor: true, section: S5, notify: { roles: ['PIC'] }, hidden: true },
   {
-    k: 'ot_check', l: 'OT check', t: 'table', by: 'Vendor', val: true, maxRows: 1, rowNoun: 'OT check', section: S5, vendor: true,
+    // The actual OT date too, whenever it happens (phases, client Dec 8).
+    k: 'ot_check', l: 'OT check', t: 'table', by: 'Vendor', val: true, maxRows: 1, rowNoun: 'OT check', section: S5, vendor: true, alwaysEditable: true,
     showUnderGroupsOf: 'non_ot_rows', groupOffset: 0,
     cols: [
       { key: 'planned_date', label: 'OT planned date', type: 'date', enteredBy: 'System', calc: fromField('ot_planned_date') },
@@ -466,7 +474,8 @@ const PP9: PpFieldSpec[] = [
     }
   },
   {
-    k: 'ot_delay_reason', l: 'Delay reason, remark and action plan', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: S5, minRows: 1,
+    // Given whenever the delay shows up, also while the form is with the PIC (dates in phases).
+    k: 'ot_delay_reason', l: 'Delay reason, remark and action plan', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: S5, minRows: 1, alwaysEditable: true,
     cols: reasonRows('delay-reasons', { reasonRequired: true, actionPlan: true }),
     frules: [{ when: needsDelayReason, action: 'show' }, { when: needsDelayReason, action: 'makeMandatory' }]
   },
@@ -674,7 +683,7 @@ const O1 = '1 · OTOP dates (Vendor)'
 // Staged entry (client, Dec 8): the vendor enters each date on the day it happens and sends it with the form's usual
 // Send to MSIL — also while the form is with the PIC (always editable). MSIL is informed of every date entered; changing
 // a date already given needs a reason (kept in the field's history). The PIC can send the whole form back.
-const OTOP_DATE_NOTIFY = { roles: ['PIC' as const], requireReason: true, onEntry: true, reasonOnceSent: true }
+const OTOP_DATE_NOTIFY = STAGED_DATE_NOTIFY
 const O2 = '2 · OTOP status'
 const O4 = '4 · Deviation (Non-OTOP beyond MRD) — MSIL only'
 const otopDates = buildStage({ prefix: 'otop', label: 'OTOP', kind: 'range', section: O1 })
