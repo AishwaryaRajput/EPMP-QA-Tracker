@@ -480,8 +480,10 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                       if (cellLocked && c.lockMessage && blankCell && colEditable(c)) {
                         return <td key={c.key} className="px-2 py-1"><span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{c.lockMessage}</span></td>
                       }
+                      // Waiting for the person viewing: a required cell still blank (client, Dec 8).
+                      const needsYou = editable && blankCell && (!!c.required || !!(c.requiredRule && rowRule?.(c.requiredRule, r)))
                       return (
-                        <td key={c.key} className="px-1 py-1 max-md:min-w-[128px]">
+                        <td key={c.key} className={`px-1 py-1 max-md:min-w-[128px] ${needsYou ? 'bg-amber-50 ring-2 ring-inset ring-amber-400' : ''}`} data-needs-you={needsYou || undefined}>
                           {c.type === 'file' ? (
                             <FileCell value={r[c.key]} label={`${field.label} · ${c.group ? `${c.group} ` : ''}${c.label} ${i + 1}`} editable={editable} onPick={(n) => setCell(i, c.key, n)} />
                           ) : c.type === 'multiSelect' ? (

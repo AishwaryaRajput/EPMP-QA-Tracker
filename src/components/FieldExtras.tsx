@@ -112,6 +112,8 @@ const rowLocked = (field: FieldDefinition, i: number, n: number, row?: Record<st
  * that apply to that row are shown (a column whose row rule does not hold is left out, not shown as "—"). Calculated
  * (System) columns read as values. Same aria-labels as the grid, so either layout is filled the same way.
  */
+/** Marks a cell or field waiting for the person viewing (client, Dec 8: shows where the next input goes). */
+export const NEEDS_YOU_CLS = 'rounded-lg bg-amber-50 ring-2 ring-amber-400'
 export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, setCell, removeRow, onlyRow }: FormRowsProps) {
   const cols = field.columns ?? []
   const noun = field.rowNoun ? field.rowNoun[0].toUpperCase() + field.rowNoun.slice(1) : 'Row'
@@ -143,8 +145,9 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
                 const required = c.required || (c.requiredRule && rowRule?.(c.requiredRule, r))
                 const v = r[c.key]
                 const lockNote = cellLocked && !system && !!colEditable?.(c) && (v === undefined || v === null || v === '') ? c.lockMessage : undefined
+                const needsYou = editable && !!required && (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))
                 return (
-                  <div key={c.key} className={c.type === 'longText' ? 'sm:col-span-2' : ''}>
+                  <div key={c.key} className={`${c.type === 'longText' ? 'sm:col-span-2' : ''} ${needsYou ? `${NEEDS_YOU_CLS} p-1.5` : ''}`} data-needs-you={needsYou || undefined}>
                     <div className="mb-1 text-xs font-medium text-[var(--color-muted)]">
                       {c.label}{required && editable ? <span className="text-rose-600"> *</span> : null}
                     </div>

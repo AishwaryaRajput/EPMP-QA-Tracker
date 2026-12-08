@@ -77,7 +77,7 @@ import { fmtDate, fieldVisibleToPersona, DEMO_TODAY, canMarkNotApplicable, canRe
 import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRenderer'
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
 import { SapRecordsLink } from '../../components/SapRecordsLink'
-import { OutsideViewContext } from '../../components/FieldExtras'
+import { NEEDS_YOU_CLS, OutsideViewContext } from '../../components/FieldExtras'
 import { PersonaSwitcher } from '../../components/PersonaSwitcher'
 import type { TabItem } from '../../components/Tabs'
 import { DeviationPopup } from './DeviationPopup'
@@ -2238,7 +2238,7 @@ function FormTab({
               </div>
             )}
 
-            <div className={error ? 'ring-1 ring-ryg-red rounded p-1' : ''}>
+            <div className={error ? 'ring-1 ring-ryg-red rounded p-1' : !isTable && isEditable && isMandatory && (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) ? `${NEEDS_YOU_CLS} p-1` : ''} data-needs-you={(!error && !isTable && isEditable && isMandatory && (value === undefined || value === null || value === '')) || undefined}>
               {isTable || field.type === 'pivotSummary' || field.pivotSummary
                 ? renderer.editor({
                     field: { ...field, mandatory: isMandatory },
