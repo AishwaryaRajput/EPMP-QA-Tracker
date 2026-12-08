@@ -321,7 +321,15 @@ t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; th
   assert.deepEqual(rowsToStart(def, s5, extra).map((f) => f.key), ['otop_revised'], 'round 3 opens')
   // Names: one decision column, labelled for what it decides.
   const pd = col('pic_decision')
-  assert.deepEqual([pd.label, pd.altLabel!.label], ['PIC decision – Closure', 'PIC decision – Action plan & revised OTOP date'])
+  // Client, Dec 8: two named decisions; stored Accept / Reject, shown as Closed / Open and Accept / Send back.
+  assert.deepEqual([pd.label, pd.altLabel!.label], ['PIC decision for Point Closure', 'PIC decision for Action Plan'])
+  assert.deepEqual([pd.optionLabels, pd.altLabel!.optionLabels], [{ Accept: 'Closed', Reject: 'Open' }, { Accept: 'Accept', Reject: 'Send back' }])
+  assert.deepEqual(pd.options, ['Accept', 'Reject'], 'stored values unchanged')
+  // OTOP check: the status from the vendor's dates is shown as "Vendor"; the PIC's reverification date beside the PIC's status, required with it.
+  const chk = def.fields.find((f) => f.key === 'otop_check')!.columns!
+  assert.equal(chk.find((c) => c.key === 'system_status')!.label, 'Vendor')
+  const rd = chk.find((c) => c.key === 'pic_reverify_date')!
+  assert.deepEqual([rd.label, rd.enteredBy, chk.indexOf(rd) - chk.findIndex((c) => c.key === 'pic_status')], ['PIC Reverification Date', 'PIC', 1])
 })
 t('OT rounds: an actual beyond MRD stays Non-OT, but its reasons still go round; closed once MSIL closes them all and the deviation is entered', async () => {
   const { rowsToStart } = await import('../src/engine')
@@ -420,7 +428,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 143)
+  assert.equal(STORE_VERSION, 144)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2385,7 +2393,7 @@ t('Part inspection (client, Dec 8, as OTOP): no Action Status on the plan\'s row
   const col = (k: string) => f.columns!.find((c) => c.key === k)!
   assert.equal(f.columns!.find((c) => c.key === 'action_status'), undefined, 'no Action Status on the plan row')
   assert.deepEqual(col('vendor_judgment').options, ['Closed'])
-  assert.deepEqual([col('pic_decision').label, col('pic_decision').altLabel!.label], ['PIC decision – Closure', 'PIC decision – Action plan & correction timeline'])
+  assert.deepEqual([col('pic_decision').label, col('pic_decision').altLabel!.label], ['PIC decision for Point Closure', 'PIC decision for Action Plan'])
   assert.ok(re.columns!.every((c) => !c.lockMessage), 'the re-inspection does not wait for the plans to be approved')
   const today = '2026-11-20', mrd = '2026-12-31'
   const extra = { ...ruleExtra2(def, {}), mrd, today }

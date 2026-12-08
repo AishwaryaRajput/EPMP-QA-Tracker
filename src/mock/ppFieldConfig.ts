@@ -8,7 +8,7 @@
  */
 import type { ActivityDefinition, ConditionNode, FieldDefinition, TestScenario, CalcSpec, ConditionalRule, DerivedRows, FieldOverride, FieldRule, NotifyOnChange, ReasonRemarkConfig, ActivityParameter, GroupReview, DeviationTrigger, PivotSummaryConfig, RowReview, ValidationRule, FieldSource, FieldType, TableColumn, TimelineTemplateEntry } from '../domain'
 import type { PersonaId } from '../store/personaStore'
-import { MPP1_CONFIG, PP9_CONFIG, CARRIED_ROW, liveCopy, livePoints, unsettledRow } from './ppRuleConfig'
+import { MPP1_CONFIG, PP9_CONFIG, CARRIED_ROW, CLOSURE_DECISION, PLAN_DECISION, liveCopy, livePoints, pointDecisionCol, unsettledRow } from './ppRuleConfig'
 import { EPMP_ACTIVITIES } from './epmpFields'
 import { AND, MRD, OR, TODAY, anyRow, blank, eq, filled, ge, gt, le, lt, F, K, ne, val } from '../domain/ruleDsl'
 
@@ -423,7 +423,7 @@ const POINT_COLS: TableColumn[] = [
   { key: 'mrd_reason', label: 'Reason for beyond MRD', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   // One decision column: on a point's action plan and timeline (a new point, or one not closed) or on its closure.
-  { key: 'pic_decision', label: 'PIC decision – Closure', altLabel: { when: NEEDS_PLAN, label: 'PIC decision – Action plan & correction timeline' }, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
+  pointDecisionCol(NEEDS_PLAN),
   { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
 ]
 const PP11: PpFieldSpec[] = [
@@ -629,10 +629,10 @@ const MPP5: PpFieldSpec[] = [
       // What was done to close it: given with the Closed status, fixed once submitted.
       { key: 'closure_remarks', label: 'Closure Remarks', type: 'longText', enteredBy: 'Vendor', fillAfterSubmit: true, showRule: eq(F('action_status'), K('Closed')), requiredRule: eq(F('action_status'), K('Closed')) },
       { key: 'closure_date', label: 'Closure Date', type: 'date', enteredBy: 'System', showRule: eq(F('action_status'), K('Closed')), stampOnSubmitOf: 'action_status' },
-      { key: 'pic_decision', label: 'PIC Decision for Action Plan', type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
+      { key: 'pic_decision', label: PLAN_DECISION.label, optionLabels: PLAN_DECISION.optionLabels, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } },
       // Then the closure: once the vendor marks the action Closed (with remarks), the PIC approves or rejects it.
-      { key: 'pic_closure_decision', label: 'PIC Decision for Closure', type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true, showRule: OR(eq(F('action_status'), K('Closed')), filled(F('pic_closure_decision'))) },
+      { key: 'pic_closure_decision', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true, showRule: OR(eq(F('action_status'), K('Closed')), filled(F('pic_closure_decision'))) },
       { key: 'pic_closure_remark', label: 'PIC closure remark', type: 'longText', enteredBy: 'PIC', showRule: OR(eq(F('pic_closure_decision'), K('Reject')), filled(F('pic_closure_remark'))), requiredWhen: { column: 'pic_closure_decision', equals: ['Reject'] } }
     ],
     rowReview: {

@@ -172,6 +172,18 @@ export const POINT_ROW_STATUS = {
   onTime: 'Closed on time',
   late: 'Closed late'
 }
+/**
+ * The PIC's two judgments on a point, named as the client asked (Dec 8): the action plan (Accept / Send back, a remark
+ * required to send back) and the point's closure (Closed / Open). Stored as Accept / Reject; only the words differ.
+ */
+export const PLAN_DECISION = { label: 'PIC decision for Action Plan', optionLabels: { Accept: 'Accept', Reject: 'Send back' } }
+export const CLOSURE_DECISION = { label: 'PIC decision for Point Closure', optionLabels: { Accept: 'Closed', Reject: 'Open' } }
+/** One decision column for both: the closure on a point the vendor closed, the plan on a point that needs one. */
+export const pointDecisionCol = (needsPlan: ConditionNode): TableColumn => ({
+  key: 'pic_decision', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels,
+  altLabel: { when: needsPlan, label: PLAN_DECISION.label, optionLabels: PLAN_DECISION.optionLabels },
+  type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'PIC', required: true
+})
 export const closureCols = (): TableColumn[] => [
   { key: 'pt_status', label: 'Point status', type: 'dropdown', options: POINT_STATUSES, enteredBy: 'System', showRule: CARRIED_ROW, calc: pointStatusCalc },
   { key: 'pt_first_due', label: 'Original timeline', type: 'date', enteredBy: 'System', showRule: CARRIED_ROW },
@@ -181,7 +193,7 @@ export const closureCols = (): TableColumn[] => [
   { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
   { key: 'late_reason', label: 'Reason closed after timeline', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, CLOSED_LATE), requiredRule: AND(CARRIED_ROW, CLOSED_LATE) },
   // Written by MSIL's ✓ / ✕ on a point the vendor reports closed (RowReviewStage.recordTo).
-  { key: 'pic_judgment', label: 'MSIL closure decision', type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: CARRIED_ROW }
+  { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: CARRIED_ROW }
 ]
 /** MSIL's review of a point: its plan and target date, or (carried, vendor says closed) its closure. */
 export const pointStage = (): RowReview['stages'][number] => ({
@@ -241,7 +253,8 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
     { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
     ...closureCols().filter((c) => c.key === 'late_reason'),
-    { key: 'pic_judgment', label: 'Closure decision (recorded)', type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, filled(F('pic_judgment'))) },
+    // The closure MSIL left open (the decision column then decides the new plan); a closed point shows it there.
+    { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))) },
     // From the point's previous round (carry.sync): MSIL's decision on the plan this point carries.
     { key: 'plan_ok', label: 'Action plan accepted (previous round)', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
     { key: o.overdueKey, label: 'Overdue', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: OVERDUE, value: val('Yes') }], else: val('') } },
@@ -458,7 +471,7 @@ const PP9: PpFieldSpec[] = [
       ...closureCols(),
       { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
       { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
-      { key: 'pic_decision', label: 'PIC decision', type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'PIC', required: true },
+      pointDecisionCol(NEEDS_PLAN_ROW),
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
     ],
     rowStatus: POINT_ROW_STATUS,
@@ -678,7 +691,8 @@ const OTOP_COUNT = (table: string, where?: ConditionNode): CalcSpec => ({ rules:
 /** Row status: the system's (actual end beyond MRD = Non-OTOP; before an actual, a plan beyond MRD = Non-OTOP) and the PIC's (either way). */
 const OTOP_STATUS_COLS: TableColumn[] = [
   {
-    key: 'system_status', label: 'System', group: 'OTOP status', type: 'text', enteredBy: 'System',
+    // Worked out from the vendor's dates, so shown as the vendor's status (client, Dec 8).
+    key: 'system_status', label: 'Vendor', group: 'OTOP status', type: 'text', enteredBy: 'System',
     calc: {
       rules: [
         { when: AND(filled(F('actual_end')), gt(F('actual_end'), OTOP_LIMIT)), value: val('Non-OTOP') },
@@ -689,11 +703,14 @@ const OTOP_STATUS_COLS: TableColumn[] = [
     }
   },
   // The PIC may judge from the plan alone (e.g. Non-OTOP although no actual is in yet) and change the system's call either way.
-  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OTOP status', type: 'dropdown', options: ['OTOP', 'Non-OTOP'], enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: eq(F('system_status'), K('OTOP')) }
+  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OTOP status', type: 'dropdown', options: ['OTOP', 'Non-OTOP'], enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: eq(F('system_status'), K('OTOP')) },
+  // The date MSIL re-verified it, given with the PIC's status (client, Dec 8).
+  { key: 'pic_reverify_date', label: 'PIC Reverification Date', group: 'OTOP status', type: 'date', enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: filled(F('pic_status')) }
 ]
 const OTOP_REVISED_STATUS_COLS: TableColumn[] = [
   { ...OTOP_STATUS_COLS[0], calc: { ...OTOP_STATUS_COLS[0].calc!, rules: [{ when: AND(gt(F('otop_latest_round'), K(1)), gt(F('otop_latest_round_open'), K(0))), value: val('Non-OTOP') }, ...OTOP_STATUS_COLS[0].calc!.rules] } },
-  { ...OTOP_STATUS_COLS[1], showRule: eq(F('system_status'), K('OTOP')) }
+  { ...OTOP_STATUS_COLS[1], showRule: eq(F('system_status'), K('OTOP')) },
+  { ...OTOP_STATUS_COLS[2], showRule: eq(F('system_status'), K('OTOP')) }
 ]
 /**
  * OTOP point rounds (client, Dec 8):
@@ -807,7 +824,7 @@ const MPP1: PpFieldSpec[] = [
       { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
       { key: 'revised_otop_date', label: 'Revised OTOP date', type: 'date', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
       // One PIC decision per step: on the action plan and revised OTOP date, or (a point the vendor closed) on the closure.
-      { key: 'pic_decision', label: 'PIC decision – Closure', altLabel: { when: OTOP_NEEDS, label: 'PIC decision – Action plan & revised OTOP date' }, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'PIC', required: true },
+      pointDecisionCol(OTOP_NEEDS),
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
     ],
     rowStatus: OTOP_ROW_STATUS,

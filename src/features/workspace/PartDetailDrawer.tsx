@@ -651,7 +651,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const values = { ...calculatedValues, [reviewField.key]: next }
     if (reviewEntryState(activity, values) === 'Approved' && approveAllowed(activity, values, extra)) return 'Approve'
     if (sendBackDue(activity, values, extra)) return 'Send to vendor'
-    return `Accept ${plural(decisionInfo.awaiting.length)}`
+    // Neutral words: a decision may be an acceptance, a closure ("Closed") or a plan accepted (client, Dec 8).
+    return `Submit ${decisionInfo.awaiting.length === 1 ? 'decision' : `${decisionInfo.awaiting.length} decisions`}`
   })()
 
   function handleSubmitDecisions() {

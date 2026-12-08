@@ -87,7 +87,12 @@ export interface TableColumn {
    * The column's header on rows where `when` holds (e.g. the PIC's decision on a point's action plan, where `label` is
    * the decision on its closure). A table showing both kinds of row joins the two headers.
    */
-  altLabel?: { when: ConditionNode; label: string }
+  altLabel?: { when: ConditionNode; label: string; optionLabels?: Record<string, string> }
+  /**
+   * The words shown for this column's stored options (the stored values stay as they are), e.g. a closure decision whose
+   * Accept / Reject shows as "Closed" / "Open". `altLabel.optionLabels` replaces them on the rows where its label applies.
+   */
+  optionLabels?: Record<string, string>
   /**
    * Filled by the system when a row is added (read-only): `author` = the role adding the row (e.g. "NG raised by"),
    * `field` = the current value of that field of the activity (e.g. the current round).

@@ -159,6 +159,13 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     return head ? `${head}${alt.label.slice(head.length)} / ${c.label.slice(head.length)}` : `${alt.label} / ${c.label}`
   }
 
+  // The words shown for a stored option (TableColumn.optionLabels; altLabel.optionLabels on the rows it applies to).
+  const wordOf = (c: TableColumn, r: Row | undefined, o: string): string => {
+    const alt = c.altLabel
+    const map = alt?.optionLabels && r && rowRule && rowRule(alt.when, r) ? alt.optionLabels : c.optionLabels
+    return map?.[o] ?? o
+  }
+
   // The reviewer decides every row awaiting them at once: "Accept all" / "Reject all" in the decision column's header.
   const bulkFor = (c: TableColumn) => {
     const si = rv ? columnStage(rv, c.key) : -1
@@ -168,10 +175,12 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     if (mine.length < 2) return null
     const setAll = (o: string) => onChange(rows.map((r, i) => (mine.some((m) => m.index === i) ? { ...r, [c.key]: o } : r)))
     const all = (o: string) => mine.every(({ row }) => row[c.key] === o)
+    // The rows' own words when they all read the same (e.g. every row a closure: "Closed all").
+    const word = (o: string) => { const ws = new Set(mine.map(({ row }) => wordOf(c, row, o))); return ws.size === 1 ? [...ws][0] : o }
     return (
       <span className="mt-1 flex gap-1 whitespace-nowrap font-normal" role="group" aria-label={`${c.label} for every row`}>
-        <button type="button" onClick={() => setAll(st.acceptValue)} aria-label={`${st.acceptValue} all`} title={`${st.acceptValue} all`} aria-pressed={all(st.acceptValue)} className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${all(st.acceptValue) ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>{st.acceptValue} all</button>
-        <button type="button" onClick={() => setAll(st.rejectValue)} aria-label={`${st.rejectValue} all`} title={`${st.rejectValue} all`} aria-pressed={all(st.rejectValue)} className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${all(st.rejectValue) ? 'border-rose-600 bg-rose-600 text-white' : 'border-slate-300 bg-white text-rose-700 hover:border-rose-500'}`}>{st.rejectValue} all</button>
+        <button type="button" onClick={() => setAll(st.acceptValue)} aria-label={`${word(st.acceptValue)} all`} title={`${word(st.acceptValue)} all`} aria-pressed={all(st.acceptValue)} className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${all(st.acceptValue) ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>{word(st.acceptValue)} all</button>
+        <button type="button" onClick={() => setAll(st.rejectValue)} aria-label={`${word(st.rejectValue)} all`} title={`${word(st.rejectValue)} all`} aria-pressed={all(st.rejectValue)} className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${all(st.rejectValue) ? 'border-rose-600 bg-rose-600 text-white' : 'border-slate-300 bg-white text-rose-700 hover:border-rose-500'}`}>{word(st.rejectValue)} all</button>
       </span>
     )
   }
@@ -207,12 +216,12 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                 key={o}
                 type="button"
                 onClick={() => setRowCell(i, c.key, on ? '' : o)}
-                aria-label={o}
+                aria-label={wordOf(c, r, o)}
                 aria-pressed={on}
-                title={o}
+                title={wordOf(c, r, o)}
                 className={`h-7 rounded-md border px-2 text-[11px] font-semibold leading-none transition-colors ${on ? (yes ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-rose-600 bg-rose-600 text-white') : yes ? 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500' : 'border-slate-300 bg-white text-rose-700 hover:border-rose-500'}`}
               >
-                {o}
+                {wordOf(c, r, o)}
               </button>
             )
           })}
@@ -229,7 +238,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
               onClick={() => setRowCell(i, c.key, o)}
               className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-all ${v === o ? (o === st!.acceptValue ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white') : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}
             >
-              {o}
+              {wordOf(c, r, o)}
             </button>
           ))}
         </div>
@@ -253,7 +262,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       return (
         <select value={v ?? ''} onChange={(e) => setRowCell(i, c.key, e.target.value)} aria-label={c.label} className="w-full h-8 text-xs px-2 rounded border border-slate-300 bg-white font-medium focus:ring-1 focus:ring-blue-500">
           <option value="">Select…</option>
-          {(c.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+          {(c.options ?? []).map((o) => <option key={o} value={o}>{wordOf(c, r, o)}</option>)}
         </select>
       )
     }
@@ -277,7 +286,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
         return <span className={`${PILL} ${r._outcome === 'Rejected' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>{r._outcome === 'Rejected' ? 'Closed – Rejected' : 'Closed – Accepted'}</span>
       }
       // A decided row: the decision in words (Accept / Reject).
-      return <span className={`${PILL} ${v === st!.acceptValue ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>{String(v)}</span>
+      return <span className={`${PILL} ${v === st!.acceptValue ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>{wordOf(c, r, String(v))}</span>
     }
     if (isDecision) {
       const s = rowStage(r, rv!)
@@ -285,14 +294,15 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
         return <span className={`${PILL} ${r._outcome === 'Rejected' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>{r._outcome === 'Rejected' ? 'Closed – Rejected' : 'Closed – Accepted'}</span>
       }
       // Only a row that was actually returned shows "Sent back" (a new row with the Vendor is just being filled).
-      if (s < 0 && r._note && (r._note.by === st!.role || persona === 'Vendor')) return <span className={`${PILL} bg-amber-100 text-amber-800`}>Sent back</span>
+      // (Not when it was the recorded decision that sent it back, e.g. a closure left open: its own column shows that.)
+      if (s < 0 && r._note && (r._note.by === st!.role || persona === 'Vendor') && !(st!.recordTo && r[st!.recordTo.column] === st!.rejectValue)) return <span className={`${PILL} bg-amber-100 text-amber-800`}>Sent back</span>
       // RowReviewStage.waitNote: what the held row waits for (e.g. the PIC's decision on its action plan first).
       if (s === si && persona !== 'Vendor') return held(r) ? <span className={`${PILL} bg-slate-100 text-slate-500`} title={st!.waitNote ?? `Waits until every ${noun} has passed the earlier stages`}>{st!.waitNote ? 'Waiting' : 'Queued'}</span> : <span className={`${PILL} bg-slate-100 text-slate-500`}>Pending</span>
       return DASH
     }
     if (empty) return DASH
     if (c.type === 'multiSelect') return <span className="inline-flex flex-wrap gap-1">{(Array.isArray(v) ? v : [v]).map((x) => <span key={String(x)} className="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[11px]">{String(x)}</span>)}</span>
-    if (c.type === 'dropdown') return <span className="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[11px]">{String(v)}</span>
+    if (c.type === 'dropdown') return <span className="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[11px]">{wordOf(c, r, String(v))}</span>
     if (c.type === 'date') return <span>{showDate(v)}</span>
     return <span>{String(v)}</span>
   }

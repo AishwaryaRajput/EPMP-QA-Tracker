@@ -1602,6 +1602,46 @@ function ColumnFormula({ col, cols, allFields, onChange: onUpdateCol }: { col: T
   )
 }
 
+/** "Accept = Closed, Reject = Open" ↔ { Accept: 'Closed', Reject: 'Open' } (only the options given a different word). */
+const wordsText = (m?: Record<string, string>) => Object.entries(m ?? {}).map(([k, v]) => `${k} = ${v}`).join(', ')
+const parseWords = (t: string, options: string[]): Record<string, string> | undefined => {
+  const out: Record<string, string> = {}
+  for (const part of t.split(',')) {
+    const [k, ...rest] = part.split('=')
+    const key = k?.trim() ?? ''
+    const word = rest.join('=').trim()
+    if (options.includes(key) && word && word !== key) out[key] = word
+  }
+  return Object.keys(out).length ? out : undefined
+}
+/**
+ * The words a dropdown column shows for its options (TableColumn.optionLabels), e.g. a decision stored as Accept / Reject
+ * shown as Closed / Open; and, where the column has another header on some rows (TableColumn.altLabel), that header and
+ * its own words.
+ */
+function ColumnWords({ col, onChange }: { col: TableColumn; onChange: (u: Partial<TableColumn>) => void }) {
+  const options = col.options ?? []
+  const [raw, setRaw] = useState(wordsText(col.optionLabels))
+  const [altRaw, setAltRaw] = useState(wordsText(col.altLabel?.optionLabels))
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[10.5px]">
+      <span className="font-medium text-[var(--color-text)]">Words shown</span>
+      <input value={raw} onChange={(e) => { setRaw(e.target.value); onChange({ optionLabels: parseWords(e.target.value, options) }) }}
+        placeholder={options.slice(0, 2).map((o) => `${o} = …`).join(', ')} className={`${inputCls} w-64`} aria-label={`${col.label || 'Column'}: words shown for its options`} />
+      {col.altLabel && (
+        <>
+          <span className="font-medium text-[var(--color-text)]">On its other rows: header</span>
+          <input value={col.altLabel.label} onChange={(e) => onChange({ altLabel: { ...col.altLabel!, label: e.target.value } })} className={`${inputCls} w-56`} aria-label={`${col.label || 'Column'}: header on its other rows`} />
+          <span className="font-medium text-[var(--color-text)]">words</span>
+          <input value={altRaw} onChange={(e) => { setAltRaw(e.target.value); onChange({ altLabel: { ...col.altLabel!, optionLabels: parseWords(e.target.value, options) } }) }}
+            placeholder={options.slice(0, 2).map((o) => `${o} = …`).join(', ')} className={`${inputCls} w-56`} aria-label={`${col.label || 'Column'}: words shown on its other rows`} />
+        </>
+      )}
+      <span className="text-[var(--color-muted)]">Saved values stay {options.join(' / ')}; only what people see changes.</span>
+    </div>
+  )
+}
+
 function ColumnOptionsInput({ options, onCommit }: { options: string[]; onCommit: (options: string[]) => void }) {
   const [raw, setRaw] = useState(options.join(', '))
   return (
@@ -1760,6 +1800,13 @@ function TableColumnsEditor({ field, onUpdate, allFields }: { field: FieldDefini
                   <tr className="bg-[var(--color-surface)]/60">
                     <td colSpan={8} className="px-2 pb-2 pt-0.5">
                       <ColumnFormula col={c} cols={cols} allFields={allFields} onChange={(u) => updateCol(c.key, u)} />
+                    </td>
+                  </tr>
+                )}
+                {(c.type === 'dropdown' || c.type === 'multiSelect') && (c.options?.length ?? 0) > 0 && !c.calc && (
+                  <tr className="bg-[var(--color-surface)]/60">
+                    <td colSpan={8} className="px-2 pb-2 pt-0.5">
+                      <ColumnWords col={c} onChange={(u) => updateCol(c.key, u)} />
                     </td>
                   </tr>
                 )}
