@@ -162,16 +162,14 @@ export function resolveOperand(o: Operand, ctx: RuleCtx, row?: Record<string, an
       if (o.attr === 'overrideValue') return ctx.values[`${k}__override`]
       if (o.attr === 'isOverridden') return !isBlank(ctx.values[`${k}__override`])
       // "@table.column" in a table column's calculation: that table's row of the same round. A row's round is its
-      // `round_no` cell when it has one, else its position (row 1 = round 1). "@table+1.column": the next round's row.
+      // `round_no` cell when it has one, else its position (row 1 = round 1).
       if (k.startsWith('@')) {
-        const [tRef, c] = k.slice(1).split('.')
-        const plus = /^(.*)\+(\d+)$/.exec(tRef)
-        const t = plus ? plus[1] : tRef
+        const [t, c] = k.slice(1).split('.')
         const i = Number(ctx.values.__row)
         const rows = ctx.values[t]
         if (!Number.isInteger(i) || !Array.isArray(rows)) return undefined
         const roundOf = (r: Record<string, any> | undefined, idx: number) => Number(r?.round_no) || idx + 1
-        const mine = (Number(ctx.values.round_no) || i + 1) + (plus ? Number(plus[2]) : 0)
+        const mine = Number(ctx.values.round_no) || i + 1
         const hit = rows.find((r: Record<string, any>, idx: number) => roundOf(r, idx) === mine)
         // "@table._exists": that table has a row for this round at all.
         return c === '_exists' ? (hit ? 'Yes' : '') : hit?.[c]
@@ -1049,52 +1047,6 @@ export function stampSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, val
       return { ...r, _sent: [...had, ...add] }
     })
     if (changed) out = { ...out, [f.key]: rows }
-  }
-  return out
-}
-/** FieldDefinition.shareOnSubmit: the cells another role fills (not the vendor's own, not calculated). */
-const sharedCols = (f: FieldDefinition) => (f.columns ?? []).filter((c) => { const by = c.enteredBy ?? f.enteredBy; return by !== 'Vendor' && by !== 'System' && !c.calc && !c.autoFill })
-/** FieldDefinition.shareOnSubmit: `persona` shares what it filled now (its submit, send-back or approval). Same object when nothing changes. */
-export function stampShared(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, persona: string): Record<string, any> {
-  let out = values
-  for (const f of def.fields) {
-    if (!f.shareOnSubmit || f.type !== 'table' || !Array.isArray(values[f.key])) continue
-    const mine = sharedCols(f).filter((c) => (c.enteredBy ?? f.enteredBy) === persona)
-    if (!mine.length) continue
-    const rows = (values[f.key] as Record<string, any>[]).map((r) => {
-      if (!mine.some((c) => !isBlank(r?.[c.key]) || (r?._shared && c.key in r._shared))) return r
-      return { ...r, _shared: { ...(r?._shared ?? {}), ...Object.fromEntries(mine.map((c) => [c.key, r?.[c.key] ?? null])) } }
-    })
-    out = { ...out, [f.key]: rows }
-  }
-  return out
-}
-/** FieldDefinition.shareOnSubmit: the values as the vendor sees them — other roles' cells only as last shared. */
-export function vendorView(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>): Record<string, any> {
-  let out = values
-  for (const f of def.fields) {
-    if (!f.shareOnSubmit || f.type !== 'table' || !Array.isArray(values[f.key])) continue
-    const cols = sharedCols(f)
-    out = { ...out, [f.key]: (values[f.key] as Record<string, any>[]).map((r) => {
-      const o = { ...r }
-      for (const c of cols) { const v = r?._shared?.[c.key]; if (isBlank(v)) delete o[c.key]; else o[c.key] = v }
-      return o
-    }) }
-  }
-  return out
-}
-/** FieldDefinition.shareOnSubmit: a vendor's save keeps the other roles' cells as stored (not the shared view it saw). */
-export function keepUnshared(def: Pick<ActivityDefinition, 'fields'>, saved: Record<string, any>, stored: Record<string, any> | undefined): Record<string, any> {
-  let out = saved
-  for (const f of def.fields) {
-    if (!f.shareOnSubmit || f.type !== 'table' || !Array.isArray(saved[f.key])) continue
-    const cols = sharedCols(f), was: Record<string, any>[] = Array.isArray(stored?.[f.key]) ? stored![f.key] : []
-    out = { ...out, [f.key]: (saved[f.key] as Record<string, any>[]).map((r, i) => {
-      const o = { ...r }
-      for (const c of cols) { if (was[i] && c.key in was[i]) o[c.key] = was[i][c.key]; else delete o[c.key] }
-      if (was[i]?._shared) o._shared = was[i]._shared
-      return o
-    }) }
   }
   return out
 }

@@ -6,7 +6,7 @@ import { picLabel } from '../../domain/people'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { ActivityDefinition, FieldDefinition, ActivityEntry, TemplateRow, PartRecord, GroupReview } from '../../domain'
 import type { RuleExtra } from '../../engine'
-import { earlierRowOpen, keepUnshared, resolveEnteredBy, stampSubmittedCells, vendorView } from '../../engine/rules'
+import { earlierRowOpen, resolveEnteredBy, stampSubmittedCells } from '../../engine/rules'
 import { makeEntryId } from '../../domain'
 import { MAIN_PART_CLS, bundledPartsOf, mainPartOf } from '../../domain/bundling'
 import { showDate } from '../../components/showDate'
@@ -153,14 +153,12 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   // Tracked dates follow a vendor timeline when one is set (and the activity allows it).
   const dates = resolveTrackedDates(row, model, storedEntry, baseActivity, part)
 
-  // The vendor sees other roles' cells only as they last shared them (FieldDefinition.shareOnSubmit).
-  const rawStore = storedEntry?.values
-  const storeValues = useMemo(() => (rawStore && currentPersona === 'Vendor' ? vendorView(baseActivity, rawStore) : rawStore), [rawStore, currentPersona, baseActivity])
-  const [localValues, setLocalValues] = useState<Record<string, any>>(storeValues ?? {})
+  const [localValues, setLocalValues] = useState<Record<string, any>>(storedEntry?.values ?? {})
   // The open form always follows the stored record: when it changes (another role's decision, a loop that clears or
   // reopens fields, a new cycle, a send-back), every field this person has not edited takes the stored value; their own
   // unsaved edits stay. After their own save, or a switch of role, the form takes the stored values in full — so a
   // later save can never write old values back, and every role sees the current state.
+  const storeValues = storedEntry?.values
   const [baseValues, setBaseValues] = useState(storeValues)
   const [adoptNext, setAdoptNext] = useState(false)
   const [seenPersona, setSeenPersona] = useState(currentPersona)
@@ -179,7 +177,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   useEffect(() => {
     if (lastSource.current === following) return
     lastSource.current = following
-    setLocalValues(storeValues ?? {})
+    setLocalValues(storedEntry?.values ?? {})
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [following])
   const [fetchState, setFetchState] = useState<Record<string, FetchEntry>>({})
@@ -449,7 +447,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   function persist(input: Record<string, any>): boolean {
     // A point updated while it waits for a decision says so in its history (RowReview.fillerEditsWhilePending).
     // … and cells filled after their row was submitted (e.g. Action status "Closed") are submitted, timestamped.
-    const values = submitLateCells(activity, logPendingEdits(activity, currentPersona === 'Vendor' ? keepUnshared(activity, input, entry?.values) : input, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra))
+    const values = submitLateCells(activity, logPendingEdits(activity, input, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra))
     const issues = saveChecked(row.id, partNo, values, currentPersona)
     setStoreIssues(issues.map((i) => i.message))
     // Saved: the form takes what the store now holds (calculations, cleared fields, a new cycle).
@@ -464,8 +462,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       .filter((f) => !f.dataOnly && (canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)) || (!!f.rowReview?.fillerEditsWhilePending && f.enteredBy === currentPersona)))
       .some((f) => JSON.stringify(blankToNull(localValues[f.key])) !== JSON.stringify(blankToNull(entry?.values?.[f.key])))
     if (unsaved) {
-      const mine = currentPersona === 'Vendor' ? keepUnshared(activity, localValues, entry?.values) : localValues
-      const issues = saveChecked(row.id, partNo, submitLateCells(activity, logPendingEdits(activity, mine, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona, { hold: true })
+      const issues = saveChecked(row.id, partNo, submitLateCells(activity, logPendingEdits(activity, localValues, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona)
       toast(issues.length === 0 ? `${activity.name} · ${partNo}: your changes were saved as a draft.` : `${activity.name} · ${partNo}: not saved, a rule blocks it (${issues[0].message}).`)
     }
     onClose()

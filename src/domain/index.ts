@@ -671,11 +671,6 @@ export interface FieldDefinition {
    */
   lockOnceSubmitted?: boolean
   /**
-   * Table: what another role (e.g. the PIC) fills reaches the vendor only once that role shares it — submits, sends
-   * back or approves the form. Until then the vendor sees the last shared value, or nothing (rows keep it in `_shared`).
-   */
-  shareOnSubmit?: boolean
-  /**
    * For a `table` field: a column whose value is each row's status (e.g. "Overdue", "Closed on time"), shown as a
    * coloured chip and counted in each round's header and on My Work. `onTime` / `late` = the values the on-time %
    * counts. Tones: neutral / accent / success / warning / danger.

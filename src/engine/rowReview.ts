@@ -131,8 +131,6 @@ export function isRequired(col: TableColumn, row: Row, rule?: RowRule): boolean 
 /** Whether the column is shown on this row to this persona. */
 export function columnVisible(field: FieldDefinition, col: TableColumn, row: Row, persona: string, rule?: RowRule): boolean {
   if (col.visibleTo && !col.visibleTo.includes(persona as any)) return false
-  // FieldDefinition.shareOnSubmit: another role's cell the vendor has not been sent yet is not shown at all.
-  if (persona === 'Vendor' && field.shareOnSubmit && !col.calc && !col.autoFill && !['Vendor', 'System'].includes(col.enteredBy ?? field.enteredBy) && !(row?._shared && col.key in row._shared && row._shared[col.key] !== null && row._shared[col.key] !== '')) return false
   if (col.showRule && rule && !rule(col.showRule, row)) return false
   // "Fill after accept" columns appear once the row has been accepted.
   if (col.fillAfterAccept && field.rowReview && !(isRowClosed(row, field.rowReview) && row?._outcome !== 'Rejected')) return false
