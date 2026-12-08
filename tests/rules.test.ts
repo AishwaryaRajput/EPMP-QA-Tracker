@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 150)
+  assert.equal(STORE_VERSION, 151)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -678,8 +678,11 @@ t('Process audit (client, Dec 2): the PIC fills the audit; OK closes it without 
   assert.equal(c({ ...v3, ng_observations: [back, v3.ng_observations[1]] }).ng_observations[0].obs_status, 'Closure rejected')
   assert.equal(ce(f, col('action_status'), back, 'Vendor', 'Submitted'), true, 'the vendor can close it again')
   const again = submitLateCells(a, { ...v3, ng_observations: [{ ...back, action_status: 'Closed', closure_remarks: 'Sensor fitted, photo attached' }, v3.ng_observations[1]] }, 'Vendor', '2026-11-21T08:00:00Z', rule)
+  // Client, Dec 8: the earlier closure remark is history once the vendor closes it again (not carried into the new decision).
+  assert.equal(again.ng_observations[0].pic_closure_remark, undefined)
+  assert.match(JSON.stringify(again.ng_observations[0]._log), /No evidence of the sensor/)
   const ok1 = decideRow(f, again.ng_observations[0], 'PIC', { pic_closure_decision: 'Accept' }).row!
-  assert.deepEqual([ok1._stage, ok1._outcome], [2, 'Accepted'])
+  assert.deepEqual([ok1._stage, ok1._outcome, ok1.pic_closure_remark], [2, 'Accepted', undefined])
   // Observation 2: the vendor fixes the plan and closes it; the PIC approves the plan, then the closure.
   const re2 = startReview(a, { ...v3, ng_observations: [ok1, { ...v3.ng_observations[1], target_date: '2026-11-22', action_status: 'Closed', closure_remarks: 'Done' }] }, v3, '2026-11-21T09:00:00Z')
   const p2 = decideRow(f, re2.ng_observations[1], 'PIC', { pic_decision: 'Accept' }).row!
@@ -947,6 +950,17 @@ t('OT (client, Dec 8): dates in phases as OTOP — the tool dates and the actual
   assert.equal(dates.length, 10)
   for (const f of dates) assert.deepEqual([f.alwaysEditable, f.notifyOnChange?.onEntry, f.notifyOnChange?.reasonOnceSent], [true, true, true], f.key)
   for (const k of ['ot_check', 'ot_delay_reason']) assert.equal(ot.fields.find((f) => f.key === k)!.alwaysEditable, true, k)
+})
+t('Part inspection (client, Dec 8): the first inspection stays as submitted, also when sent back; applicability locked once submitted', async () => {
+  const { reopenSubmittedCells, stampSubmittedCells, cellSubmitted, canEditField } = await import('../src/engine')
+  const pi = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const fi = pi.fields.find((f) => f.key === 'first_inspection')!
+  const v = stampSubmittedCells(pi, { first_inspection: [{ vendor_date: '2026-11-01', ecn: 'E1', vendor_status: 'NG' }] }, 'Vendor')
+  assert.equal(cellSubmitted(fi, 'vendor_date', v.first_inspection[0]), true)
+  assert.equal(cellSubmitted(fi, 'vendor_date', reopenSubmittedCells(pi, v).first_inspection[0]), true, 'kept locked when sent back')
+  const ap = pi.fields.find((f) => f.key === 'inspection_applicability')!
+  assert.equal(canEditField(ap, 'Vendor', { validationState: 'Draft', history: [] } as any, {}), true)
+  assert.equal(canEditField(ap, 'Vendor', { validationState: 'Sent back', history: [{ action: 'Submitted' }] } as any, {}), false)
 })
 t('OTOP: Non-OTOP reasons per round — round and "raised by" by the system, action plan and revised OTOP date by the vendor, the PIC Accept / Reject each', () => {
   const f = otop.fields.find((x) => x.key === 'non_otop_reasons')!
@@ -1678,7 +1692,8 @@ t('Send back: after any send-back, every field of the role it went back to is ed
     const dates = Object.fromEntries(a.fields.filter((f) => f.type === 'date').map((f) => [f.key, '2026-01-01']))
     const states = evaluateFieldStates(a.fields, dates, { ...ruleExtra2(a, undefined), def: a })
     for (const role of ['Vendor', 'PIC']) {
-      const own = a.fields.filter((f) => f.enteredBy === role && !f.calc && !f.pullFrom && !f.hiddenFromForm && f.source !== 'calculated' && states[f.key]?.visible !== false)
+      // (A field locked once submitted — FieldDefinition.lockOnceSubmitted — stays locked by design.)
+      const own = a.fields.filter((f) => f.enteredBy === role && !f.calc && !f.pullFrom && !f.hiddenFromForm && !f.lockOnceSubmitted && f.source !== 'calculated' && states[f.key]?.visible !== false)
       for (const f of own) assert.ok(canEditField(f, role, { validationState: 'Sent back' }, states[f.key], (a.groupReviews ?? []).some((g) => groupFieldKeys(a, g).includes(f.key))), `${a.id} ${f.key} (${role})`)
     }
   }

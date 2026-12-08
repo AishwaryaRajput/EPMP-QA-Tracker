@@ -1063,7 +1063,7 @@ export function reopenSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, va
   let out = values
   for (const f of def.fields) {
     const rows = values[f.key]
-    if (!f.lockSubmittedCells || !Array.isArray(rows) || !rows.length || !Array.isArray(rows[rows.length - 1]?._sent)) continue
+    if (!f.lockSubmittedCells || f.keepSubmittedOnSendBack || !Array.isArray(rows) || !rows.length || !Array.isArray(rows[rows.length - 1]?._sent)) continue
     const { _sent, ...last } = rows[rows.length - 1]
     void _sent
     out = { ...out, [f.key]: [...rows.slice(0, -1), last] }
@@ -1443,12 +1443,14 @@ export function withMasterLists(fields: FieldDefinition[], lists: MasterList[]):
 export function canEditField(
   f: FieldDefinition,
   persona: string,
-  entry: Pick<ActivityEntry, 'validationState'> | undefined,
+  entry: (Pick<ActivityEntry, 'validationState'> & { history?: ActivityEntry['history'] }) | undefined,
   state: { readOnly?: boolean; reopened?: boolean } | undefined,
   inGroup = false
 ): boolean {
   if (f.source === 'calculated' || f.calc || f.pullFrom || f.enteredBy === 'System' || f.hiddenFromForm) return false
   if (state?.readOnly) return false
+  // FieldDefinition.lockOnceSubmitted: never edited again once the form has been submitted.
+  if (f.lockOnceSubmitted && entry && ((entry.validationState ?? 'Draft') !== 'Draft' || (entry.history ?? []).some((h) => h.action === 'Submitted'))) return false
   if (f.enteredBy !== persona && !(f.alsoEditableBy ?? []).includes(persona as PersonaId)) return false
   if (persona === 'Vendor' && !f.alwaysEditable && !inGroup && !state?.reopened) {
     const s = entry?.validationState ?? 'Draft'

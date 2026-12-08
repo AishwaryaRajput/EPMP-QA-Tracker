@@ -964,6 +964,32 @@ function CountRowsEditor({ field, onUpdate, allFields }: { field: FieldDefinitio
     </div>
   )
 }
+/** Locking once submitted (client, Dec 8): a field, or a table's submitted cells (also when the form comes back). */
+function LockOptions({ field, onUpdate }: { field: FieldDefinition; onUpdate: (u: Partial<FieldDefinition>) => void }) {
+  const isTable = field.type === 'table'
+  return (
+    <div className="flex flex-wrap items-center gap-4 text-xs" data-testid="lock-options">
+      {!isTable && (
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={!!field.lockOnceSubmitted} onChange={(e) => onUpdate({ lockOnceSubmitted: e.target.checked || undefined })} />
+          Locked once the form is submitted (also when it comes back)
+        </label>
+      )}
+      {isTable && (
+        <>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={!!field.lockSubmittedCells} onChange={(e) => onUpdate({ lockSubmittedCells: e.target.checked || undefined, ...(e.target.checked ? {} : { keepSubmittedOnSendBack: undefined }) })} />
+            Submitted cells stay as submitted
+          </label>
+          <label className={`flex items-center gap-2 ${field.lockSubmittedCells ? '' : 'opacity-50'}`}>
+            <input type="checkbox" disabled={!field.lockSubmittedCells} checked={!!field.keepSubmittedOnSendBack} onChange={(e) => onUpdate({ keepSubmittedOnSendBack: e.target.checked || undefined })} />
+            …even when the form is sent back
+          </label>
+        </>
+      )}
+    </div>
+  )
+}
 function FieldExpandedOptions({ field, onUpdate, optionsRaw, onOptionsChange, allFields, validationRules, onValidationRulesChange, onUpdateOther }: ExpandedProps) {
   const isFetched = FETCHED_SOURCES.includes(field.source)
   const needsOptions = ['dropdown', 'multiSelect'].includes(field.type)
@@ -973,6 +999,7 @@ function FieldExpandedOptions({ field, onUpdate, optionsRaw, onOptionsChange, al
     return (
       <div className="space-y-4 text-xs">
         <TableColumnsEditor field={field} onUpdate={onUpdate} allFields={allFields} />
+        <LockOptions field={field} onUpdate={onUpdate} />
         {/* A table nested inside another's cycles follows that table's cycles; others can run in cycles of their own. */}
         {field.showUnderGroupsOf
           ? <p className="text-[10.5px] text-[var(--color-muted)]">Shown inside each cycle of “{allFields.find((f) => f.key === field.showUnderGroupsOf)?.label ?? field.showUnderGroupsOf}”{field.showUnderGroupsOfElse ? <> (when that is hidden: “{allFields.find((f) => f.key === field.showUnderGroupsOfElse)?.label ?? field.showUnderGroupsOfElse}”)</> : null} (row n in cycle n).</p>
@@ -996,6 +1023,7 @@ function FieldExpandedOptions({ field, onUpdate, optionsRaw, onOptionsChange, al
     <div className="grid grid-cols-3 gap-4 text-xs">
       {/* Column 1: Options / Fetched attribute */}
       <div className="space-y-2">
+        <LockOptions field={field} onUpdate={onUpdate} />
         <EnteredByRuleEditor field={field} onUpdate={onUpdate} allFields={allFields} />
         {field.source === 'calculated' && CALC_TYPES.includes(field.type) && <CalculationEditor field={field} onUpdate={onUpdate} allFields={allFields} />}
         {needsOptions && !isFetched && (

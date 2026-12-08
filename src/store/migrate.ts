@@ -16,7 +16,9 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 150
+export const STORE_VERSION = 151
+// v151 also: Process audit — a closure given again clears the PIC's earlier closure remark (kept in the log); the PIC sees what awaits their decision instead of an older send-back.
+// v151: Part inspection (client, Dec 8): the vendor's first inspection stays as submitted, even when the form comes back; Inspection applicability locked once submitted (and once the first inspection is entered) — reseeded.
 // v150: OT status: the tool dates and the actual OT date in phases, as OTOP (editable also while with MSIL, MSIL told of each date, a reason to change one already sent); delay reason editable then too — reseeded.
 // v149: Part inspection: evidence uploads optional (client, Dec 8: company policy) — first inspection and re-inspection; a round closes on its points alone — reseeded.
 // v148: OTOP and Part inspection (client, Dec 8): the vendor's cells lock once submitted (no edits while with MSIL; a decided closure stays as given); on a carried point the vendor's new text is a "Vendor comment" and the accepted action plan stays; the PIC can decide a closure in the same go as accepting its plan; review tables mark the cells waiting for the person — reseeded.

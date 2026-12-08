@@ -661,6 +661,16 @@ export interface FieldDefinition {
    */
   lockSubmittedCells?: boolean
   /**
+   * With lockSubmittedCells: what was submitted stays locked even when the form is sent back for correction (e.g. the
+   * vendor's first inspection date, kept for traceability — client, Dec 8).
+   */
+  keepSubmittedOnSendBack?: boolean
+  /**
+   * A field locked once the form has been submitted, for everyone, also when the form comes back (e.g. Inspection
+   * applicability: the later data depends on it — client, Dec 8).
+   */
+  lockOnceSubmitted?: boolean
+  /**
    * For a `table` field: a column whose value is each row's status (e.g. "Overdue", "Closed on time"), shown as a
    * coloured chip and counted in each round's header and on My Work. `onTime` / `late` = the values the on-time %
    * counts. Tones: neutral / accent / success / warning / danger.

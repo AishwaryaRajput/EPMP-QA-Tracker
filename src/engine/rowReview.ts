@@ -534,6 +534,13 @@ export function submitLateCells(def: Pick<ActivityDefinition, 'fields'>, values:
       changed = true
       const names = (f.columns ?? []).filter((c) => c.fillAfterSubmit && o._sent.includes(c.key) && !(Array.isArray(r._sent) && r._sent.includes(c.key)))
       pushLog(o, { at, by: persona, action: 'Submitted', text: names.map((c) => `${c.label}: ${String(o[c.key])}`).join('; ') })
+      // Given again after the reviewer sent them back (RowReviewStage.reopenColumns): that stage's earlier remark is
+      // history now (kept in the row's log), not the remark of the next decision (client, Dec 8).
+      for (const st of rv.stages) {
+        if (!st.reopenColumns?.some((k) => names.some((c) => c.key === k))) continue
+        if (st.commentColumn) delete o[st.commentColumn]
+        if (o._note?.by === st.role) delete o._note
+      }
       return o
     })
     if (changed) out = { ...out, [f.key]: rows }

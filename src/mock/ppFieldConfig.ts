@@ -59,6 +59,9 @@ export interface PpFieldSpec {
   earlierRowsOpenUntilDone?: FieldDefinition['earlierRowsOpenUntilDone']
   /** Table: only the latest row can be edited. */
   lockEarlierRows?: boolean
+  lockSubmittedCells?: boolean
+  keepSubmittedOnSendBack?: boolean
+  lockOnceSubmitted?: boolean
   /** Table: rows under a heading per value of this column (FieldDefinition.groupRowsBy). */
   groupRowsBy?: string
   /** Table: rows shown inside the groups of that table (FieldDefinition.showUnderGroupsOf / groupOffset). */
@@ -428,7 +431,9 @@ const POINT_COLS: TableColumn[] = [
 const PP11: PpFieldSpec[] = [
   // SAP defect report (integrated table), view only (PIC): the latest 10 defects of parts with the same part name, lessons-learnt columns.
   { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: { table: 'defect-report', matchColumn: 'part_name', matchPart: 'partName', dateColumn: 'problem_date', limit: 10 } },
-  { k: 'inspection_applicability', l: 'Inspection applicability (on basis of part applicable for PP trial)', t: 'yesNo', by: 'Vendor', val: true, req: true },
+  // Locked once submitted (client, Dec 8): everything after depends on it; a "No" later would wipe the inspection data.
+  { k: 'inspection_applicability', l: 'Inspection applicability (on basis of part applicable for PP trial)', t: 'yesNo', by: 'Vendor', val: true, req: true, lockOnceSubmitted: true,
+    frules: [{ when: filled(F('first_inspection.vendor_date')), action: 'makeReadOnly', message: 'Locked: the first inspection is entered.' }] },
   {
     k: 'applicability_reason', l: 'Reason (not applicable)', t: 'longText', by: 'Vendor', val: true,
     frules: [{ when: eq(F('inspection_applicability'), K('N')), action: 'show' }, { when: eq(F('inspection_applicability'), K('N')), action: 'makeMandatory' }]
@@ -437,7 +442,8 @@ const PP11: PpFieldSpec[] = [
   { k: 'inspection_target_date', l: 'Inspection target date', t: 'date', by: 'System', src: 'enovia', autoFetch: true, hidden: true },
   { k: 'evidence_attachment', l: 'Evidence attachment', t: 'yesNo', by: 'System', src: 'sap', autoFetch: true, hidden: true },
   {
-    k: 'first_inspection', l: 'First inspection', t: 'table', by: 'Vendor', val: true, maxRows: 1, rowNoun: 'inspection',
+    // What the vendor submitted (date, ECN, status, evidence) stays as submitted, even when the form comes back (client, Dec 8: traceability).
+    k: 'first_inspection', l: 'First inspection', t: 'table', by: 'Vendor', val: true, maxRows: 1, rowNoun: 'inspection', lockSubmittedCells: true, keepSubmittedOnSendBack: true,
     // Round 1's inspection (shown at the top of the Round 1 card once there is a round).
     showUnderGroupsOf: 'ng_rows', groupOffset: 0,
     cols: [

@@ -1596,7 +1596,13 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               </div>
             )
           })()}
-          {activeTab === 'form' && entryState === 'Sent back' && !isNa && (() => {
+          {activeTab === 'form' && !isNa && currentPersona !== 'Vendor' && reviewField && decisionInfo.awaiting.length > 0 && (
+            // What waits for this reviewer now, in the words of the task in the header (client, Dec 8), not an older send-back.
+            <div className="mb-3 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-xs text-[#1e3a8a]" data-testid="awaiting-you-banner">
+              <span className="font-semibold">Submitted by the vendor, awaiting your decision:</span> {decisionInfo.awaiting.length} {reviewField.rowNoun ?? 'item'}{decisionInfo.awaiting.length === 1 ? '' : 's'} (highlighted below).
+            </div>
+          )}
+          {activeTab === 'form' && entryState === 'Sent back' && !isNa && !(currentPersona !== 'Vendor' && reviewField && decisionInfo.awaiting.length > 0) && (() => {
             // Why the form came back: the last send-back, with its comment, so the correction can be made and resubmitted.
             // Handed back just now by the form's own values (ActivityDefinition.sendBackWhen): its configured reason.
             const sb = vendorTurn && storedEntry?.validationState !== 'Sent back'
