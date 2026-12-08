@@ -641,7 +641,7 @@ const MPP5: PpFieldSpec[] = [
       { key: 'pic_decision', label: PLAN_DECISION.label, optionLabels: PLAN_DECISION.optionLabels, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } },
       // Then the closure: once the vendor marks the action Closed (with remarks), the PIC approves or rejects it.
-      { key: 'pic_closure_decision', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true, showRule: OR(eq(F('action_status'), K('Closed')), eq(F('pic_decision'), K('Accept')), filled(F('pic_closure_decision'))) },
+      { key: 'pic_closure_decision', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true, showRule: OR(eq(F('action_status'), K('Closed')), filled(F('pic_closure_decision'))) },
       { key: 'pic_closure_remark', label: 'PIC closure remark', type: 'longText', enteredBy: 'PIC', showRule: OR(eq(F('pic_closure_decision'), K('Reject')), filled(F('pic_closure_remark'))), requiredWhen: { column: 'pic_closure_decision', equals: ['Reject'] } }
     ],
     rowReview: {
@@ -650,7 +650,7 @@ const MPP5: PpFieldSpec[] = [
         // Sent back: an action the vendor already marked Closed opens again too (client, Dec 8: back to "Mark closed").
         { role: 'PIC', decisionColumn: 'pic_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_remark'], commentColumn: 'pic_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }], clearOnReject: ['action_status', 'closure_remarks', 'closure_date'] },
         // 2. The closure: waits for the vendor's Action Status Closed; rejected → only the closure goes back to the vendor.
-        { role: 'PIC', decisionColumn: 'pic_closure_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_closure_remark'], commentColumn: 'pic_closure_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }], waitFor: { column: 'action_status', equals: ['Closed'] }, decideAnytime: true, reopenColumns: ['action_status', 'closure_remarks', 'closure_date'] }
+        { role: 'PIC', decisionColumn: 'pic_closure_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_closure_remark'], commentColumn: 'pic_closure_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }], waitFor: { column: 'action_status', equals: ['Closed'] }, reopenColumns: ['action_status', 'closure_remarks', 'closure_date'] }
       ],
       // The PIC closes the activity once every observation is addressed (not on the plans alone).
       approveWhenClosed: false,
