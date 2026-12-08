@@ -391,12 +391,12 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                           )}
                           {ci === sendCol && !locked && onSendRow && rv?.sendEachRow && s < 0 && field.enteredBy === persona && !canSendRow(field, r, persona, entryState, rowRule) && (
                             // Always there, greyed until the row is complete (client, Dec 8: no hunting for the button).
-                            <button type="button" disabled title={unchangedSinceSendBack(rv!, r) ? `Change the ${(rv!.mustChangeOnResend ?? []).map((k) => colOf(k)?.label ?? k).join(' / ')} to send it again` : missingRequiredCells(field, [r], persona, entryState, rowRule).join('; ') || 'Fill this row first'} className="mt-1.5 block cursor-not-allowed whitespace-nowrap rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium text-slate-400" data-testid="send-row-disabled" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${sendTo} (fill it first)`}>
+                            <button type="button" disabled title={unchangedSinceSendBack(rv!, r) ? `Update the ${(rv!.mustChangeOnResend ?? []).map((k) => (colOf(k) ? labelOf(colOf(k)!, r) : k)).join(' / ').toLowerCase()} to send it again` : missingRequiredCells(field, [r], persona, entryState, rowRule).join('; ') || 'Fill this row first'} className="mt-1.5 block cursor-not-allowed whitespace-nowrap rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium text-slate-400" data-testid="send-row-disabled" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${sendTo} (fill it first)`}>
                               Send to {sendTo}
                             </button>
                           )}
                           {ci === sendCol && persona === field.enteredBy && rv && unchangedSinceSendBack(rv, r) && (
-                            <div className="mt-1 text-[10.5px] font-medium text-amber-700" data-testid="change-to-resend">Change the {(rv.mustChangeOnResend ?? []).map((k) => colOf(k)?.label ?? k).join(' / ').toLowerCase()} to send it again</div>
+                            <div className="mt-1 text-[10.5px] font-medium text-amber-700" data-testid="change-to-resend">Update the {(rv.mustChangeOnResend ?? []).map((k) => (colOf(k) ? labelOf(colOf(k)!, r) : k)).join(' / ').toLowerCase()} to send it again</div>
                           )}
                         </td>
                       ))}

@@ -512,7 +512,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const kept = reviewFields(activity).filter((f) => f.rowReview?.sendEachRow).flatMap((f) => {
       const rows: Record<string, any>[] = Array.isArray(localValues[f.key]) ? localValues[f.key] : []
       const open = rows.filter((r) => rowStage(r, f.rowReview!) < 0)
-      const same = open.filter((r) => unchangedSinceSendBack(f.rowReview!, r)).map((r) => `${f.label} · row ${r._sl ?? rows.indexOf(r) + 1}: change the ${(f.rowReview!.mustChangeOnResend ?? []).map((k) => f.columns?.find((c) => c.key === k)?.label ?? k).join(' / ').toLowerCase()} (sent back)`)
+      // The cell's name on that row (e.g. "Vendor comment" on a point carried into a later round, where the accepted plan stays as it is).
+      const rr = rowRuleFor(activity, localValues, extra)
+      const nameOf = (k: string, r: Record<string, any>) => { const c = f.columns?.find((x) => x.key === k); return c ? (c.altLabel && rr(c.altLabel.when, r) ? c.altLabel.label : c.label) : k }
+      const same = open.filter((r) => unchangedSinceSendBack(f.rowReview!, r)).map((r) => `${f.label} · row ${r._sl ?? rows.indexOf(r) + 1}: update the ${(f.rowReview!.mustChangeOnResend ?? []).map((k) => nameOf(k, r)).join(' / ').toLowerCase()} (sent back)`)
       return [...missingRequiredCells(f, open, currentPersona, entry?.validationState, rowRuleFor(activity, localValues, extra)), ...same]
     })
     if (!handleSave(true)) return
