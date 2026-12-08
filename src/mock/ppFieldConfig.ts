@@ -8,7 +8,7 @@
  */
 import type { ActivityDefinition, ConditionNode, FieldDefinition, TestScenario, CalcSpec, ConditionalRule, DerivedRows, FieldOverride, FieldRule, NotifyOnChange, ReasonRemarkConfig, ActivityParameter, GroupReview, DeviationTrigger, PivotSummaryConfig, RowReview, ValidationRule, FieldSource, FieldType, TableColumn, TimelineTemplateEntry } from '../domain'
 import type { PersonaId } from '../store/personaStore'
-import { MPP1_CONFIG, PP9_CONFIG, CARRIED_ROW, NEEDS_PLAN_ROW, READY_ROW, POINT_ROW_STATUS, closureCols, liveCopy, pointStage, unsettledRow } from './ppRuleConfig'
+import { MPP1_CONFIG, PP9_CONFIG, CARRIED_ROW, liveCopy, livePoints, unsettledRow } from './ppRuleConfig'
 import { EPMP_ACTIVITIES } from './epmpFields'
 import { AND, MRD, OR, TODAY, anyRow, blank, eq, filled, ge, gt, le, lt, F, K, ne, val } from '../domain/ruleDsl'
 
@@ -342,9 +342,8 @@ const REINSP_DELAY_COLS = delayCols(AND(ROW_BEYOND_MRD, OR(blank(F('target_date'
  * The vendor's re-inspection cells wait for MSIL: while a point of the round being re-inspected still has its action
  * plan (or closure) with the PIC or back with the vendor, nothing can be entered on its re-inspection.
  */
-const REINSP_WAITS = gt(F('prev_round_open'), K(0))
-const REINSP_WAIT_MSG = 'Waiting for the PIC to approve every action plan of this round.'
-const waitForPlans = (c: TableColumn): TableColumn => (c.enteredBy === 'Vendor' ? { ...c, lockRule: c.lockRule ? OR(c.lockRule, REINSP_WAITS) : REINSP_WAITS, lockMessage: REINSP_WAIT_MSG } : c)
+// Client, Dec 8 (as OTOP): the PIC is no gate — the re-inspection no longer waits for every action plan to be approved.
+const waitForPlans = (c: TableColumn): TableColumn => c
 /** The re-inspection's target date has come: its actual date and evidence are owed. */
 const REINSP_DUE_NOW = AND(filled(F('target_date')), le(F('target_date'), TODAY))
 /** A correction timeline after the MRD: the vendor says why (MRD is the deciding date). */
@@ -380,9 +379,11 @@ const CASE_OPEN = eq(F('case_status'), K('Open'))
  * round, then MSIL's Accept (closed) / Reject (not closed); a new plan and target date only when it is not closed.
  */
 export const CARRIED = CARRIED_ROW
-const NEEDS_PLAN = NEEDS_PLAN_ROW
+/** Live point rounds (client, Dec 8, as OTOP): see livePoints. */
+const INSP_LIVE = livePoints({ plan: 'plan', date: 'date', overdueKey: 'overdue_row' })
+const NEEDS_PLAN = INSP_LIVE.NEEDS
 /** A point that holds its round up: not closed by MSIL, and its plan / closure not yet accepted. */
-const UNSETTLED = unsettledRow('plan', 'date')
+const UNSETTLED = unsettledRow('plan', 'date', NEEDS_PLAN)
 /**
  * The next round (re-inspection n, round n + 1) opens as soon as a point of the current round has its plan accepted
  * (client, Nov 28); the vendor's re-inspection cells wait until every plan of the round is approved (REINSP_WAITS).
@@ -408,17 +409,15 @@ const POINT_COLS: TableColumn[] = [
   { key: 'raised_by', label: 'NG raised by', type: 'text', enteredBy: 'System', autoFill: { from: 'author' } },
   { key: 'cat', label: 'NG category', type: 'dropdown', options: ['Appearance', 'Dimension', 'Material', 'Performance', 'Regulation'], required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   { key: 'obs', label: 'NG observation', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
-  ...closureCols(),
+  ...INSP_LIVE.closureCols(),
+  { key: 'overdue_reason', label: 'Reason for delay (correction timeline passed)', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: INSP_LIVE.OVERDUE, requiredRule: INSP_LIVE.OVERDUE },
   { key: 'date', label: 'Correction timeline', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   { key: 'plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
-  // The vendor closes the action with one button, when it is done: also after submitting (awaiting the PIC or not);
-  // once submitted it cannot be changed. Its closure date is the time of that submission.
-  { key: 'action_status', label: 'Action Status', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: NEEDS_PLAN, fillAfterSubmit: true },
-  { key: 'closure_date', label: 'Closure Date', type: 'date', enteredBy: 'System', showRule: AND(NEEDS_PLAN, eq(F('action_status'), K('Closed'))), stampOnSubmitOf: 'action_status' },
+  // (No Action Status on the plan's row: the vendor closes the point on its row in the next round — client, Dec 8.)
   { key: 'mrd_reason', label: 'Reason for beyond MRD', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   // One decision column: on a point's action plan and timeline (a new point, or one not closed) or on its closure.
-  { key: 'pic_decision', label: 'PIC Decision for Point Closure', altLabel: { when: NEEDS_PLAN, label: 'PIC Decision for Action Plan' }, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
+  { key: 'pic_decision', label: 'PIC decision – Closure', altLabel: { when: NEEDS_PLAN, label: 'PIC decision – Action plan & correction timeline' }, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
   { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
 ]
 const PP11: PpFieldSpec[] = [
@@ -464,11 +463,11 @@ const PP11: PpFieldSpec[] = [
   { k: 'prev_round_open', l: 'Points of the round just re-inspected not settled', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(eq(F('round'), F('reinspection_rows')), UNSETTLED)) },
   // Any round: a point of an earlier round can still be worked on after the next round opened.
   { k: 'pic_points_waiting', l: "Plans the vendor still owes", t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(NEEDS_PLAN, OR(blank(F('plan')), blank(F('date'))))) },
-  { k: 'closure_waiting', l: "Closure comments the vendor still owes", t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(CARRIED, blank(F('vendor_judgment')))) },
+  { k: 'closure_waiting', l: "Closure comments the vendor still owes", t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', INSP_LIVE.CLOSURE_OWED) },
   // A new timeline accepted opens the next round (client, Nov 28): ready points of the current / just-checked round,
   // points still being decided anywhere, and re-inspections without their actual date (needed to close the round).
-  { k: 'round_ready', l: 'Points of the current round ready for the next', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(CURRENT_ROUND, READY_ROW('plan', 'date'))) },
-  { k: 'prev_round_ready', l: 'Points of the round just re-inspected ready for the next', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(eq(F('round'), F('reinspection_rows')), READY_ROW('plan', 'date'))) },
+  { k: 'round_ready', l: 'Points of the current round ready for the next', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(CURRENT_ROUND, INSP_LIVE.READY)) },
+  { k: 'prev_round_ready', l: 'Points of the round just re-inspected ready for the next', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(eq(F('round'), F('reinspection_rows')), INSP_LIVE.READY)) },
   { k: 'pending_any', l: 'Points still being decided (any round)', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(ne(F('pic_judgment'), K('Accept')), OR(ne(F('pic_decision'), K('Accept')), blank(F('plan')), blank(F('date'))))) },
   { k: 'host_missing', l: 'Re-inspections without their actual date', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reinspection', OR(blank(F('vendor_date')), blank(F('evidence')))) },
   // The next re-inspection is due on the latest correction timeline of the current round.
@@ -483,7 +482,7 @@ const PP11: PpFieldSpec[] = [
     cols: POINT_COLS,
     rowReview: {
       // MSIL accepts each plan and target date; on a carried point the vendor reports closed, its ✓ / ✕ closes it or not.
-      stages: [pointStage()],
+      stages: [INSP_LIVE.stage()],
       // Accepted points lead to the re-inspection, not to approval; the PIC adds points at any time.
       approveWhenClosed: false,
       reviewerAddsRows: true,
@@ -491,7 +490,7 @@ const PP11: PpFieldSpec[] = [
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
       fillerEditsWhilePending: true
     },
-    rowStatus: POINT_ROW_STATUS,
+    rowStatus: INSP_LIVE.ROW_STATUS,
     frules: [{ when: IS_NG, action: 'show' }, { when: IS_NG, action: 'makeMandatory' }]
   },
   // Kept for Lessons learnt ("late when true"): a correction timeline beyond MRD.
@@ -505,7 +504,7 @@ const PP11: PpFieldSpec[] = [
     // Withdrawn again (still empty) when the PIC sends a point of the round back.
     // Starting re-inspection n carries round n's open points into round n + 1 for their closure.
     // A new timeline accepted opens it; points given a new timeline later join it; its target = the latest of them.
-    nextRow: { when: REINSPECTION_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'ng_rows', roundColumn: 'round', when: READY_ROW('plan', 'date'), keep: ['point_no', 'raised_by', 'cat', 'obs'], fromColumn: 'carried', copy: liveCopy('date'), join: true, hostTarget: { column: 'target_date', from: 'pt_due' } } },
+    nextRow: { when: REINSPECTION_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'ng_rows', roundColumn: 'round', when: INSP_LIVE.READY, keep: ['point_no', 'raised_by', 'cat', 'obs'], fromColumn: 'carried', copy: liveCopy('date'), join: true, hostTarget: { column: 'target_date', from: 'pt_due' }, ...INSP_LIVE.carryLive } },
     // An earlier round's re-inspection stays open until its actual date (and what else it asks) is in — needed to close that round.
     earlierRowsOpenUntilDone: true,
     cols: [

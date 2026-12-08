@@ -88,7 +88,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
   /** "Whole set": a row that reached this stage waits while an earlier stage still has rows. */
   const held = (r: Row) => !!rv && isRowHeld(rv, rows, r)
   const canAddRows = !hideAdd && !locked && !field.derivedRows && !!onChange && (field.addRowsBy ? canAddReviewRows(field, persona, entryState) : ownsEntryColumn && (entryState === undefined || entryState === 'Draft' || entryState === 'Sent back')) && (!field.maxRows || rows.length < field.maxRows)
-  const canRemoveRow = (r: Row) => canAddRows && rowStage(r, rv!) < 0 && !(Array.isArray(r._log) && r._log.length > 0) && (!authorCol || !r[authorCol] || r[authorCol] === persona)
+  const canRemoveRow = (r: Row) => canAddRows && !r._carry && rowStage(r, rv!) < 0 && !(Array.isArray(r._log) && r._log.length > 0) && (!authorCol || !r[authorCol] || r[authorCol] === persona)
   const addRow = () => onChange?.([...rows, newRow ? newRow() : {}])
   const removeRow = (i: number) => onChange?.(rows.filter((_, idx) => idx !== i))
   const setRowCell = (rowIndex: number, key: string, v: any) => {
