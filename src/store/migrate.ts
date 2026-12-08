@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 166
+export const STORE_VERSION = 167
+// v167: PPVT: no re-verification fields (rounds only); the C/M categories open once the vendor's action plan is in
 // v166: Process audit: Point Closure (Closed / Open) only once the vendor has closed the action
 // v165: PPVT: quality block as capacity (issue, rejection %, C/M, plan beside date); requirement statuses optional, "Closed" closes the case
 // v164: PPVT forms in blocks: capacity (status, issue, shortage, C/M category, plan, date) then quality, then the overall status

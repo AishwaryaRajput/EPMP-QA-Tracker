@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 166)
+  assert.equal(STORE_VERSION, 167)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1199,7 +1199,6 @@ t('PPVT Confirmation (client, Dec 2): Total / Capacity / Overall per row; scope 
   // Its own cards per round, after the MSIL PPVT; no Current Status column.
   assert.equal(req.showUnderGroupsOf, 'vendor_ppvt', 'each round\'s requirement sits in that round\'s card (client, Dec 8)')
   assert.ok(def.fields.findIndex((f) => f.key === 'msil_requirement') > def.fields.findIndex((f) => f.key === 'msil_ppvt'))
-  assert.deepEqual(['current_status', 'ng_case_status', 'pending_target_date'].map((k) => req.columns!.find((c) => c.key === k)!.enteredBy), ['PIC', 'PIC', 'Vendor'], 'client, Dec 8: current status by the PIC, target date by the vendor')
   assert.equal(req.columns!.find((c) => c.key === 'requirement')!.hiddenFromVendor, true)
   assert.deepEqual(def.flow!.steps.map((x) => x.role), ['Vendor', 'PIC', 'SIC'])
 })
@@ -2302,25 +2301,16 @@ t('PPVT (Dec 7): only the PIC starts a new round (scope + Re-PPVT / Counter Meas
   const mp = def.fields.find((f) => f.key === 'msil_ppvt')!
   assert.equal(mp.visibleToVendor, true)
   assert.equal(mp.columns!.find((c) => c.key === 'quality_cm_category')!.hiddenFromVendor, true)
-  // 4. The C/M actual dates are the vendor's, asked once Re-PPVT / CMV is chosen and only for the action the round had;
-  //    the earlier round's card stays open for them.
+  // 4. Client, Dec 8: rounds only — the requirement card holds the PIC's Requirement alone (no re-verification fields).
   const req = def.fields.find((f) => f.key === 'msil_requirement')!
-  const rcol = (k: string) => req.columns!.find((c) => c.key === k)!
-  assert.deepEqual([rcol('capacity_cm_actual_date').enteredBy, rcol('quality_cm_actual_date').enteredBy, req.visibleToVendor], ['Vendor', 'Vendor', true])
-  const cmv = save({ scope: 'Vendor scope', vendor_ppvt: [closed], msil_requirement: [{ requirement: 'Counter Measure Verification' }] }).x
-  const r0 = cmv.msil_requirement[0]
-  assert.deepEqual([rule(cmv)(rcol('capacity_cm_actual_date').requiredRule!, r0), rule(cmv)(rcol('quality_cm_actual_date').showRule!, r0)], [true, false], 'capacity date owed; no quality action, no quality date')
-  assert.equal(rule(cmv)(req.earlierRowsOpenWhile!, r0), true, 'round 1 card open for the vendor until the date is in')
-  assert.equal(rule(cmv)(req.earlierRowsOpenWhile!, { ...r0, capacity_cm_actual_date: '2026-11-05' }), true, 'still the target date to give')
-  assert.equal(rule(cmv)(req.earlierRowsOpenWhile!, { ...r0, capacity_cm_actual_date: '2026-11-05', pending_target_date: '2026-11-20' }), false)
-  // The next round is due on the target date the vendor gave (client, Dec 8).
-  const nextDue = save({ scope: 'Vendor scope', vendor_ppvt: [closed, {}], msil_requirement: [{ requirement: 'Counter Measure Verification', pending_target_date: '2026-11-20' }, {}] }).x
-  assert.equal(nextDue.vendor_ppvt[1].round_target_date, '2026-11-20')
-  // The NG case statuses are optional; "Closed" closes the whole case (client, Dec 8).
-  assert.equal(rcol('current_status').requiredRule, undefined)
-  assert.equal(rcol('ng_case_status').requiredRule, undefined)
-  const caseClosed = save({ scope: 'Vendor scope', vendor_ppvt: [closed], msil_requirement: [{ requirement: 'Counter Measure Verification', ng_case_status: 'Closed' }] }).x
-  assert.deepEqual([caseClosed.cycle_status, caseClosed.next_cycle], ['Closed', 'None'])
+  assert.deepEqual(req.columns!.filter((c) => c.enteredBy !== 'System').map((c) => c.key), ['requirement'])
+  assert.equal(req.earlierRowsOpenWhile, undefined)
+  // The C/M categories open only once the vendor's action plan is in.
+  const vpf = def.fields.find((f) => f.key === 'vendor_ppvt')!
+  const capCm = vpf.columns!.find((c) => c.key === 'capacity_cm_category')!
+  const capNgRow = save({ scope: 'Vendor scope', vendor_ppvt: [{ ...ok, capacity_observed: 400 }] }).x
+  assert.equal(rule(capNgRow)(capCm.lockRule!, capNgRow.vendor_ppvt[0]), true, 'no plan yet: locked')
+  assert.equal(rule(capNgRow)(capCm.lockRule!, { ...capNgRow.vendor_ppvt[0], capacity_action_plan: 'x' }), false, 'plan given: open')
   // 5. The MSIL PPVT stays locked while the vendor's PPVT of the same round is open (not submitted).
   const lockCol = mp.columns!.find((c) => c.key === 'capacity_observed')!
   const open1 = save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [{}] }).x
