@@ -947,7 +947,7 @@ const PPVT_SAMPLES: PpvtSample[] = [
 type Meas = { cur: number; other?: number; obs: number; date: string; quality: 'OK' | 'NG' }
 /** One PPVT row: the measurements, and the NG details the row's statuses ask for (capacity NG = observed < total). */
 const ppvtRow = (m: Meas, ng: { capIssue?: string; capCm?: string; capPlan?: string; capDate?: string; qIssue?: string; qCm?: string; qPlan?: string; rej?: number; qDate?: string } = {}) => ({
-  current_volume: m.cur, ...(m.other ? { other_volume: m.other } : {}), capacity_observed: m.obs, ppvt_actual_date: m.date, quality_status: m.quality,
+  current_volume: m.cur, ...(m.other ? { other_volume: m.other } : {}), capacity_observed: m.obs, ppvt_target_date: m.date, quality_status: m.quality,
   ...(m.obs < m.cur + (m.other ?? 0) ? { capacity_issue: ng.capIssue, capacity_cm_category: ng.capCm, capacity_action_plan: ng.capPlan, capacity_target_date: ng.capDate } : {}),
   ...(m.quality === 'NG' ? { quality_issue: ng.qIssue, quality_cm_category: ng.qCm, quality_action_plan: ng.qPlan, rejection_pct: ng.rej, quality_target_date: ng.qDate } : {})
 })
@@ -957,7 +957,7 @@ const QUAL = { qIssue: 'Dimensional variation on 6 of 200 parts.', qCm: 'Process
 const CAP_DONE = (on: string, why?: string) => ({ capacity_action_status: 'Closed', capacity_closure_remarks: 'Second shift running; daily volume met for a week.', capacity_closed_on: on, ...(why ? { capacity_delay_reason: why, capacity_delay_remark: 'Second shift operator training took a week longer.' } : {}) })
 const QUAL_DONE = (on: string, why?: string) => ({ quality_action_status: 'Closed', quality_closure_remarks: 'Countermeasure in place and verified on the line.', quality_closed_on: on, ...(why ? { quality_delay_reason: why, quality_delay_remark: 'Fixture spares came late from the tool room.' } : {}) })
 /** The PIC's MSIL PPVT measurements (total volume, capacity observed, date, quality). */
-const msilRow = (cur: number, obs: number, date: string, quality: string) => ({ current_volume: cur, capacity_observed: obs, ppvt_actual_date: date, quality_status: quality })
+const msilRow = (cur: number, obs: number, date: string, quality: string) => ({ current_volume: cur, capacity_observed: obs, ppvt_target_date: date, quality_status: quality })
 const SENT_NEXT = 'Next verification cycle: repeat the PPVT and enter the fresh results.'
 const PPVT_DEMO_SAMPLES: PpvtSample[] = [
   // Just started: the vendor has entered the volumes, nothing measured yet.
