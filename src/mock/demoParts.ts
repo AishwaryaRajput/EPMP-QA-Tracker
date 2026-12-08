@@ -1412,8 +1412,8 @@ const OTOP_VENDOR_SAMPLES: OtopSample[] = [
   { values: () => ({}), state: 'Draft', note: 'not started: plan to give' },
   { values: () => ({}), state: 'Draft', note: 'not started: plan to give' },
   { values: (m) => otopPlan(m), state: 'Draft', note: 'plan given, not started yet' },
-  { values: (m) => ({ ...otopPlan(m), otop_actual_start_date: addDays(m, -54) }), state: 'Draft', note: 'started, actual end to give' },
-  { values: (m) => ({ ...otopPlan(m), otop_actual_start_date: addDays(m, -54), otop_actual_end_date: addDays(m, -33) }), state: 'Draft', note: 'done on plan, ready to submit' },
+  { values: (m) => ({ ...otopPlan(m), otop_actual_start_date: addDays(m, -55) }), state: 'Draft', note: 'started, actual end to give' },
+  { values: (m) => ({ ...otopPlan(m), otop_actual_start_date: addDays(m, -55), otop_actual_end_date: addDays(m, -33) }), state: 'Draft', note: 'done on plan, ready to submit' },
   // Done after its plan, still within the MRD: OTOP with a delay reason owed.
   { values: (m) => ({ ...otopPlan(m, -42), otop_actual_start_date: addDays(m, -54), otop_actual_end_date: addDays(m, -32), otop_delay_reason: [{}] }), state: 'Draft', note: 'done late (within MRD): delay reason to give' },
   // Plan beyond the MRD: Non-OTOP, the vendor gives the reasons.

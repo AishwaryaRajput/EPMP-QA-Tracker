@@ -261,7 +261,9 @@ t('OTOP delay (client, Dec 8): only the actual dates make a delay (never the pla
   assert.equal(st(plan, '2026-09-20').visible, false, 'plan dates alone, even once passed: no delay')
   assert.equal(st({ otop_planned_start_date: '2026-10-01', otop_planned_end_date: '2026-11-04' }, '2026-09-20').visible, false, 'plan after the system target date: no delay')
   assert.equal(st({ ...plan, otop_actual_start_date: '2026-09-20' }, '2026-09-21').mandatory, true, 'actual start after the planned end')
-  assert.equal(st({ ...plan, otop_actual_start_date: '2026-09-03', otop_actual_end_date: '2026-09-09' }, '2026-09-20').visible, false, 'done on time')
+  assert.equal(st({ ...plan, otop_actual_start_date: '2026-09-02', otop_actual_end_date: '2026-09-09' }, '2026-09-20').visible, false, 'done on time')
+  assert.equal(st({ ...plan, otop_actual_start_date: '2026-09-03' }, '2026-09-05').mandatory, true, 'started after the planned start (client, Dec 8)')
+  assert.equal(st({ ...plan, otop_actual_start_date: '2026-09-03', otop_actual_end_date: '2026-09-09' }, '2026-09-20').mandatory, true, 'started late, finished on time: still a delay reason')
   assert.equal(st({ ...plan, otop_actual_start_date: '2026-10-18', otop_actual_end_date: '2026-10-20' }).mandatory, true, 'late, within MRD')
   assert.equal(otop.fields.find((f) => f.key === 'otop_delay_reason')!.alwaysEditable, true)
 })
@@ -435,7 +437,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 145)
+  assert.equal(STORE_VERSION, 146)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],

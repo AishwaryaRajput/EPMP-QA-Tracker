@@ -685,7 +685,9 @@ const otopNeedsDelay = AND(
   // planned end (within the MRD), or an actual start already after the planned end (before the actual end is in).
   OR(
     AND(filled(OTOP_ACTUAL), gt(OTOP_ACTUAL, OTOP_PLAN), le(OTOP_ACTUAL, OTOP_LIMIT)),
-    AND(blank(OTOP_ACTUAL), filled(F('otop_actual_start_date')), gt(F('otop_actual_start_date'), OTOP_PLAN))
+    AND(blank(OTOP_ACTUAL), filled(F('otop_actual_start_date')), gt(F('otop_actual_start_date'), OTOP_PLAN)),
+    // An actual start after the planned start is a delay too (client, Dec 8), unless the case went beyond the MRD.
+    AND(filled(F('otop_actual_start_date')), filled(F('otop_planned_start_date')), gt(F('otop_actual_start_date'), F('otop_planned_start_date')), OR(blank(OTOP_ACTUAL), le(OTOP_ACTUAL, OTOP_LIMIT)))
   )
 )
 const OTOP_ROUND = eq(F('round'), F('otop_current_round'))
@@ -899,8 +901,8 @@ export const MPP1_CONFIG: PpActivityConfig = {
   // MPP MRD 15 Dec; the time plan has OTOP done by MRD − 1 month (system target 15 Nov).
   testScenarios: [
     {
-      id: 'otop-1', name: '1 · Actual on or before plan → OTOP, closed; nothing else asked', mrd: '2026-12-15', today: '2026-11-23',
-      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-21', otop_actual_end_date: '2026-11-08' },
+      id: 'otop-1', name: '1 · Started and finished on plan → OTOP, closed; nothing else asked', mrd: '2026-12-15', today: '2026-11-23',
+      input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-20', otop_actual_end_date: '2026-11-08' },
       expect: { values: { otop_status: 'OTOP', otop_case_status: 'Closed', 'otop_check.system_status': 'OTOP' }, deviation: false, hidden: ['otop_delay_reason', 'non_otop_reasons', 'otop_revised', 'e_doc_number', 'deviation_raised'] }
     },
     {
