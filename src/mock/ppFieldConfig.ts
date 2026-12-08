@@ -418,7 +418,8 @@ const POINT_COLS: TableColumn[] = [
   ...INSP_LIVE.closureCols(),
   { key: 'overdue_reason', label: 'Reason for delay (correction timeline passed)', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: INSP_LIVE.OVERDUE, requiredRule: INSP_LIVE.OVERDUE },
   { key: 'date', label: 'Correction timeline', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
-  { key: 'plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
+  // On a carried point the vendor's text is a comment; the accepted plan stays (client, Dec 8).
+  { key: 'plan', label: 'Action plan', altLabel: { when: CARRIED, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   // (No Action Status on the plan's row: the vendor closes the point on its row in the next round — client, Dec 8.)
   { key: 'mrd_reason', label: 'Reason for beyond MRD', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
@@ -494,7 +495,7 @@ const PP11: PpFieldSpec[] = [
       reviewerAddsRows: true,
       sendEachRow: true,
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
-      fillerEditsWhilePending: true
+      fillerEditsWhilePending: false
     },
     rowStatus: INSP_LIVE.ROW_STATUS,
     frules: [{ when: IS_NG, action: 'show' }, { when: IS_NG, action: 'makeMandatory' }]

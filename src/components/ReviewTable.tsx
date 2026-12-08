@@ -187,11 +187,30 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
 
   const colSpan = shown.length + 1 + (canAddRows || canDeleteRows ? 1 : 0) + (showTrail ? 1 : 0)
 
+  /** May the current persona fill this cell now? */
+  const canFill = (c: TableColumn, r: Row) => {
+    const si = rv ? columnStage(rv, c.key) : -1
+    return !locked && !(si >= 0 && si === rowStage(r, rv!) && held(r)) && columnVisible(field, c, r, persona, rowRule) && cellEditable(field, c, r, persona, entryState, rowRule)
+  }
+  /**
+   * The cell waits for the current persona (client, Dec 8: an indicator where they must update or decide): a decision
+   * still to give, or a required cell still blank.
+   */
+  const needsMe = (c: TableColumn, r: Row) => {
+    if (!canFill(c, r)) return false
+    const v = r[c.key]
+    if (!(v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))) return false
+    const si = rv ? columnStage(rv, c.key) : -1
+    if (si >= 0 && rv!.stages[si].decisionColumn === c.key) return rowStage(r, rv!) === si
+    return isRequired(c, r, rowRule)
+  }
+  const waiting = visibleItems.filter(({ row }) => shown.some((c) => needsMe(c, row))).length
+
   function renderCell(c: TableColumn, r: Row, i: number) {
     const si = rv ? columnStage(rv, c.key) : -1
     const st = si >= 0 ? rv!.stages[si] : undefined
     const isDecision = !!st && st.decisionColumn === c.key
-    const editable = !locked && !(si >= 0 && si === rowStage(r, rv!) && held(r)) && columnVisible(field, c, r, persona, rowRule) && cellEditable(field, c, r, persona, entryState, rowRule)
+    const editable = canFill(c, r)
     const v = r[c.key]
     const empty = v === undefined || v === null || v === ''
     if (!editable && !columnVisible(field, c, r, persona, rowRule)) return DASH
@@ -272,8 +291,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
           type={c.type === 'number' ? 'number' : c.type === 'date' ? 'date' : 'text'}
           value={v ?? ''}
           onChange={(e) => setRowCell(i, c.key, e.target.value)}
-          aria-label={c.label}
-          placeholder={`${c.label}${isRequired(c, r, rowRule) ? ' *' : ''}`}
+          aria-label={labelOf(c, r)}
+          placeholder={`${labelOf(c, r)}${isRequired(c, r, rowRule) ? ' *' : ''}`}
           className={INPUT}
         />
       )
@@ -309,6 +328,12 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
 
   return (
     <div className="rounded-lg border border-[var(--color-border)] bg-white shadow-sm overflow-hidden text-xs">
+      {waiting > 0 && (
+        <div className="flex items-center gap-1.5 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-medium text-amber-900" data-testid="needs-you">
+          <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-white">!</span>
+          Your input is needed on {waiting} {waiting === 1 ? noun : `${noun}s`}: the highlighted cells.
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-xs border-collapse">
           <thead>
@@ -346,7 +371,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                     <tr key={i} className="hover:bg-slate-50/70 transition-colors align-top">
                       <td className="px-2.5 py-2 text-center font-mono font-medium text-slate-600">{r._sl || i + 1}</td>
                       {shown.map((c, ci) => (
-                        <td key={c.key} className="px-3 py-2 text-slate-800">
+                        <td key={c.key} className={`px-3 py-2 text-slate-800 ${needsMe(c, r) ? 'bg-amber-50 ring-2 ring-inset ring-amber-400' : ''}`} data-needs-you={needsMe(c, r) || undefined}>
                           {renderCell(c, r, i)}
                           {ci === 0 && noteForReviewer && (
                             <div className="mt-1 text-[11px] text-amber-700">Returned by {r._note.by}: {r._note.text}</div>

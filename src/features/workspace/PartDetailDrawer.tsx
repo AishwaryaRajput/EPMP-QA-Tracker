@@ -16,6 +16,7 @@ import type { PersonaId } from '../../store/personaStore'
 import { fetchFromEnovia, fetchFromSap, fetchFromEdoc, fetchFromRegApp } from '../../mock'
 import {
   evaluateRules,
+  syncCarried,
   ruleContext,
   validateSave,
   overrideOptions,
@@ -206,7 +207,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const activity = useMemo(() => resolveEnteredBy(baseActivity, localValues, extra), [baseActivity, localValues, extra])
   const formFields = useMemo(() => withMasterLists(activity.fields, masterLists), [activity.fields, masterLists])
   // Same order everywhere: calculations first, then visible / mandatory / read-only.
-  const evaluated = useMemo(() => evaluateRules(activity, localValues, part, extra), [activity, localValues, part, extra])
+  // Carried copies follow what is on screen (carry.sync): e.g. an action plan just accepted lets its closure be decided in the same go.
+  const evaluated = useMemo(() => evaluateRules(activity, syncCarried(activity, localValues), part, extra), [activity, localValues, part, extra])
   const conditionalState = evaluated.states
   const calculatedValues = evaluated.values
   // The vendor's turn opens as soon as the form's own values hand it back (ActivityDefinition.sendBackWhen), e.g. the

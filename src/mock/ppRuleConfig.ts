@@ -224,6 +224,8 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
    */
   // Owed only once its date has come (client, Dec 8): before that the vendor may close it whenever it is done, and its
   // Submit sends the form on to MSIL (it does not come back for a point still within its date).
+  /** MSIL has decided the closure (Closed or Open): its cells stay as they were submitted. */
+  const CLOSURE_DECIDED = filled(F('pic_judgment'))
   const CLOSURE_OWED = AND(CARRIED_ROW, blank(F('vendor_judgment')), ne(F(o.overdueKey), K('Yes')), filled(F('pt_due')), le(F('pt_due'), TODAY))
   const STATUSES = ['Vendor closed', 'Vendor closed · plan pending', 'Closure rejected', 'Overdue', 'Due this week', 'Due', 'Closed on time', 'Closed late']
   const statusCalc: CalcSpec = {
@@ -253,14 +255,18 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     // late) or gives the reason for delay with a new plan and date; "Overdue" shows until one of the two is given.
     // The action plan the vendor is closing against (from the point's previous round, carry.sync) — client, Dec 8.
     { key: 'pt_plan', label: 'Vendor action plan', type: 'longText', enteredBy: 'System', showRule: CARRIED_ROW },
-    { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: CARRIED_ROW },
-    { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
-    { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
-    ...closureCols().filter((c) => c.key === 'late_reason'),
+    // Locked once submitted (client, Dec 8): a closure MSIL has decided (even left Open) is never edited again.
+    { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: CARRIED_ROW, lockRule: CLOSURE_DECIDED },
+    { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
+    { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
+    ...closureCols().filter((c) => c.key === 'late_reason').map((c) => ({ ...c, lockRule: CLOSURE_DECIDED })),
     // The closure MSIL left open (the decision column then decides the new plan); a closed point shows it there.
     { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))) },
     // From the point's previous round (carry.sync): MSIL's decision on the plan this point carries.
     { key: 'plan_ok', label: 'Action plan accepted (previous round)', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
+    // The action plan a point carries on: its own plan where it was raised; on a carried point, the one it brought (a
+    // later vendor comment never replaces the plan MSIL accepted — client, Dec 8).
+    { key: 'plan_src', label: 'Action plan carried on', type: 'longText', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: CARRIED_ROW, value: { kind: 'operand', operand: F('pt_plan') } }], else: { kind: 'operand', operand: F(o.plan) } } },
     { key: o.overdueKey, label: 'Overdue', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: OVERDUE, value: val('Yes') }], else: val('') } },
     // The PIC may decide now: a closure only after the plan it carries is accepted.
     { key: 'decide_ok', label: 'PIC may decide', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: AND(CARRIED_ROW, VENDOR_CLOSED, blank(F('pic_judgment')), ne(F('plan_ok'), K('Accept'))), value: val('No') }], else: val('Yes') } }
@@ -268,7 +274,7 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   /** MSIL's review: the closure waits for the plan's acceptance. */
   const stage = (): RowReview['stages'][number] => ({ ...pointStage(), waitFor: { column: 'decide_ok', equals: ['Yes'] }, waitNote: 'Decide the action plan of this point (previous round) first' })
   /** nextRow.carry settings: the copy follows its plan's decision; a rejected plan takes the copy (and any closure on it) back. */
-  const carryLive = { sync: [{ to: 'plan_ok', from: 'pic_decision' }, { to: 'pt_plan', from: o.plan }], dropWhenSourceLeaves: { note: 'Action plan rejected: the closure given in the next round is set aside; the point stays in this round.' } }
+  const carryLive = { sync: [{ to: 'plan_ok', from: 'pic_decision' }, { to: 'pt_plan', from: 'plan_src' }], dropWhenSourceLeaves: { note: 'Action plan rejected: the closure given in the next round is set aside; the point stays in this round.' } }
   return { VENDOR_CLOSED, OVERDUE, NEEDS, READY, CLOSURE_OWED, STATUSES, statusCalc, ROW_STATUS, closureCols: closureColsLive, stage, carryLive }
 }
 export const pointCols = (nextNoField: string): TableColumn[] => [
@@ -828,7 +834,8 @@ const MPP1: PpFieldSpec[] = [
       { key: 'detail', label: 'Non-OTOP details', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       ...otopClosureCols(),
       { key: 'overdue_reason', label: 'Reason for delay (revised OTOP date passed)', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: OTOP_OVERDUE, requiredRule: OTOP_OVERDUE },
-      { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
+      // On a carried point (closure left Open, or overdue) the vendor's text is a comment; the accepted plan stays (client, Dec 8).
+      { key: 'action_plan', label: 'Action plan', altLabel: { when: CARRIED_ROW, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
       { key: 'revised_otop_date', label: 'Revised OTOP date', type: 'date', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
       // One PIC decision per step: on the action plan and revised OTOP date, or (a point the vendor closed) on the closure.
       pointDecisionCol(OTOP_NEEDS),
@@ -842,7 +849,7 @@ const MPP1: PpFieldSpec[] = [
       reviewerAddsRows: true,
       sendEachRow: true,
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
-      fillerEditsWhilePending: true,
+      fillerEditsWhilePending: false,
     }
   },
   {

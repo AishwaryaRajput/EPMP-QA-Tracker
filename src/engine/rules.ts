@@ -1077,6 +1077,32 @@ export function reopenSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, va
  * round's items (e.g. the re-inspection target date = the latest timeline of the points in it). Same values back when
  * nothing changes.
  */
+/**
+ * carry.sync only (no new copies, nothing dropped): each carried copy takes the values its source holds now, e.g. a
+ * decision the reviewer has just made on screen and not submitted yet, so the copy can be decided in the same go (a
+ * closure right after its action plan is accepted — client, Dec 8). Returns the same object when nothing changes.
+ */
+export function syncCarried(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>): Record<string, any> {
+  let out = values
+  for (const host of def.fields) {
+    const c = host.nextRow?.carry
+    if (!c?.fromColumn || !c.sync?.length || !Array.isArray(out[c.table])) continue
+    const items: Record<string, any>[] = out[c.table]
+    const same = (a: Record<string, any>, b: Record<string, any>) => c.keep.every((k) => a[k] === b[k])
+    let changed = false
+    const next = items.map((r) => {
+      if (!r?._carry || isBlank(r[c.fromColumn!])) return r
+      const src = items.find((x) => Number(x[c.roundColumn]) === Number(r[c.fromColumn!]) && x !== r && same(x, r))
+      if (!src) return r
+      const upd = c.sync!.filter((m) => (r[m.to] ?? '') !== (src[m.from] ?? ''))
+      if (!upd.length) return r
+      changed = true
+      return { ...r, ...Object.fromEntries(upd.map((m) => [m.to, src[m.from]])) }
+    })
+    if (changed) out = { ...out, [c.table]: next }
+  }
+  return out
+}
 export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>, values: Record<string, any>, extra: RuleExtra): Record<string, any> {
   let out = values
   for (const host of def.fields) {
