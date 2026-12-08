@@ -146,6 +146,8 @@ export interface RowReviewStage {
    * for the vendor's Action Status "Closed"): only then is the decision offered.
    */
   waitFor?: ColumnCondition
+  /** Shown to the reviewer while the row waits (`waitFor`), e.g. "Decide the action plan first". */
+  waitNote?: string
   /**
    * Reject at this stage sends back only these filler columns (cleared, open again), e.g. the action's closure: the
    * row stays at this stage (earlier decisions kept) and waits again (`waitFor`). The comment stays in `commentColumn`.
@@ -412,6 +414,8 @@ export interface GroupReview {
    * form is already submitted) sends the loop to the reviewer too, so there is no extra click.
    */
   separateSubmit?: boolean
+  /** The label of that button (e.g. "Send plan dates to MSIL"). Default "Submit to <reviewer> for review". */
+  submitLabel?: string
   /** After this many rejections the `escalateTo` role may also decide. */
   escalateAfter?: number
   escalateTo?: PersonaId
@@ -615,6 +619,14 @@ export interface FieldDefinition {
       join?: boolean
       /** Each started row's `column` is the latest `from` of the items carried into its round (e.g. the re-inspection target = latest timeline). */
       hostTarget?: { column: string; from: string }
+      /** Kept up to date on each carried copy from the item it came from (e.g. whether MSIL has accepted that item's action plan). */
+      sync?: { to: string; from: string }[]
+      /**
+       * A carried copy goes again, filled or not, once the item it came from no longer meets `when` (e.g. its action plan
+       * was rejected: the closure given on the copy is set aside and the item stays in its round). The note is written
+       * into the item's history.
+       */
+      dropWhenSourceLeaves?: { note: string }
     }
   }
   /** For a `table` field: only the latest row can be edited; earlier rows are kept read-only as history. */

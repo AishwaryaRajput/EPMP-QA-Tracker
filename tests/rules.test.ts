@@ -219,12 +219,11 @@ t('OT rounds: every reason accepted → revised OT target date due on the round\
   assert.equal(ok.ot_status, 'OT')
   assert.equal(ok.ot_case_status, 'Closed')
 })
-t('OT and OTOP: plans accepted by the PIC, then each reason carried to the next check for the vendor\'s closure and MSIL\'s Accept / Reject; Reject needs a new plan; OT / OTOP only when every reason is accepted', async () => {
+t('OT: plans accepted by the PIC, then each reason carried to the next check for the vendor\'s closure and MSIL\'s Accept / Reject; Reject needs a new plan; OT / OTOP only when every reason is accepted', async () => {
   const { rowsToStart, sendBackDue, newRowFor, carryRows, startReview, decideRow } = await import('../src/engine')
   const acc = { pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' }
   for (const c of [
     { def: pp9, table: 'non_ot_rows', host: 'reot', plan: 'action_plan', date: 'target_date', status: 'ot_status', ok: 'OT', start: { ...otc({ actual_date: '2026-11-08', pic_status: 'Non-OT' }) }, pt: { reason: 'Tool maturation delay', remark: 'x' }, actual: { actual_date: '2026-11-27' } },
-    { def: SEED_ACTIVITIES.find((a) => a.id === 'mpp-1')!, table: 'non_otop_reasons', host: 'otop_revised', plan: 'action_plan', date: 'revised_otop_date', status: 'otop_status', ok: 'OTOP', start: { otop_check: [{ pic_status: 'Non-OTOP' }] }, pt: { due_to_ecn: 'N', breakup: 'Tool Not Ready', detail: 'x' }, actual: { actual_end: '2026-11-27' } }
   ]) {
     const extra = { ...ruleExtra2(c.def, {}), mrd: MRD, today: '2026-11-20' }
     const calc = (v: Record<string, any>) => evaluateCalculatedFields(c.def, v, undefined, MRD, '2026-11-20', extra)
@@ -256,6 +255,56 @@ t('OT and OTOP: plans accepted by the PIC, then each reason carried to the next 
   }
 })
 
+t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; the closure is judged only after the plan is accepted; a rejected plan sets the closure aside (same round); overdue or a rejected closure → new plan, next round', async () => {
+  const { rowsToStart, newRowFor, carryRows, startReview, decideRow, joinRows, isRowHeld } = await import('../src/engine')
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'mpp-1')!
+  const today = '2026-11-20'
+  const extra = { ...ruleExtra2(def, {}), mrd: MRD, today }
+  const calc = (v: Record<string, any>, t = today) => evaluateCalculatedFields(def, v, undefined, MRD, t, { ...extra, today: t })
+  const tbl = def.fields.find((f) => f.key === 'non_otop_reasons')!
+  const host = def.fields.find((f) => f.key === 'otop_revised')!
+  const rv = tbl.rowReview!
+  const pic = (r: any, d: string) => decideRow(tbl, r, 'PIC', { pic_decision: d, ...(d === 'Reject' ? { pic_remark: 'no' } : {}) }).row!
+  const join = (v: Record<string, any>, t = today) => calc(joinRows(def, v, { ...extra, today: t }), t)
+  const p1 = { round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: 'Tool Not Ready', detail: 'x', action_plan: 'rework die', revised_otop_date: '2026-11-26' }
+  const start = { otop_check: [{ pic_status: 'Non-OTOP' }] }
+  // 1. Sent, not decided yet: round 2 opens at once.
+  const s1 = calc(startReview(def, { ...start, non_otop_reasons: [p1] }))
+  assert.deepEqual(rowsToStart(def, s1, extra).map((f) => f.key), ['otop_revised'], 'no wait for the PIC')
+  const v2 = join(carryRows(def, host, { ...s1, otop_revised: [newRowFor(host, 'System', s1)] }, extra))
+  const copy = v2.non_otop_reasons[1]
+  assert.deepEqual([copy.round, copy.carried, copy.pt_due], [2, 1, '2026-11-26'])
+  // 2. Before the date the vendor can only close it; the closure waits for the plan's acceptance.
+  const vj = tbl.columns!.find((c) => c.key === 'vendor_judgment')!
+  assert.deepEqual(vj.options, ['Closed'], 'no "Not closed"')
+  const s3 = calc(startReview(def, { ...v2, non_otop_reasons: [v2.non_otop_reasons[0], { ...copy, vendor_judgment: 'Closed', vendor_closure: 'done', closed_on: '2026-11-19' }] }))
+  assert.equal(s3.non_otop_reasons[1].decide_ok, 'No')
+  assert.equal(isRowHeld(rv, s3.non_otop_reasons, s3.non_otop_reasons[1]), true, 'closure waits for the plan decision')
+  const acc = join({ ...s3, non_otop_reasons: [pic(s3.non_otop_reasons[0], 'Accept'), s3.non_otop_reasons[1]] })
+  assert.equal(acc.non_otop_reasons[1].plan_ok, 'Accept')
+  assert.equal(isRowHeld(rv, acc.non_otop_reasons, acc.non_otop_reasons[1]), false, 'plan accepted: the closure can be decided')
+  const closed = calc({ ...acc, non_otop_reasons: [acc.non_otop_reasons[0], pic(acc.non_otop_reasons[1], 'Accept')] })
+  assert.equal(closed.non_otop_reasons[1].pic_judgment, 'Accept', 'point closed')
+  // 3. Plan rejected after the vendor closed: the closure is set aside, the point stays in round 1.
+  const rej = join({ ...s3, non_otop_reasons: [pic(s3.non_otop_reasons[0], 'Reject'), s3.non_otop_reasons[1]] })
+  assert.deepEqual(rej.non_otop_reasons.map((r: any) => r.round), [1], 'copy (and its closure) set aside')
+  assert.match(JSON.stringify(rej.non_otop_reasons[0]._log), /closure given in the next round is set aside/)
+  // 4. Date passed without closure: overdue → reason for delay + new plan and date; no closure button.
+  const late = calc(v2, '2026-11-28')
+  const row = late.non_otop_reasons[1]
+  const rule = rowRule2(def, late, { mrd: MRD, today: '2026-11-28', part })
+  const col = (k: string) => tbl.columns!.find((c) => c.key === k)!
+  assert.equal(row.otop_overdue_row, 'Yes')
+  assert.deepEqual([rule(col('action_plan').requiredRule!, row), rule(col('overdue_reason').requiredRule!, row), rule(col('vendor_judgment').showRule!, row)], [true, true, false])
+  // 5. Closure rejected → new plan and date on the copy; once sent, the next round is due.
+  const cr = pic(acc.non_otop_reasons[1], 'Reject')
+  assert.equal(cr.pic_judgment, 'Reject')
+  const s5 = calc(startReview(def, { ...acc, otop_revised: [{ ...acc.otop_revised[0], actual_end: '2026-11-19' }], non_otop_reasons: [acc.non_otop_reasons[0], { ...cr, action_plan: 'second rework', revised_otop_date: '2026-11-30' }] }))
+  assert.deepEqual(rowsToStart(def, s5, extra).map((f) => f.key), ['otop_revised'], 'round 3 opens')
+  // Names: one decision column, labelled for what it decides.
+  const pd = col('pic_decision')
+  assert.deepEqual([pd.label, pd.altLabel!.label], ['PIC decision – Closure', 'PIC decision – Action plan & revised OTOP date'])
+})
 t('OT rounds: an actual beyond MRD stays Non-OT, but its reasons still go round; closed once MSIL closes them all and the deviation is entered', async () => {
   const { rowsToStart } = await import('../src/engine')
   const extra = { ...ruleExtra2(pp9, {}), mrd: MRD, today: '2026-12-31' }
@@ -353,7 +402,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 134)
+  assert.equal(STORE_VERSION, 135)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -809,12 +858,15 @@ t('every saved OTOP scenario passes', () => {
     assert.ok(r.pass, `${sc.name}: ${r.failures.join('; ')}`)
   }
 })
-t('OTOP: the vendor enters the dates; status per round System | PIC (the PIC may set OTOP or Non-OTOP); no override, no section accept / reject', () => {
+t('OTOP: the vendor enters the dates in stages (each sent to MSIL on its own); status per round System | PIC (the PIC may set OTOP or Non-OTOP); no override', () => {
   for (const k of ['otop_planned_start_date', 'otop_planned_end_date', 'otop_actual_start_date', 'otop_actual_end_date', 'machine_installation_date']) assert.equal(otop.fields.find((f) => f.key === k)!.enteredBy, 'Vendor', k)
   const st = otop.fields.find((f) => f.key === 'otop_status')!
   assert.equal(st.enteredBy, 'System')
   assert.equal(st.override, undefined)
-  assert.equal(otop.groupReviews, undefined)
+  // Staged entry (Dec 8): plan dates, actual start, actual end — each its own "Send … to MSIL".
+  assert.deepEqual(otop.groupReviews!.map((g) => [g.id, g.submitLabel, g.separateSubmit]), [['otop-plan', 'Send plan dates to MSIL', true], ['otop-start', 'Send actual start to MSIL', true], ['otop-end', 'Send actual end to MSIL', true]])
+  const sec = (k: string) => otop.fields.find((f) => f.key === k)!.section
+  assert.deepEqual([sec('otop_planned_start_date'), sec('otop_planned_end_date'), sec('otop_actual_start_date'), sec('otop_actual_end_date')], [otop.groupReviews![0].section, otop.groupReviews![0].section, otop.groupReviews![1].section, otop.groupReviews![2].section])
   const pic = otop.fields.find((f) => f.key === 'otop_check')!.columns!.find((c) => c.key === 'pic_status')!
   assert.equal(pic.enteredBy, 'PIC')
   assert.deepEqual(pic.options, ['OTOP', 'Non-OTOP'])
@@ -823,9 +875,9 @@ t('OTOP: the vendor enters the dates; status per round System | PIC (the PIC may
   assert.ok(keys.indexOf('deviation_raised') < keys.indexOf('e_doc_number'))
   assert.equal(otop.deviation!.raisedField, 'deviation_raised')
 })
-t('OTOP: Non-OTOP reasons per round (as OT) — round and "raised by" by the system, action plan and revised OTOP date by the vendor, the PIC ✓ / ✕ each', () => {
+t('OTOP: Non-OTOP reasons per round — round and "raised by" by the system, action plan and revised OTOP date by the vendor, the PIC Accept / Reject each', () => {
   const f = otop.fields.find((x) => x.key === 'non_otop_reasons')!
-  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'due_to_ecn', 'breakup', 'tp_breakup', 'detail', 'pt_status', 'pt_first_due', 'pt_due', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment', 'action_plan', 'revised_otop_date', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'due_to_ecn', 'breakup', 'tp_breakup', 'detail', 'pt_status', 'pt_first_due', 'pt_due', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'pic_judgment', 'plan_ok', 'otop_overdue_row', 'decide_ok', 'overdue_reason', 'action_plan', 'revised_otop_date', 'pic_decision', 'pic_remark'])
   assert.equal(f.groupRowsBy, 'round')
   assert.equal(f.rowReview!.reviewerAddsRows, true)
   assert.equal(f.columns!.find((c) => c.key === 'action_plan')!.enteredBy, 'Vendor')

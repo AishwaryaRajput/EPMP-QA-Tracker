@@ -1102,6 +1102,27 @@ export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>,
       }
     }
     if (added.length) items = [...items, ...added]
+    // carry.sync / dropWhenSourceLeaves: each carried copy follows the item it came from (round k, same kept values).
+    let synced = false
+    if (c.fromColumn && (c.sync?.length || c.dropWhenSourceLeaves)) {
+      const sourceOf = (r: Record<string, any>) => items.find((x) => Number(x[c.roundColumn]) === Number(r[c.fromColumn!]) && x !== r && same(x, r))
+      const dropped: Record<string, any>[] = []
+      let next = items.flatMap((r) => {
+        if (!r._carry || isBlank(r[c.fromColumn!])) return [r]
+        const src = sourceOf(r)
+        if (!src) return [r]
+        if (c.dropWhenSourceLeaves && c.when && !rule(c.when, src)) { dropped.push(src); synced = true; return [] }
+        const upd = (c.sync ?? []).filter((m) => (r[m.to] ?? '') !== (src[m.from] ?? ''))
+        if (!upd.length) return [r]
+        synced = true
+        return [{ ...r, ...Object.fromEntries(upd.map((m) => [m.to, src[m.from]])) }]
+      })
+      if (dropped.length) {
+        const at = new Date().toISOString()
+        next = next.map((r) => (dropped.includes(r) ? { ...r, _log: [...(Array.isArray(r._log) ? r._log : []), { at, by: 'System', action: c.dropWhenSourceLeaves!.note }] } : r))
+      }
+      items = next
+    }
     let hosts = hostRows
     if (c.hostTarget) {
       const t = c.hostTarget
@@ -1111,7 +1132,7 @@ export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>,
         return latest && h[t.column] !== latest ? { ...h, [t.column]: latest } : h
       })
     }
-    if (added.length || hosts.some((h, i) => h !== hostRows[i])) out = { ...out, [c.table]: items, [host.key]: hosts }
+    if (added.length || synced || hosts.some((h, i) => h !== hostRows[i])) out = { ...out, [c.table]: items, [host.key]: hosts }
   }
   return out
 }

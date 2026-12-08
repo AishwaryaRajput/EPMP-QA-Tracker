@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 134
+export const STORE_VERSION = 135
+// v135: OTOP (client, Dec 8): dates sent to MSIL in stages (plan / actual start / actual end); the next round opens when the vendor sends a point's plan (no wait for the PIC); the closure is decided only after the plan is accepted, a rejected plan sets it aside; overdue or a rejected closure → new plan, next round; PIC decisions named for what they decide, Accept / Reject in words — reseeded.
 // v134: PPVT: the vendor gives the actual dates of the capacity / quality C/M (asked with Re-PPVT / Counter Measure Verification, only for the action the round had); the MSIL PPVT stays locked until the vendor has submitted that round's PPVT / Re-PPVT — reseeded.
 // v133: PPVT: only the PIC's requirement (scope + Re-PPVT / Counter Measure Verification) starts a new round; an NG round needs its requirement before Close activity; an MSIL PPVT NG asks the vendor for the action plan (back to the vendor, notified); the vendor sees the MSIL PPVT — reseeded.
 // v132: PPVT examples restored (the stage parts had reset them) — reseeded.

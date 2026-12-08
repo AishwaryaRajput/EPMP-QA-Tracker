@@ -126,7 +126,7 @@ export function GroupReviewPanel({ g, activity, entry, templateRowId, partNo, pe
       {canStart && g.separateSubmit && (
         <div className="mt-2 space-y-1">
           <Button variant="primary" size="sm" disabled={missing.length > 0} onClick={submit}>
-            {status === 'rejected' ? `Resubmit to ${g.reviewerRole}` : `Submit to ${g.reviewerRole} for review`}
+            {status === 'rejected' ? `Resubmit to ${g.reviewerRole}` : g.submitLabel ?? `Submit to ${g.reviewerRole} for review`}
           </Button>
           {missing.length > 0 && <p className="font-medium text-rose-600">{missing.join('; ')}</p>}
         </div>

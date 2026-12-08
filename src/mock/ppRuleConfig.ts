@@ -194,8 +194,8 @@ export const pointCols = (nextNoField: string): TableColumn[] => [
   { key: 'carried', label: 'Carried from round', type: 'number', enteredBy: 'System', visibleTo: ['System'] }
 ]
 /** A point holding its round up: not closed by MSIL, and its plan not yet given / accepted, or not yet judged. */
-export const unsettledRow = (plan: string, date: string) =>
-  AND(ne(F('pic_judgment'), K('Accept')), OR(ne(F('pic_decision'), K('Accept')), AND(NEEDS_PLAN_ROW, OR(blank(F(plan)), blank(F(date))))))
+export const unsettledRow = (plan: string, date: string, needs: ConditionNode = NEEDS_PLAN_ROW) =>
+  AND(ne(F('pic_judgment'), K('Accept')), OR(ne(F('pic_decision'), K('Accept')), AND(needs, OR(blank(F(plan)), blank(F(date))))))
 /** The calculated round fields of a closure loop over `table` whose checks are the rows of `host`. */
 /**
  * A point ready for the next round (client, Nov 28): not closed, and its new plan + timeline accepted by the PIC. The
@@ -204,7 +204,13 @@ export const unsettledRow = (plan: string, date: string) =>
 export const READY_ROW = (plan: string, date: string) => AND(ne(F('pic_judgment'), K('Accept')), eq(F('pic_decision'), K('Accept')), filled(F(plan)), filled(F(date)))
 /** Still being decided somewhere (any round): not closed and not ready for the next round. */
 const PENDING_ROW = (plan: string, date: string) => AND(ne(F('pic_judgment'), K('Accept')), OR(ne(F('pic_decision'), K('Accept')), blank(F(plan)), blank(F(date))))
-export function closureCalcs(o: { table: string; host: string; p: string; plan: string; date: string; round: ConditionNode; actual?: string }): PpFieldSpec[] {
+export function closureCalcs(o: {
+  table: string; host: string; p: string; plan: string; date: string; round: ConditionNode; actual?: string
+  /** Overrides (OTOP, Dec 8): when a point needs a new plan, when it is ready for the next round, when its closure is owed. */
+  needs?: ConditionNode; ready?: ConditionNode; closureOwed?: ConditionNode
+}): PpFieldSpec[] {
+  const needs = o.needs ?? NEEDS_PLAN_ROW
+  const ready = o.ready ?? READY_ROW(o.plan, o.date)
   const cnt = (where?: ConditionNode): CalcSpec => ({ rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: o.table }], ...(where ? { where } : {}) } })
   const n = (k: string) => `${o.p}${k}`
   return [
@@ -213,19 +219,19 @@ export function closureCalcs(o: { table: string; host: string; p: string; plan: 
     { k: n('new_points'), l: 'Points raised', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(blank(F('carried'))) },
     { k: n('next_point_no'), l: 'Next point number', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'math', op: '+', left: F(n('new_points')), right: K(1) } } },
     { k: n('round_points'), l: 'Points in the current round', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(o.round) },
-    { k: n('round_open'), l: 'Points of the current round not settled', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(o.round, unsettledRow(o.plan, o.date))) },
+    { k: n('round_open'), l: 'Points of the current round not settled', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(o.round, unsettledRow(o.plan, o.date, needs))) },
     { k: n('round_unclosed'), l: 'Points of the current round not closed by MSIL', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(o.round, ne(F('pic_judgment'), K('Accept')))) },
-    { k: n('prev_round_open'), l: 'Points of the round just checked not settled', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(eq(F('round'), F(n('host_rows'))), unsettledRow(o.plan, o.date))) },
+    { k: n('prev_round_open'), l: 'Points of the round just checked not settled', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(eq(F('round'), F(n('host_rows'))), unsettledRow(o.plan, o.date, needs))) },
     // Any round: a point of an earlier round can still be worked on after the next round opened.
-    { k: n('pic_waiting'), l: 'Plans the vendor still owes', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(NEEDS_PLAN_ROW, OR(blank(F(o.plan)), blank(F(o.date))))) },
-    { k: n('round_ready'), l: 'Points of the current round ready for the next (new timeline accepted)', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(o.round, READY_ROW(o.plan, o.date))) },
-    { k: n('prev_round_ready'), l: 'Points of the round just checked ready for the next', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(eq(F('round'), F(n('host_rows'))), READY_ROW(o.plan, o.date))) },
+    { k: n('pic_waiting'), l: 'Plans the vendor still owes', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(needs, OR(blank(F(o.plan)), blank(F(o.date))))) },
+    { k: n('round_ready'), l: 'Points of the current round ready for the next (new timeline accepted)', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(o.round, ready)) },
+    { k: n('prev_round_ready'), l: 'Points of the round just checked ready for the next', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(eq(F('round'), F(n('host_rows'))), ready)) },
     { k: n('pending_any'), l: 'Points still being decided (any round)', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(PENDING_ROW(o.plan, o.date)) },
     ...(o.actual ? [{ k: n('host_missing'), l: 'Checks without their actual date', t: 'number' as const, by: 'System' as const, src: 'calculated' as const, hidden: true, calc: { rules: [], else: { kind: 'aggregate' as const, fn: 'count' as const, sources: [{ table: o.host }], where: blank(F(o.actual)) } } }] : []),
     // From the point table alone (no dependency on the check rows, whose status uses it): open points of the latest round.
     { k: n('latest_round'), l: 'Latest round with points', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'max', sources: [{ table: o.table, column: 'round' }] } } },
     { k: n('latest_round_open'), l: 'Points of the latest round not accepted by MSIL', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(eq(F('round'), F(n('latest_round'))), ne(F('pic_judgment'), K('Accept')))) },
-    { k: n('closure_waiting'), l: 'Closures the vendor still owes', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(AND(CARRIED_ROW, blank(F('vendor_judgment')))) }
+    { k: n('closure_waiting'), l: 'Closures the vendor still owes', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: cnt(o.closureOwed ?? AND(CARRIED_ROW, blank(F('vendor_judgment')))) }
   ]
 }
 
@@ -575,6 +581,11 @@ export const PP9_CONFIG: PpActivityConfig = {
 // system target date (MRD − 14) or an actual past the plan, still within MRD → a delay reason (as OT). Non-OTOP beyond
 // MRD → deviation pop-up (raised?, E-Doc number, approval status — PIC only), as OT.
 const O1 = '1 · OTOP dates (Vendor)'
+// Staged entry (client, Dec 8): the plan dates, the actual start and the actual end are each sent to MSIL on their own day.
+const O1A = '1a · OTOP plan dates (Vendor)'
+const O1B = '1b · OTOP actual start (Vendor)'
+const O1C = '1c · OTOP actual end (Vendor)'
+const OTOP_STAGE_OF: Record<string, string> = { otop_planned_start_date: O1A, otop_planned_end_date: O1A, otop_actual_start_date: O1B, otop_actual_end_date: O1C }
 const O2 = '2 · OTOP status'
 const O4 = '4 · Deviation (Non-OTOP beyond MRD) — MSIL only'
 const O5 = '5 · Machine installation'
@@ -617,6 +628,23 @@ const OTOP_REVISED_STATUS_COLS: TableColumn[] = [
   { ...OTOP_STATUS_COLS[0], calc: { ...OTOP_STATUS_COLS[0].calc!, rules: [{ when: AND(gt(F('otop_latest_round'), K(1)), gt(F('otop_latest_round_open'), K(0))), value: val('Non-OTOP') }, ...OTOP_STATUS_COLS[0].calc!.rules] } },
   { ...OTOP_STATUS_COLS[1], showRule: eq(F('system_status'), K('OTOP')) }
 ]
+/**
+ * OTOP point rounds (client, Dec 8):
+ *  - The next round opens as soon as the vendor SENDS a point's action plan and revised OTOP date (no wait for the PIC).
+ *  - The PIC decides the plan (Accept / Reject) and, separately, the closure; the closure is decided only once the plan
+ *    of that point is accepted. A rejected plan sets aside a closure already given: the point stays in its round.
+ *  - Before its revised OTOP date the vendor can only close a point; once the date has passed without closure, or MSIL
+ *    rejects the closure, the vendor gives a new plan and date (with the reason for the delay) and the point moves on.
+ */
+const OTOP_VENDOR_CLOSED = eq(F('vendor_judgment'), K('Closed'))
+/** A carried point past its revised OTOP date and not closed: a new plan and date are owed. */
+const OTOP_OVERDUE = AND(CARRIED_ROW, ne(F('vendor_judgment'), K('Closed')), filled(F('pt_due')), gt(TODAY, F('pt_due')))
+/** The point needs (a new) action plan and revised OTOP date. */
+const OTOP_NEEDS = OR(blank(F('carried')), eq(F('pic_judgment'), K('Reject')), OTOP_OVERDUE)
+/** Sent to MSIL (awaiting or accepted), with its plan and date: ready for the next round. */
+const OTOP_READY = AND(ne(F('pic_judgment'), K('Accept')), OTOP_NEEDS, ge(F('_stage'), K(0)), filled(F('action_plan')), filled(F('revised_otop_date')))
+/** A carried point the vendor has not closed yet and that is not overdue: its closure is owed. */
+const OTOP_CLOSURE_OWED = AND(CARRIED_ROW, blank(F('vendor_judgment')), ne(F('otop_overdue_row'), K('Yes')))
 const OTOP_REVISED_DUE = AND(isNonOtop, gt(F('otop_round_ready'), K(0)))
 const OTOP_VENDOR_NEEDED = OR(AND(isNonOtop, gt(F('otop_pic_waiting'), K(0))), AND(isNonOtop, gt(F('otop_closure_waiting'), K(0))), AND(isNonOtop, eq(F('otop_case_status'), K('Open')), eq(F('otop_round_points'), K(0))), AND(isNonOtop, eq(F('otop_pending_any'), K(0)), gt(F('otop_host_missing'), K(0))))
 const OTOP_REVISED_LATE = AND(
@@ -624,10 +652,28 @@ const OTOP_REVISED_LATE = AND(
   OR(gt(F('actual_end'), F('due_date')), AND(blank(F('actual_end')), gt(TODAY, F('due_date')))),
   OR(blank(F('actual_end')), le(F('actual_end'), OTOP_LIMIT))
 )
+/**
+ * The carried point's closure (OTOP): the vendor can only mark it Closed (no "Not closed" — a point not closed by its
+ * revised OTOP date is overdue and is replanned instead); closure comment and date with it.
+ */
+const otopClosureCols = (): TableColumn[] => [
+  ...closureCols().filter((c) => !['vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment'].includes(c.key)),
+  { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, ne(F('otop_overdue_row'), K('Yes'))) },
+  { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, OTOP_VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, OTOP_VENDOR_CLOSED) },
+  { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, OTOP_VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, OTOP_VENDOR_CLOSED) },
+  ...closureCols().filter((c) => c.key === 'late_reason'),
+  { key: 'pic_judgment', label: 'Closure decision (recorded)', type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, filled(F('pic_judgment'))) },
+  // From the point's previous round (carry.sync): MSIL's decision on the plan this point carries.
+  { key: 'plan_ok', label: 'Action plan accepted (previous round)', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
+  { key: 'otop_overdue_row', label: 'Overdue', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: OTOP_OVERDUE, value: val('Yes') }], else: val('') } },
+  // The PIC may decide now: a closure only after the plan it carries is accepted.
+  { key: 'decide_ok', label: 'PIC may decide', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: AND(CARRIED_ROW, OTOP_VENDOR_CLOSED, blank(F('pic_judgment')), ne(F('plan_ok'), K('Accept'))), value: val('No') }], else: val('Yes') } }
+]
 const TP_NOT_READY = 'Tool & Process Not Ready'
 const MPP1: PpFieldSpec[] = [
   // The vendor's OTOP plan is mandatory; the actual dates follow it.
-  ...gateChain(otopDates.fields.filter((f) => /_(planned|actual)_(start|end)_date$/.test(f.key)).map(toSpec).map((s) => (/_planned_/.test(s.k) ? { ...s, req: true } : s)), [['otop_actual_start_date', 'otop_planned_start_date'], ['otop_actual_end_date', 'otop_planned_end_date']]),
+  ...gateChain(otopDates.fields.filter((f) => /_(planned|actual)_(start|end)_date$/.test(f.key)).map(toSpec).map((s) => (/_planned_/.test(s.k) ? { ...s, req: true } : s)), [['otop_actual_start_date', 'otop_planned_start_date'], ['otop_actual_end_date', 'otop_planned_end_date']])
+    .map((s) => ({ ...s, section: OTOP_STAGE_OF[s.k] ?? s.section })),
   // Rounds, as OT: Round 1 · OTOP check (the vendor's plan and actual above, the status System | PIC), Non-OTOP
   // reasons per round with the PIC's ✓ / ✕, then a revised OTOP date round, until OTOP.
   {
@@ -642,7 +688,7 @@ const MPP1: PpFieldSpec[] = [
   { k: 'otop_revised_rows', l: 'Revised OTOP rows', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_revised') },
   { k: 'otop_non_otop_found', l: 'Revised OTOP rounds with Non-OTOP', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_revised', OR(AND(eq(F('system_status'), K('Non-OTOP')), blank(F('pic_status'))), eq(F('pic_status'), K('Non-OTOP')))) },
   // Round n + 1 starts with revised OTOP date n; it holds the reasons carried from round n (closure) and new ones.
-  ...closureCalcs({ table: 'non_otop_reasons', host: 'otop_revised', p: 'otop_', plan: 'action_plan', date: 'revised_otop_date', round: OTOP_ROUND, actual: 'actual_end' }),
+  ...closureCalcs({ table: 'non_otop_reasons', host: 'otop_revised', p: 'otop_', plan: 'action_plan', date: 'revised_otop_date', round: OTOP_ROUND, actual: 'actual_end', needs: OTOP_NEEDS, ready: OTOP_READY, closureOwed: OTOP_CLOSURE_OWED }),
   { k: 'otop_next_target', l: 'Next revised OTOP date', t: 'date', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'max', sources: [{ table: 'non_otop_reasons', column: 'revised_otop_date' }], where: AND(OTOP_ROUND, ne(F('pic_judgment'), K('Accept'))) } } },
   {
     k: 'otop_latest_actual', l: 'Latest OTOP actual end', t: 'date', by: 'System', src: 'calculated', hidden: true,
@@ -705,28 +751,32 @@ const MPP1: PpFieldSpec[] = [
       { key: 'breakup', label: 'Non-OTOP breakup', type: 'dropdown', options: ['Tool Not Ready', 'Process Not Ready', TP_NOT_READY], required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       { key: 'tp_breakup', label: 'Tool & Process Not Ready breakup', type: 'dropdown', options: ['Process Maturation Delay', 'Software Readiness', 'Machine/Facility Delay', 'Source Selection Delay'], showRule: eq(F('breakup'), K(TP_NOT_READY)), requiredRule: eq(F('breakup'), K(TP_NOT_READY)), ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       { key: 'detail', label: 'Non-OTOP details', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
-      ...closureCols(),
-      { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
-      { key: 'revised_otop_date', label: 'Revised OTOP date', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
-      { key: 'pic_decision', label: 'PIC decision', type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'PIC', required: true },
+      ...otopClosureCols(),
+      { key: 'overdue_reason', label: 'Reason for delay (revised OTOP date passed)', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: OTOP_OVERDUE, requiredRule: OTOP_OVERDUE },
+      { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
+      { key: 'revised_otop_date', label: 'Revised OTOP date', type: 'date', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
+      // One PIC decision per step: on the action plan and revised OTOP date, or (a point the vendor closed) on the closure.
+      { key: 'pic_decision', label: 'PIC decision – Closure', altLabel: { when: OTOP_NEEDS, label: 'PIC decision – Action plan & revised OTOP date' }, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'PIC', required: true },
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
     ],
     rowStatus: POINT_ROW_STATUS,
     rowReview: {
-      stages: [pointStage()],
+      // The closure of a point is decided only once its action plan is accepted (as in Process audit).
+      stages: [{ ...pointStage(), waitFor: { column: 'decide_ok', equals: ['Yes'] }, waitNote: 'Decide the action plan of this point (previous round) first' }],
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
       fillerEditsWhilePending: true,
-      // As OT: accepted on submit; the PIC objects only if he disagrees.
     }
   },
   {
     k: 'otop_revised', l: 'Revised OTOP date', t: 'table', by: 'Vendor', val: true, maxRows: 1, lockEarlierRows: true, alwaysEditable: true, rowNoun: 'revised OTOP date', section: O2, vendor: true,
     showUnderGroupsOf: 'non_otop_reasons', groupOffset: 1,
     groupTitles: { first: 'OTOP check', next: 'OTOP check' },
-    nextRow: { when: OTOP_REVISED_DUE, keepWhile: gt(F('otop_prev_round_ready'), K(0)), carry: { table: 'non_otop_reasons', roundColumn: 'round', when: READY_ROW('action_plan', 'revised_otop_date'), keep: ['point_no', 'raised_by', 'due_to_ecn', 'breakup', 'tp_breakup', 'detail'], fromColumn: 'carried', copy: liveCopy('revised_otop_date'), join: true, hostTarget: { column: 'due_date', from: 'pt_due' } } },
+    nextRow: { when: OTOP_REVISED_DUE, keepWhile: gt(F('otop_prev_round_ready'), K(0)), carry: { table: 'non_otop_reasons', roundColumn: 'round', when: OTOP_READY, keep: ['point_no', 'raised_by', 'due_to_ecn', 'breakup', 'tp_breakup', 'detail'], fromColumn: 'carried', copy: liveCopy('revised_otop_date'), join: true, hostTarget: { column: 'due_date', from: 'pt_due' },
+      // The copy knows whether MSIL has accepted the plan it carries; a rejected plan takes the copy (and any closure on it) back.
+      sync: [{ to: 'plan_ok', from: 'pic_decision' }], dropWhenSourceLeaves: { note: 'Action plan rejected: the closure given in the next round is set aside; the point stays in this round.' } } },
     earlierRowsOpenUntilDone: true,
     cols: [
       { key: 'due_date', label: 'Revised OTOP date', type: 'date', enteredBy: 'System', autoFill: { from: 'field', key: 'otop_next_target' } },
@@ -756,6 +806,12 @@ export const MPP1_CONFIG: PpActivityConfig = {
   validationRules: [
     ...otopDates.validationRules,
     { id: 'otop-actual-future', scope: 'fields', left: [], right: [], op: '<=', type: 'notFuture', field: 'otop_actual_end_date', message: 'OTOP actual end date cannot be in the future' }
+  ],
+  // Staged entry: each date stage has its own "Send … to MSIL" (the dates still open in order: gateChain above).
+  groupReviews: [
+    { id: 'otop-plan', label: 'OTOP plan dates', section: O1A, fillerRole: 'Vendor', reviewerRole: 'PIC', lockOnAccept: true, rejectCommentRequired: true, separateSubmit: true, submitLabel: 'Send plan dates to MSIL' },
+    { id: 'otop-start', label: 'OTOP actual start', section: O1B, fillerRole: 'Vendor', reviewerRole: 'PIC', lockOnAccept: true, rejectCommentRequired: true, separateSubmit: true, submitLabel: 'Send actual start to MSIL' },
+    { id: 'otop-end', label: 'OTOP actual end', section: O1C, fillerRole: 'Vendor', reviewerRole: 'PIC', lockOnAccept: true, rejectCommentRequired: true, separateSubmit: true, submitLabel: 'Send actual end to MSIL' }
   ],
   approveWhen: AND(ne(F('otop_case_status'), K('Open')), ne(F('otop_msil_status'), K('Awaiting MSIL'))),
   approveHint: 'Approve appears once the OTOP case is closed and you have given the OTOP status (PIC) on the latest OTOP check.',

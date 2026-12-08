@@ -159,7 +159,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     return head ? `${head}${alt.label.slice(head.length)} / ${c.label.slice(head.length)}` : `${alt.label} / ${c.label}`
   }
 
-  // The reviewer decides every row awaiting them at once: "✓ all" / "✕ all" in the decision column's header.
+  // The reviewer decides every row awaiting them at once: "Accept all" / "Reject all" in the decision column's header.
   const bulkFor = (c: TableColumn) => {
     const si = rv ? columnStage(rv, c.key) : -1
     const st = si >= 0 ? rv!.stages[si] : undefined
@@ -170,8 +170,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     const all = (o: string) => mine.every(({ row }) => row[c.key] === o)
     return (
       <span className="mt-1 flex gap-1 whitespace-nowrap font-normal" role="group" aria-label={`${c.label} for every row`}>
-        <button type="button" onClick={() => setAll(st.acceptValue)} aria-label={`${st.acceptValue} all`} title={`${st.acceptValue} all`} aria-pressed={all(st.acceptValue)} className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${all(st.acceptValue) ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>✓ all</button>
-        <button type="button" onClick={() => setAll(st.rejectValue)} aria-label={`${st.rejectValue} all`} title={`${st.rejectValue} all`} aria-pressed={all(st.rejectValue)} className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${all(st.rejectValue) ? 'border-rose-600 bg-rose-600 text-white' : 'border-slate-300 bg-white text-rose-700 hover:border-rose-500'}`}>✕ all</button>
+        <button type="button" onClick={() => setAll(st.acceptValue)} aria-label={`${st.acceptValue} all`} title={`${st.acceptValue} all`} aria-pressed={all(st.acceptValue)} className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${all(st.acceptValue) ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>{st.acceptValue} all</button>
+        <button type="button" onClick={() => setAll(st.rejectValue)} aria-label={`${st.rejectValue} all`} title={`${st.rejectValue} all`} aria-pressed={all(st.rejectValue)} className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${all(st.rejectValue) ? 'border-rose-600 bg-rose-600 text-white' : 'border-slate-300 bg-white text-rose-700 hover:border-rose-500'}`}>{st.rejectValue} all</button>
       </span>
     )
   }
@@ -195,7 +195,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       return <span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{c.lockMessage}</span>
     }
 
-    // Accept / Reject as two compact toggles: ✓ and ✕.
+    // Accept / Reject as two compact toggles, in words (client, Dec 8: no tick and cross).
     if (editable && isDecision && c.options?.length === 2 && c.options.includes(st!.acceptValue) && c.options.includes(st!.rejectValue)) {
       return (
         <div className="inline-flex gap-1" role="group" aria-label={labelOf(c, r)}>
@@ -210,9 +210,9 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                 aria-label={o}
                 aria-pressed={on}
                 title={o}
-                className={`h-7 w-7 rounded-full border text-sm font-semibold leading-none transition-colors ${on ? (yes ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-rose-600 bg-rose-600 text-white') : yes ? 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500' : 'border-slate-300 bg-white text-rose-700 hover:border-rose-500'}`}
+                className={`h-7 rounded-md border px-2 text-[11px] font-semibold leading-none transition-colors ${on ? (yes ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-rose-600 bg-rose-600 text-white') : yes ? 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500' : 'border-slate-300 bg-white text-rose-700 hover:border-rose-500'}`}
               >
-                {yes ? '✓' : '✕'}
+                {o}
               </button>
             )
           })}
@@ -276,8 +276,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       if (s >= rv!.stages.length && st!.role === 'DPM') {
         return <span className={`${PILL} ${r._outcome === 'Rejected' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>{r._outcome === 'Rejected' ? 'Closed – Rejected' : 'Closed – Accepted'}</span>
       }
-      // A decided row: ✓ / ✕ (the word is kept for screen readers and hover).
-      if (c.options?.length === 2) return <span title={String(v)} aria-label={String(v)} className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${v === st!.acceptValue ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>{v === st!.acceptValue ? '✓' : '✕'}</span>
+      // A decided row: the decision in words (Accept / Reject).
       return <span className={`${PILL} ${v === st!.acceptValue ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>{String(v)}</span>
     }
     if (isDecision) {
@@ -287,7 +286,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       }
       // Only a row that was actually returned shows "Sent back" (a new row with the Vendor is just being filled).
       if (s < 0 && r._note && (r._note.by === st!.role || persona === 'Vendor')) return <span className={`${PILL} bg-amber-100 text-amber-800`}>Sent back</span>
-      if (s === si && persona !== 'Vendor') return held(r) ? <span className={`${PILL} bg-slate-100 text-slate-500`} title={`Waits until every ${noun} has passed the earlier stages`}>Queued</span> : <span className={`${PILL} bg-slate-100 text-slate-500`}>Pending</span>
+      // RowReviewStage.waitNote: what the held row waits for (e.g. the PIC's decision on its action plan first).
+      if (s === si && persona !== 'Vendor') return held(r) ? <span className={`${PILL} bg-slate-100 text-slate-500`} title={st!.waitNote ?? `Waits until every ${noun} has passed the earlier stages`}>{st!.waitNote ? 'Waiting' : 'Queued'}</span> : <span className={`${PILL} bg-slate-100 text-slate-500`}>Pending</span>
       return DASH
     }
     if (empty) return DASH
