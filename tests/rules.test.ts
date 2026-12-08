@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 162)
+  assert.equal(STORE_VERSION, 163)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2384,10 +2384,10 @@ t('PPVT: C/M categories are the PIC\'s (hidden from the vendor); the MSIL PPVT a
   const catShown = (x: any, i: number) => columnVisible(mp, col('msil_ppvt', 'quality_cm_category')!, x.msil_ppvt[i], 'PIC', rowRuleFor(def, x, {}))
   // Vendor quality OK, MSIL quality NG: asked in the MSIL PPVT. Vendor quality NG (asked there): not repeated.
   assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [qng] }).x, 0), true)
-  assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [qng], msil_ppvt: [qng] }).x, 0), true, 'asked in the MSIL PPVT whenever it is NG (client, Dec 8)')
+  assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [qng], msil_ppvt: [qng] }).x, 0), false, 'the vendor declared it: asked in the Vendor PPVT, not again (client, Dec 8)')
   // Round by round: round 1 vendor NG (asked there), round 2 vendor OK and MSIL NG → asked in round 2.
   const r2 = save({ scope: 'MSIL scope', vendor_ppvt: [qng, ok], msil_ppvt: [qng, { ...qng, round_no: 2 }], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }).x
-  assert.deepEqual([catShown(r2, 0), catShown(r2, 1)], [true, true])
+  assert.deepEqual([catShown(r2, 0), catShown(r2, 1)], [false, true])
   // The requirement per round: round 1 NG asks it, round 2 all OK asks none and closes the activity.
   const req = def.fields.find((f) => f.key === 'msil_requirement')!
   const asked = (x: any) => (x.msil_requirement as any[]).map((r) => columnVisible(req, col('msil_requirement', 'requirement')!, r, 'PIC', rowRuleFor(def, x, {})))
