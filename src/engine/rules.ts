@@ -162,14 +162,16 @@ export function resolveOperand(o: Operand, ctx: RuleCtx, row?: Record<string, an
       if (o.attr === 'overrideValue') return ctx.values[`${k}__override`]
       if (o.attr === 'isOverridden') return !isBlank(ctx.values[`${k}__override`])
       // "@table.column" in a table column's calculation: that table's row of the same round. A row's round is its
-      // `round_no` cell when it has one, else its position (row 1 = round 1).
+      // `round_no` cell when it has one, else its position (row 1 = round 1). "@table+1.column": the next round's row.
       if (k.startsWith('@')) {
-        const [t, c] = k.slice(1).split('.')
+        const [tRef, c] = k.slice(1).split('.')
+        const plus = /^(.*)\+(\d+)$/.exec(tRef)
+        const t = plus ? plus[1] : tRef
         const i = Number(ctx.values.__row)
         const rows = ctx.values[t]
         if (!Number.isInteger(i) || !Array.isArray(rows)) return undefined
         const roundOf = (r: Record<string, any> | undefined, idx: number) => Number(r?.round_no) || idx + 1
-        const mine = Number(ctx.values.round_no) || i + 1
+        const mine = (Number(ctx.values.round_no) || i + 1) + (plus ? Number(plus[2]) : 0)
         const hit = rows.find((r: Record<string, any>, idx: number) => roundOf(r, idx) === mine)
         // "@table._exists": that table has a row for this round at all.
         return c === '_exists' ? (hit ? 'Yes' : '') : hit?.[c]

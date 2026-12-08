@@ -115,6 +115,8 @@ const measureCols = (): TableColumn[] => [
 /** Re-PPVT / Counter Measure Verification asked and the round had a capacity (quality) action: the vendor owes its actual date. */
 const CAP_DATE_OWED = AND(acting(), filled(F('vendor_cap_action')))
 const QUAL_DATE_OWED = AND(acting(), filled(F('vendor_qual_action')))
+/** The round's requirement is given and the vendor has filled the next round's PPVT: the PIC gives the current status. */
+const STATUS_DUE = AND(filled(F('requirement')), eq(F('next_round_done'), K('Yes')))
 /** The PIC marked the PPVT NG case Open (pending): the vendor gives its target date. */
 const CASE_PENDING = eq(F('ng_case_status'), K('Open'))
 
@@ -131,12 +133,13 @@ const fields: FieldDefinition[] = [
       { key: 'msil_quality_status', label: 'MSIL quality status (same round)', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [], else: { kind: 'operand', operand: F('@msil_ppvt.quality_status') } } },
       // The PIC classifies the countermeasures (the vendor does not see the categories).
       // Open on every round (also after the vendor closed its action); fixed once the PIC submits it.
-      { key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: CAP_PLAN, openInEarlierRows: true, fillAfterSubmit: true },
+      // Client, Dec 8: asked of the PIC only once the vendor's action plan is in.
+      { key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: AND(CAP_PLAN, filled(F('capacity_action_plan'))), openInEarlierRows: true, fillAfterSubmit: true },
       { key: 'capacity_action_plan', label: 'Capacity Action Plan', type: 'longText', showRule: CAP_PLAN, requiredRule: CAP_PLAN },
       { key: 'capacity_target_date', label: 'Capacity Action Target Date', type: 'date', showRule: CAP_PLAN, requiredRule: CAP_PLAN },
       ...actionCols('capacity', 'Capacity', CAP_PLAN),
       { key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG, requiredRule: QUAL_NG },
-      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: QUAL_NG, openInEarlierRows: true, fillAfterSubmit: true },
+      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: AND(QUAL_NG, filled(F('quality_action_plan'))), openInEarlierRows: true, fillAfterSubmit: true },
       { key: 'quality_action_plan', label: 'Quality Action Plan', type: 'longText', showRule: QUAL_PLAN, requiredRule: QUAL_PLAN },
       { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG, requiredRule: QUAL_NG },
       { key: 'quality_target_date', label: 'Quality Action Target Date', type: 'date', showRule: QUAL_PLAN, requiredRule: QUAL_PLAN },
@@ -170,8 +173,9 @@ const fields: FieldDefinition[] = [
       ] as TableColumn[]).map(waitForVendor),
       // The vendor's quality status of the same round (not shown): the category is asked here only when the vendor's
       // PPVT did not already ask it (vendor quality OK, MSIL quality NG).
+      { key: 'vendor_quality_plan', label: 'Vendor quality action plan (same round)', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [], else: { kind: 'operand', operand: F('@vendor_ppvt.quality_action_plan') } } },
       { key: 'vendor_quality', label: 'Vendor quality status (same round)', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [], else: { kind: 'operand', operand: F('@vendor_ppvt.quality_status') } } },
-      waitForVendor({ key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: AND(QUAL_NG, ne(F('vendor_quality'), K('NG'))), openInEarlierRows: true })
+      waitForVendor({ key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: AND(QUAL_NG, ne(F('vendor_quality'), K('NG')), filled(F('vendor_quality_plan'))), openInEarlierRows: true })
     ],
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
     rules: [{ action: 'show', when: eq(F('scope'), K('MSIL scope')) }],
@@ -200,10 +204,14 @@ const fields: FieldDefinition[] = [
       },
       // Mandatory for a round not OK, once the vendor has given its action plans (an MSIL NG goes to the vendor first).
       { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: AND(eq(F('round_ok'), K('No')), eq(F('plans_owed'), K(0))) },
-      // Col Z: the PIC's current status (description), e.g. "Verified and OK".
-      { key: 'current_status', label: 'Current Status (Description)', type: 'longText', enteredBy: 'PIC', showRule: ASKED, requiredRule: filled(F('requirement')) },
-      // Col AB: where the PPVT NG case stands (PIC); col AA: the vendor's target date while it is still Open (pending).
-      { key: 'ng_case_status', label: 'Current Status for PPVT NG case', type: 'dropdown', options: ['Open', 'Closed'], enteredBy: 'PIC', showRule: ASKED, requiredRule: filled(F('requirement')) },
+      // The vendor's PPVT of the next round is in (measured and submitted; not shown).
+      { key: 'next_round_done', label: 'Next round PPVT submitted', type: 'text', enteredBy: 'System', visibleTo: ['System'],
+        calc: { rules: [{ when: AND(filled(F('@vendor_ppvt+1.overall_status')), filled(F('@vendor_ppvt+1._sent'))), value: val('Yes') }], else: val('') } },
+      // Col Z: the PIC's current status (description), e.g. "Verified and OK"; col AB: where the PPVT NG case stands.
+      // Client, Dec 8: asked only once the vendor has filled the next round's PPVT (the round's card is closed by then).
+      { key: 'current_status', label: 'Current Status (Description)', type: 'longText', enteredBy: 'PIC', showRule: STATUS_DUE, requiredRule: STATUS_DUE, openInEarlierRows: true },
+      { key: 'ng_case_status', label: 'Current Status for PPVT NG case', type: 'dropdown', options: ['Open', 'Closed'], enteredBy: 'PIC', showRule: STATUS_DUE, requiredRule: STATUS_DUE, openInEarlierRows: true },
+      // Col AA: the vendor's target date while the case is still Open (pending).
       { key: 'pending_target_date', label: 'Target Date if pending', type: 'date', enteredBy: 'Vendor', showRule: CASE_PENDING, requiredRule: CASE_PENDING },
       // The vendor's capacity / quality action of this round (not shown): its actual date is asked only when there was one.
       { key: 'vendor_cap_action', label: 'Capacity action this round', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [], else: { kind: 'operand', operand: F('@vendor_ppvt.capacity_target_date') } } },
