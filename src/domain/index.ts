@@ -42,6 +42,10 @@ export interface TableColumn {
    * category of every PPVT round, also after the vendor closed that round's action).
    */
   openInEarlierRows?: boolean
+  /** Form layout: a long text that takes half the width, so the next cell sits beside it (e.g. an action plan and its target date). */
+  halfWidth?: boolean
+  /** Form layout: starts a new line (with halfWidth, the next cell sits beside it, e.g. a plan and its target date). */
+  startRow?: boolean
   /** A timestamp the system writes when the filler submits the column named here (e.g. Closure date ← Action status). */
   stampOnSubmitOf?: string
   key: string

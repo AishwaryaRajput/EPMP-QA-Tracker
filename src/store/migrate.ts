@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 164
+export const STORE_VERSION = 165
+// v165: PPVT: quality block as capacity (issue, rejection %, C/M, plan beside date); requirement statuses optional, "Closed" closes the case
 // v164: PPVT forms in blocks: capacity (status, issue, shortage, C/M category, plan, date) then quality, then the overall status
 // v163: PPVT: the MSIL PPVT asks the C/M category and the vendor's plan + date only for an NG the vendor's own PPVT did not declare
 // v162: PPVT (client, Dec 8): rounds in one card each (Vendor PPVT, MSIL PPVT, Requirement); MSIL PPVT form with the capacity block and the vendor's plans; requirement card with current status, NG case status and the vendor's target date

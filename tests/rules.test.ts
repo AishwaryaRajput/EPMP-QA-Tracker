@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 164)
+  assert.equal(STORE_VERSION, 165)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2316,6 +2316,11 @@ t('PPVT (Dec 7): only the PIC starts a new round (scope + Re-PPVT / Counter Meas
   // The next round is due on the target date the vendor gave (client, Dec 8).
   const nextDue = save({ scope: 'Vendor scope', vendor_ppvt: [closed, {}], msil_requirement: [{ requirement: 'Counter Measure Verification', pending_target_date: '2026-11-20' }, {}] }).x
   assert.equal(nextDue.vendor_ppvt[1].round_target_date, '2026-11-20')
+  // The NG case statuses are optional; "Closed" closes the whole case (client, Dec 8).
+  assert.equal(rcol('current_status').requiredRule, undefined)
+  assert.equal(rcol('ng_case_status').requiredRule, undefined)
+  const caseClosed = save({ scope: 'Vendor scope', vendor_ppvt: [closed], msil_requirement: [{ requirement: 'Counter Measure Verification', ng_case_status: 'Closed' }] }).x
+  assert.deepEqual([caseClosed.cycle_status, caseClosed.next_cycle], ['Closed', 'None'])
   // 5. The MSIL PPVT stays locked while the vendor's PPVT of the same round is open (not submitted).
   const lockCol = mp.columns!.find((c) => c.key === 'capacity_observed')!
   const open1 = save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [{}] }).x

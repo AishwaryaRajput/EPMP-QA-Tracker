@@ -151,7 +151,7 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
                 const lockNote = cellLocked && !system && !!colEditable?.(c) && (v === undefined || v === null || v === '') ? c.lockMessage : undefined
                 const needsYou = editable && !!required && (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))
                 return (
-                  <div key={c.key} className={`${c.type === 'longText' ? 'sm:col-span-2' : ''} ${needsYou ? `${NEEDS_YOU_CLS} p-1.5` : ''}`} data-needs-you={needsYou || undefined}>
+                  <div key={c.key} className={`${c.type === 'longText' && !c.halfWidth ? 'sm:col-span-2' : ''} ${c.startRow ? 'sm:col-start-1' : ''} ${needsYou ? `${NEEDS_YOU_CLS} p-1.5` : ''}`} data-needs-you={needsYou || undefined}>
                     <div className="mb-1 text-xs font-medium text-[var(--color-muted)]">
                       {c.label}{required && editable ? <span className="text-rose-600"> *</span> : null}
                     </div>
