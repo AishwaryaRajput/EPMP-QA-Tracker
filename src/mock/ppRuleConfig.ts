@@ -249,7 +249,9 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   const closureColsLive = (): TableColumn[] => [
     { key: 'pt_status', label: 'Point status', type: 'dropdown', options: STATUSES, enteredBy: 'System', showRule: CARRIED_ROW, calc: statusCalc },
     ...closureCols().filter((c) => !['pt_status', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment'].includes(c.key)),
-    { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, ne(F(o.overdueKey), K('Yes'))) },
+    // Also once its date has passed (client, Dec 8): the vendor either closes it late (closed-on date and the reason it was
+    // late) or gives the reason for delay with a new plan and date; "Overdue" shows until one of the two is given.
+    { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: CARRIED_ROW },
     { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
     { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
     ...closureCols().filter((c) => c.key === 'late_reason'),

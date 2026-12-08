@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 144
+export const STORE_VERSION = 145
+// v145: OTOP and Part inspection: a point past its revised date can still be closed by the vendor (closed-on date and the reason it was late), or given a reason for delay and a new plan; "Overdue" until one is given — reseeded.
 // v144: PIC decisions named as the client asked — "PIC decision for Action Plan" (Accept / Send back) and "PIC decision for Point Closure" (Closed / Open), stored as before (OTOP, OT, Part inspection, Process audit); OTOP status "System" shown as "Vendor"; PIC Reverification Date next to the PIC's OTOP status (required with it) — reseeded.
 // v143: OTOP and Part inspection: a carried point's closure is owed only once its date has come — before that the vendor's Submit sends the form on to MSIL (it no longer comes straight back while a point is still within its date) — reseeded.
 // v142: Part inspection as OTOP (client, Dec 8, hybrid): the re-inspection's actual date is the system's (the latest "Closed on" of its points), the vendor uploads its evidence; no PIC re-inspection date; only the actual makes a round delay; showcase of 18 e Vitara inspection parts — reseeded.

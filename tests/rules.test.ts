@@ -311,7 +311,14 @@ t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; th
   const rule = rowRule2(def, late, { mrd: MRD, today: '2026-11-28', part })
   const col = (k: string) => tbl.columns!.find((c) => c.key === k)!
   assert.equal(row.otop_overdue_row, 'Yes')
-  assert.deepEqual([rule(col('action_plan').requiredRule!, row), rule(col('overdue_reason').requiredRule!, row), rule(col('vendor_judgment').showRule!, row)], [true, true, false])
+  assert.deepEqual([rule(col('action_plan').requiredRule!, row), rule(col('overdue_reason').requiredRule!, row), rule(col('vendor_judgment').showRule!, row)], [true, true, true])
+  // Client, Dec 8: or the vendor closes it late — no new plan then, the reason it was closed late instead; status still Overdue until then.
+  assert.equal(row.pt_status, 'Overdue')
+  const lateClosed = calc({ ...late, non_otop_reasons: [late.non_otop_reasons[0], { ...row, vendor_judgment: 'Closed', vendor_closure: 'done', closed_on: '2026-11-27' }] }, '2026-11-28')
+  const lr = lateClosed.non_otop_reasons[1]
+  const rule2 = rowRule2(def, lateClosed, { mrd: MRD, today: '2026-11-28', part })
+  assert.deepEqual([lr.otop_overdue_row ?? '', rule2(col('action_plan').requiredRule!, lr), rule2(col('overdue_reason').requiredRule!, lr), rule2(col('late_reason').requiredRule!, lr)], ['', false, false, true])
+  assert.equal(lr.pt_status, 'Vendor closed · plan pending')
   const roundDelay = host.columns!.find((c) => c.key === 'reason')!
   assert.equal(rule(roundDelay.showRule!, late.otop_revised[0]), false, 'overdue is asked on the point only, not again as a round delay (no actual yet)')
   // 5. Closure rejected → new plan and date on the copy; once sent, the next round is due.
@@ -428,7 +435,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 144)
+  assert.equal(STORE_VERSION, 145)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
