@@ -1,5 +1,5 @@
 import type { ActivityDefinition, ActivityEntry, PartRecord, TemplateRow, ModelRecord } from '../../domain'
-import { applyCalcFields, getMilestoneMrd } from '../../engine'
+import { storedCalcValues, getMilestoneMrd } from '../../engine'
 
 type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 export interface PointSummary {
@@ -26,7 +26,7 @@ export function pointSummary(
   for (const i of instances) {
     const tables = i.activity.fields.filter((f) => f.type === 'table' && f.rowStatus)
     if (!tables.length || !i.entry || i.entry.notApplicable) continue
-    const values = applyCalcFields(i.activity, structuredClone(i.entry.values ?? {}), { mrd: getMilestoneMrd(i.model, i.row.milestoneId), today, part: i.part as unknown as Record<string, any> })
+    const values = storedCalcValues(i.activity, i.entry.values, { mrd: getMilestoneMrd(i.model, i.row.milestoneId), today, part: i.part as unknown as Record<string, any> })
     for (const f of tables) {
       const rs = f.rowStatus!
       const order = f.columns?.find((c) => c.key === rs.column)?.options ?? []

@@ -609,7 +609,7 @@ export function transitionEntry(
   } else if (action === 'Approve') {
     if (entry.validationState === 'Submitted') {
       // The next step that applies (ApprovalStep.skipWhen); none left: approved.
-      const skip = (i: number) => { const w = def.flow.steps[i]?.skipWhen; return !!w && evalCondition(w, buildRuleCtx(def, applyCalcFields(def, entry.values ?? {}, {}), {})) }
+      const skip = (i: number) => { const w = def.flow.steps[i]?.skipWhen; return !!w && evalCondition(w, buildRuleCtx(def, storedCalcValues(def, entry.values, {}), {})) }
       let next = entry.currentStepIndex + 1
       while (next < def.flow.steps.length && skip(next)) next++
       if (next >= def.flow.steps.length) {
@@ -927,18 +927,45 @@ export interface FilteredInstance {
 }
 
 /** "Deviation pending" for one entry (cheap check first: the "Deviation raised" answer is No). */
+/**
+ * The calculated values of a stored entry, worked out once per activity, values object and context. Every screen that
+ * lists entries (grids, the bell, dashboards, the assistant) asks for them after each change; an entry that did not
+ * change keeps the same values object, so only the changed one is worked out again. The result is shared: read it, do
+ * not change it.
+ */
+const calcCache = new WeakMap<object, WeakMap<object, Map<string, Record<string, any>>>>()
+const objIds = new WeakMap<object, number>()
+let nextObjId = 1
+const objId = (o: unknown) => {
+  if (!o || typeof o !== 'object') return 0
+  let id = objIds.get(o)
+  if (!id) objIds.set(o, (id = nextObjId++))
+  return id
+}
+export function storedCalcValues(act: Pick<ActivityDefinition, 'fields' | 'parameters'>, values: Record<string, any> | undefined, extra: RuleExtra = {}): Record<string, any> {
+  if (!values) return applyCalcFields(act, {}, extra)
+  let byAct = calcCache.get(act)
+  if (!byAct) calcCache.set(act, (byAct = new WeakMap()))
+  let byValues = byAct.get(values)
+  if (!byValues) byAct.set(values, (byValues = new Map()))
+  const key = `${extra.mrd ?? ''}|${extra.today ?? ''}|${objId(extra.part)}`
+  let out = byValues.get(key)
+  if (!out) byValues.set(key, (out = applyCalcFields(act, { ...values }, extra)))
+  return out
+}
+
 export function entryDeviationPending(act: ActivityDefinition, entry: ActivityEntry | undefined, mrd: string | undefined, part: PartRecord, today: string): boolean {
   const d = act.deviation
   if (!d?.raisedField || !entry || entry.values?.[d.raisedField] !== raisedAnswers(d).no) return false
   const extra: RuleExtra = { mrd, today, part: part as unknown as Record<string, any> }
-  return deviationPending(act, applyCalcFields(act, entry.values ?? {}, extra), extra)
+  return deviationPending(act, storedCalcValues(act, entry.values, extra), extra)
 }
 
 /** Where the entry's required deviation stands (see rules.deviationStage). */
 export function entryDeviationStage(act: ActivityDefinition, entry: ActivityEntry | undefined, mrd: string | undefined, part: PartRecord, today: string): DeviationStage | undefined {
   if (!act.deviation || !entry) return undefined
   const extra: RuleExtra = { mrd, today, part: part as unknown as Record<string, any> }
-  return deviationStage(act, applyCalcFields(act, entry.values ?? {}, extra), extra)
+  return deviationStage(act, storedCalcValues(act, entry.values, extra), extra)
 }
 
 /**
@@ -996,7 +1023,7 @@ export function getFilteredData(
     for (const e of entries.filter((x) => x.activityId === act.id && !x.notApplicable)) {
       const part = partByNo.get(e.partNo)
       if (!part) continue
-      const r: CascadeRisk | undefined = cascadeRisk(act, applyCalcFields(act, e.values ?? {}, { part: part as unknown as Record<string, any>, today: currentDate }))
+      const r: CascadeRisk | undefined = cascadeRisk(act, storedCalcValues(act, e.values, { part: part as unknown as Record<string, any>, today: currentDate }))
       if (!r) continue
       const info = { days: r.days, from: r.from, activity: act.name }
       for (const id of [act.id, ...(act.cascade!.downstream ?? [])]) {
@@ -1289,7 +1316,7 @@ export function aggregateWidgetData(
       const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)
       for (const d of filteredData) {
         if (d.notApplicable || !d.entry) continue
-        const v = applyCalcFields(d.activity, d.entry.values ?? {}, { mrd: getMilestoneMrd(d.model, d.row.milestoneId), part: d.part as unknown as Record<string, any> })
+        const v = storedCalcValues(d.activity, d.entry.values, { mrd: getMilestoneMrd(d.model, d.row.milestoneId), part: d.part as unknown as Record<string, any> })
         if (isDate(v[pf])) bucket(String(v[pf])).Planned++
         if (isDate(v[af])) bucket(String(v[af])).Actual++
       }
