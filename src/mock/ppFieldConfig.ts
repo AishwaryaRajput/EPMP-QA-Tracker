@@ -645,7 +645,8 @@ const MPP5: PpFieldSpec[] = [
     rowReview: {
       stages: [
         // 1. The action plan and target date.
-        { role: 'PIC', decisionColumn: 'pic_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_remark'], commentColumn: 'pic_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }] },
+        // Sent back: an action the vendor already marked Closed opens again too (client, Dec 8: back to "Mark closed").
+        { role: 'PIC', decisionColumn: 'pic_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_remark'], commentColumn: 'pic_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }], clearOnReject: ['action_status', 'closure_remarks', 'closure_date'] },
         // 2. The closure: waits for the vendor's Action Status Closed; rejected → only the closure goes back to the vendor.
         { role: 'PIC', decisionColumn: 'pic_closure_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_closure_remark'], commentColumn: 'pic_closure_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }], waitFor: { column: 'action_status', equals: ['Closed'] }, reopenColumns: ['action_status', 'closure_remarks', 'closure_date'] }
       ],

@@ -373,7 +373,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                       <td className="px-2.5 py-2 text-center font-mono font-medium text-slate-600">{r._sl || i + 1}</td>
                       {shown.map((c, ci) => (
                         <td key={c.key} className="px-3 py-2 text-slate-800" data-needs-you={needsMe(c, r) || undefined}>
-                          {needsMe(c, r) ? <div className={`${NEEDS_YOU_CLS} -m-1 p-1`}>{renderCell(c, r, i)}</div> : renderCell(c, r, i)}
+                          {/* Always the same wrapper (only its class changes): swapping it would re-create the input and lose the cursor while typing. */}
+                          <div className={needsMe(c, r) ? `${NEEDS_YOU_CLS} -m-1 p-1` : ''}>{renderCell(c, r, i)}</div>
                           {ci === 0 && noteForReviewer && (
                             <div className="mt-1 text-[11px] text-amber-700">Returned by {r._note.by}: {r._note.text}</div>
                           )}

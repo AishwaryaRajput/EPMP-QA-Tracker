@@ -332,6 +332,11 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
   }
   if (route.to === 'Vendor') {
     clearFrom(0) // the whole row is decided again after the Vendor resubmits; the trail stays in _log
+    // RowReviewStage.clearOnReject: e.g. the action's closure goes too (Action Status back to "Mark closed").
+    if (st.clearOnReject?.length) {
+      for (const k of st.clearOnReject) delete row[k]
+      if (Array.isArray(row._sent)) row._sent = row._sent.filter((k: string) => !st.clearOnReject!.includes(k))
+    }
     row._stage = -1
     row._note = note
     if (st.commentColumn && noteText) {

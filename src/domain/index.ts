@@ -158,6 +158,8 @@ export interface RowReviewStage {
    * row stays at this stage (earlier decisions kept) and waits again (`waitFor`). The comment stays in `commentColumn`.
    */
   reopenColumns?: string[]
+  /** Filler cells cleared (and open again) when this stage sends the row back to the vendor, e.g. an action already marked Closed while its plan is sent back. */
+  clearOnReject?: string[]
 }
 
 /** A destination for a rejected row: close it, return it to the Vendor, or return it to an earlier stage's role. */

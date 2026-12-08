@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 157
+export const STORE_VERSION = 158
+// v158: Process audit: a plan sent back opens the closure again too (Action Status back to "Mark closed")
 // v153–v156 undone (client, Dec 8): PPVT Confirmation back to the version before the "PPVT 30 Nov" alignment; v157 reseeds it
 // v152: OT: carried Non-OT reasons show the vendor's action plan (the accepted one) in later rounds; a new text on a carried point is a "Vendor comment" (as OTOP, Part inspection) — reseeded.
 // v151 also: Process audit — a closure given again clears the PIC's earlier closure remark (kept in the log); the PIC sees what awaits their decision instead of an older send-back.
