@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 158)
+  assert.equal(STORE_VERSION, 159)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2513,6 +2513,7 @@ t('Process audit (client, Dec 8): an unfinished observation stays with the vendo
   const r0 = { ...sent[0], pic_decision: 'Accept' }
   assert.equal(decisionOpen(rv, r0, 1), true, 'closure decision open once the plan is being accepted')
   assert.equal(decisionOpen(rv, { ...sent[0], pic_decision: 'Reject' }, 1), false)
+  assert.equal(decisionOpen(rv, { ...sent[0], action_status: undefined, pic_decision: 'Accept' }, 1), true, 'closure decision also before the vendor marks it closed')
   assert.equal(cellEditable(f, f.columns!.find((c) => c.key === 'pic_closure_decision')!, r0, 'PIC', 'Submitted'), true)
   const out = decideRow(f, sent[0], 'PIC', { ...r0, pic_closure_decision: 'Accept' }).row!
   assert.deepEqual([out._stage, out._outcome], [2, 'Accepted'], 'plan and closure decided together')

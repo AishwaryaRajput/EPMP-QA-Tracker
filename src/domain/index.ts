@@ -151,6 +151,11 @@ export interface RowReviewStage {
    * for the vendor's Action Status "Closed"): only then is the decision offered.
    */
   waitFor?: ColumnCondition
+  /**
+   * The decision may be given before `waitFor` holds (client, Dec 8: the PIC closes or keeps open a point as soon as its
+   * plan is accepted, whether or not the vendor has marked it closed). Until then it is not asked for.
+   */
+  decideAnytime?: boolean
   /** Shown to the reviewer while the row waits (`waitFor`), e.g. "Decide the action plan first". */
   waitNote?: string
   /**

@@ -68,7 +68,7 @@ export function decisionOpen(rv: RowReview, row: Row, i: number): boolean {
   if (s < 0 || i !== s + 1 || i >= rv.stages.length) return false
   const prev = rv.stages[s], st = rv.stages[i]
   if (prev.role !== st.role || String(row?.[prev.decisionColumn] ?? '') !== prev.acceptValue) return false
-  return !st.waitFor || matches(st.waitFor, row)
+  return !st.waitFor || !!st.decideAnytime || matches(st.waitFor, row)
 }
 
 /**
@@ -323,7 +323,7 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
     if (i + 1 < n && rv.stages[i + 1].role === persona) {
       const nx = rv.stages[i + 1]
       const given = edits && !isBlank(edits[nx.decisionColumn]) ? edits : !isBlank(row[nx.decisionColumn]) ? row : undefined
-      if (given && (!nx.waitFor || matches(nx.waitFor, row))) {
+      if (given && (!nx.waitFor || nx.decideAnytime || matches(nx.waitFor, row))) {
         const more = decideRow(field, row, persona, given, at)
         if (more.row) return more
         return { error: more.error }
@@ -685,7 +685,9 @@ export function rowsAwaiting(field: FieldDefinition, rows: Row[], persona: strin
   if (!rv) return []
   return rows.flatMap((r, i) => {
     const s = rowStage(r, rv)
-    return s >= 0 && s < rv.stages.length && rv.stages[s].role === persona && !isRowHeld(rv, rows, r) ? [i] : []
+    // A row waiting for its filler is still decided when its stage allows it anytime and the decision is given.
+    const early = s >= 0 && s < rv.stages.length && !!rv.stages[s].decideAnytime && !isBlank(r[rv.stages[s].decisionColumn])
+    return s >= 0 && s < rv.stages.length && rv.stages[s].role === persona && (!isRowHeld(rv, rows, r) || early) ? [i] : []
   })
 }
 

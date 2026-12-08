@@ -190,7 +190,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
   /** May the current persona fill this cell now? */
   const canFill = (c: TableColumn, r: Row) => {
     const si = rv ? columnStage(rv, c.key) : -1
-    return !locked && !(si >= 0 && si === rowStage(r, rv!) && held(r)) && columnVisible(field, c, r, persona, rowRule) && cellEditable(field, c, r, persona, entryState, rowRule)
+    return !locked && !(si >= 0 && si === rowStage(r, rv!) && held(r) && !rv!.stages[si].decideAnytime) && columnVisible(field, c, r, persona, rowRule) && cellEditable(field, c, r, persona, entryState, rowRule)
   }
   /**
    * The cell waits for the current persona (client, Dec 8: an indicator where they must update or decide): a decision
@@ -201,7 +201,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     const v = r[c.key]
     if (!(v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))) return false
     const si = rv ? columnStage(rv, c.key) : -1
-    if (si >= 0 && rv!.stages[si].decisionColumn === c.key) return decisionOpen(rv!, r, si)
+    // (A decision that may be given early is not asked for while the row still waits for its filler.)
+    if (si >= 0 && rv!.stages[si].decisionColumn === c.key) return decisionOpen(rv!, r, si) && !(rv!.stages[si].waitFor && !matches(rv!.stages[si].waitFor!, r))
     // A required cell, or the one action the row asks of this person (e.g. "Mark closed").
     return isRequired(c, r, rowRule) || (c.type === 'dropdown' && c.options?.length === 1)
   }
