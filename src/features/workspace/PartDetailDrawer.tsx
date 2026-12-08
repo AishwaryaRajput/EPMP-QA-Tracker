@@ -2045,7 +2045,16 @@ function FormTab({
    */
   const rowRoundCards = (host: FieldDefinition, kids: FieldDefinition[], rowsOf: (f: FieldDefinition) => Record<string, any>[]) => {
     const has = (f: FieldDefinition, n: number) => rowsOf(f).length > n || (n === 0 && f.maxRows === 1)
-    const last = Math.max(1, rowsOf(host).length, ...kids.map((k) => (rowsOf(k).length ? rowsOf(k).length + (k.groupOffset ?? 0) : 0)))
+    // A table whose rows carry their round (a round_no column, e.g. the MSIL PPVT, absent in a Counter Measure
+    // Verification round) is matched by round; others by position.
+    const byRound = (k: FieldDefinition) => (k.columns ?? []).some((c) => c.key === 'round_no')
+    const rowOf = (k: FieldDefinition, g: number) => {
+      if (!byRound(k)) return g - 1 - (k.groupOffset ?? 0)
+      const rows = rowsOf(k)
+      const i = rows.findIndex((r, idx) => (Number(r?.round_no) || idx + 1) === g)
+      return i >= 0 ? i : -1
+    }
+    const last = Math.max(1, rowsOf(host).length, ...kids.filter((k) => !byRound(k)).map((k) => (rowsOf(k).length ? rowsOf(k).length + (k.groupOffset ?? 0) : 0)))
     const titleOf = (g: number) => (host.groupTitles ? (g === 1 ? host.groupTitles.first : host.groupTitles.next.replace('{n}', String(g - 1))) : `${host.label} ${g}`)
     const shown = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? showDate(String(v)) : String(v))
     // An earlier row of a table that keeps only its latest row open (lockEarlierRows) is history in its card: read-only,
@@ -2058,7 +2067,7 @@ function FormTab({
         {Array.from({ length: last }, (_, i) => i + 1).map((g) => {
           const n = g - 1
           const closed = g < last || entryState === 'Approved'
-          const inside = kids.map((k) => ({ k, m: g - 1 - (k.groupOffset ?? 0) })).filter(({ k, m }) => m >= 0 && has(k, m))
+          const inside = kids.map((k) => ({ k, m: rowOf(k, g) })).filter(({ k, m }) => m >= 0 && has(k, m))
           // A round with nothing to show (no table inside, every column of its row hidden by its rule, e.g. a round all OK
           // asks no requirement): no card.
           const hostRowShown = (host.columns ?? []).some((c) => !(c.visibleTo && !c.visibleTo.includes(currentPersona as never)) && (!c.showRule || rowRule(c.showRule, rowsOf(host)[n] ?? {})))

@@ -164,12 +164,15 @@ export function resolveOperand(o: Operand, ctx: RuleCtx, row?: Record<string, an
       // "@table.column" in a table column's calculation: that table's row of the same round. A row's round is its
       // `round_no` cell when it has one, else its position (row 1 = round 1).
       if (k.startsWith('@')) {
-        const [t, c] = k.slice(1).split('.')
+        const [tRef, c] = k.slice(1).split('.')
+        // "@table-1.column": the previous round's row (e.g. the target date given for this round); "+1" the next.
+        const off = /^(.*)([+-]\d+)$/.exec(tRef)
+        const t = off ? off[1] : tRef
         const i = Number(ctx.values.__row)
         const rows = ctx.values[t]
         if (!Number.isInteger(i) || !Array.isArray(rows)) return undefined
         const roundOf = (r: Record<string, any> | undefined, idx: number) => Number(r?.round_no) || idx + 1
-        const mine = Number(ctx.values.round_no) || i + 1
+        const mine = (Number(ctx.values.round_no) || i + 1) + (off ? Number(off[2]) : 0)
         const hit = rows.find((r: Record<string, any>, idx: number) => roundOf(r, idx) === mine)
         // "@table._exists": that table has a row for this round at all.
         return c === '_exists' ? (hit ? 'Yes' : '') : hit?.[c]
