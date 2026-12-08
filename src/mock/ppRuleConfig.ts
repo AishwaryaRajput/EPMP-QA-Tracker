@@ -210,7 +210,9 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
    * A carried point the vendor has not closed yet (and that is not overdue): its closure is owed, so the form comes back
    * to the vendor for it (as agreed first); past its date a new plan is owed instead.
    */
-  const CLOSURE_OWED = AND(CARRIED_ROW, blank(F('vendor_judgment')), ne(F(o.overdueKey), K('Yes')))
+  // Owed only once its date has come (client, Dec 8): before that the vendor may close it whenever it is done, and its
+  // Submit sends the form on to MSIL (it does not come back for a point still within its date).
+  const CLOSURE_OWED = AND(CARRIED_ROW, blank(F('vendor_judgment')), ne(F(o.overdueKey), K('Yes')), filled(F('pt_due')), le(F('pt_due'), TODAY))
   const STATUSES = ['Vendor closed', 'Vendor closed · plan pending', 'Closure rejected', 'Overdue', 'Due this week', 'Due', 'Closed on time', 'Closed late']
   const statusCalc: CalcSpec = {
     rules: [

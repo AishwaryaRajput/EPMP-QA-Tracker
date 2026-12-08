@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 142
+export const STORE_VERSION = 143
+// v143: OTOP and Part inspection: a carried point's closure is owed only once its date has come — before that the vendor's Submit sends the form on to MSIL (it no longer comes straight back while a point is still within its date) — reseeded.
 // v142: Part inspection as OTOP (client, Dec 8, hybrid): the re-inspection's actual date is the system's (the latest "Closed on" of its points), the vendor uploads its evidence; no PIC re-inspection date; only the actual makes a round delay; showcase of 18 e Vitara inspection parts — reseeded.
 // v141: OTOP showcase: 12 more e Vitara parts to try things on (three each: new, Non-OTOP reason ready to send, round 2 open, vendor closed · plan pending) — reseeded.
 // v140: OTOP showcase for the client — 12 parts of a new model (e Vitara, MPP MRD ahead), one per step of the OTOP flow, dated from today — reseeded.

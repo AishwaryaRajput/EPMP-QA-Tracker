@@ -420,7 +420,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 142)
+  assert.equal(STORE_VERSION, 143)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1462,7 +1462,10 @@ t('Part inspection: point by point — plan + target (PIC ✓), then the vendor\
   assert.equal(rowRuleFor(pi, v4, { ...extra, today: '2026-11-20' })(reCol('evidence').requiredRule!, v4.reinspection[0]), false, 'target 25 Nov not come yet (today 20 Nov)')
   assert.equal(reCol('vendor_date').enteredBy, 'System', 'the re-inspection date is the latest "Closed on" of its points')
   assert.equal(v4.inspection_status, 'NG')
-  assert.equal(sendBackDue(pi, v4, extra), true, 'closure owed')
+  // A closure is owed only once its date has come (Dec 8): before 25 Nov the form stays with MSIL; on the date it returns.
+  assert.equal(sendBackDue(pi, v4, { ...extra, today: '2026-11-20' }), false, 'closure not due yet (today 20 Nov, timeline 25 Nov)')
+  const on25 = { ...extra, today: '2026-11-25' }
+  assert.equal(sendBackDue(pi, evaluateCalculatedFields(pi, v4, undefined, '2026-12-01', '2026-11-25', on25), on25), true, 'closure owed on its date')
   const rule4 = rowRuleFor(pi, v4, { ...extra, today: '2026-11-20' })
   assert.equal(cellEditable(ng, col('obs'), r2[0], 'PIC', 'Submitted', rule4), false, 'a carried point keeps its observation')
   assert.equal(rule4(col('plan').showRule!, r2[0]), false, 'no new plan unless not closed')
