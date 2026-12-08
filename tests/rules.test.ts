@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 148)
+  assert.equal(STORE_VERSION, 149)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1500,7 +1500,7 @@ t('Part inspection: point by point — plan + target (PIC ✓), then the vendor\
   assert.deepEqual(r2.map((r: any) => [r.pt_first_due, r.pt_due, r.pt_status]), [['2026-11-25', '2026-11-25', 'Due this week'], ['2026-11-25', '2026-11-25', 'Due this week']])
   // The re-inspection's actual date and evidence are owed once its target date has come (needed to close the round).
   const reCol = (k: string) => re.columns!.find((c) => c.key === k)!
-  assert.equal(rowRuleFor(pi, v4, { ...extra, today: '2026-11-20' })(reCol('evidence').requiredRule!, v4.reinspection[0]), false, 'target 25 Nov not come yet (today 20 Nov)')
+  assert.equal(reCol('evidence').requiredRule, undefined, 'evidence optional (client, Dec 8: company policy)')
   assert.equal(reCol('vendor_date').enteredBy, 'System', 'the re-inspection date is the latest "Closed on" of its points')
   assert.equal(v4.inspection_status, 'NG')
   // A closure is owed only once its date has come (Dec 8): before 25 Nov the form stays with MSIL; on the date it returns.
@@ -2174,8 +2174,9 @@ t('Rounds by timeline (client, Nov 28): a new timeline accepted opens the next r
   // Re-inspection 1 (round 2) is still open for its date; once the date is in it closes as history.
   const { earlierRowOpen } = await import('../src/engine')
   const rr = rowRuleFor(pi, v2, extra)
-  assert.equal(earlierRowOpen(re, v2.reinspection[0], rr), true)
-  assert.equal(earlierRowOpen(re, { ...v2.reinspection[0], vendor_date: '2026-11-25' }, rr), true, 'the evidence still owed')
+  // Client, Dec 8: its date is the system's and the evidence optional, so nothing is owed on it by the vendor.
+  assert.equal(earlierRowOpen(re, v2.reinspection[0], rr), false)
+  assert.equal(earlierRowOpen(re, { ...v2.reinspection[0], vendor_date: '2026-11-25' }, rr), false)
   assert.equal(earlierRowOpen(re, { ...v2.reinspection[0], vendor_date: '2026-11-25', evidence: 'e.pdf' }, rr), false)
   // Point 2 later: not closed, new timeline 15 Dec accepted → it joins round 3; the target moves to 15 Dec.
   const v3 = calc({ ...v2, ng_rows: v2.ng_rows.map((r: any) => (r.round === 2 && r.point_no === 2 ? notClosed(2, '2026-12-15') : r)) })

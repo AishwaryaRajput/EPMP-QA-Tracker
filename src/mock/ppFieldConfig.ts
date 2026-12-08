@@ -350,8 +350,6 @@ const REINSP_DELAY_COLS = delayCols(
  */
 // Client, Dec 8 (as OTOP): the PIC is no gate — the re-inspection no longer waits for every action plan to be approved.
 const waitForPlans = (c: TableColumn): TableColumn => c
-/** The re-inspection's target date has come: its actual date and evidence are owed. */
-const REINSP_DUE_NOW = AND(filled(F('target_date')), le(F('target_date'), TODAY))
 /** A correction timeline after the MRD: the vendor says why (MRD is the deciding date). */
 const TIMELINE_BEYOND_MRD = AND(filled(MRD), gt(F('date'), MRD))
 const OK_NG = ['OK', 'NG']
@@ -452,7 +450,8 @@ const PP11: PpFieldSpec[] = [
       // SAP's Y / N, shown as Yes / No.
       { key: 'evidence', label: 'Evidence in SAP', type: 'text', enteredBy: 'System', calc: { rules: [{ when: eq(F('evidence_attachment'), K('Y')), value: val('Yes') }, { when: eq(F('evidence_attachment'), K('N')), value: val('No') }], else: val('') } },
       // Evidence can also be uploaded in the first round; it is needed once the vendor has inspected and SAP has none.
-      { key: 'evidence_file', label: 'Upload evidence', type: 'file', enteredBy: 'Vendor', requiredRule: AND(filled(F('vendor_date')), ne(F('evidence'), K('Yes'))) },
+      // Optional (client, Dec 8: company policy may not allow uploads).
+      { key: 'evidence_file', label: 'Upload evidence', type: 'file', enteredBy: 'Vendor' },
       { key: 'match', label: 'Vendor matches PIC', type: 'text', enteredBy: 'System', hiddenFromVendor: true, calc: MATCH },
       ...DELAY_COLS
     ],
@@ -476,7 +475,7 @@ const PP11: PpFieldSpec[] = [
   { k: 'round_ready', l: 'Points of the current round ready for the next', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(CURRENT_ROUND, INSP_LIVE.READY)) },
   { k: 'prev_round_ready', l: 'Points of the round just re-inspected ready for the next', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(eq(F('round'), F('reinspection_rows')), INSP_LIVE.READY)) },
   { k: 'pending_any', l: 'Points still being decided (any round)', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(ne(F('pic_judgment'), K('Accept')), OR(ne(F('pic_decision'), K('Accept')), blank(F('plan')), blank(F('date'))))) },
-  { k: 'host_missing', l: 'Re-inspections without their actual date', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reinspection', OR(blank(F('vendor_date')), blank(F('evidence')))) },
+  { k: 'host_missing', l: 'Re-inspections without their actual date', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reinspection', blank(F('vendor_date'))) },
   // The next re-inspection is due on the latest correction timeline of the current round.
   { k: 'next_target', l: 'Next re-inspection target date', t: 'date', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'max', sources: [{ table: 'ng_rows', column: 'date' }], where: AND(CURRENT_ROUND, ne(F('pic_judgment'), K('Accept'))) } } },
   { k: 'reinspection_rows', l: 'Re-inspection rows', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reinspection') },
@@ -525,7 +524,8 @@ const PP11: PpFieldSpec[] = [
       { key: 'round_done', label: 'Round done', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
       // The re-inspection's result comes from the points below (each closed or not), not from one status. The vendor
       // uploads one evidence file for it: owed once its target date has come or its points are all closed.
-      waitForPlans({ key: 'evidence', label: 'Evidence attachment', type: 'file', enteredBy: 'Vendor', requiredRule: OR(REINSP_DUE_NOW, filled(F('vendor_date'))) }),
+      // Optional (client, Dec 8: company policy may not allow uploads); the round closes on its points alone.
+      waitForPlans({ key: 'evidence', label: 'Evidence attachment', type: 'file', enteredBy: 'Vendor' }),
       ...REINSP_DELAY_COLS.map(waitForPlans)
     ],
     frules: [{ when: AND(IS_NG, filled(F('reinspection'))), action: 'show' }]
