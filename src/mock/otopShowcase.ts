@@ -80,3 +80,68 @@ export function otopShowcaseCases(def: ActivityDefinition, part: PartRecord | un
     ...[1, 2, 3].map((n) => ({ title: `Try ${n} · Vendor closed · plan pending`, values: closedPlanPending, state: 'Submitted' as const, next: 'PIC: accept or reject the plan, then the closure.' }))
   ]
 }
+
+// ── Part inspection showcase (client demo): the same point cycle as OTOP, one part per step ─────────────────────────
+/** The Part inspection showcase cases for one part's PP MRD. `today` = the app's today. */
+export function inspectionShowcaseCases(def: ActivityDefinition, part: PartRecord | undefined, mrd: string, today: string): OtopShowcaseCase[] {
+  const extra: RuleExtra = { ...ruleExtra(def, undefined, { mrd, today, part }), mrd, today }
+  const d = (n: number) => addDays(today, n)
+  const calc = (v: Record<string, any>) => evaluateCalculatedFields(def, v, part as PartRecord, mrd, today, extra)
+  const settle = (v: Record<string, any>) => {
+    let x = calc(v)
+    for (const host of rowsToStart(def, x, extra)) {
+      x = { ...x, [host.key]: [...(Array.isArray(x[host.key]) ? x[host.key] : []), newRowFor(host, 'System', x)] }
+      x = calc(carryRows(def, host, x, extra))
+    }
+    return calc(joinRows(def, x, extra))
+  }
+  const send = (v: Record<string, any>, prev?: Record<string, any>) => settle(startReview(def, v, prev, `${d(-1)}T10:00:00Z`))
+  const points = def.fields.find((f) => f.key === 'ng_rows')!
+  const pic = (v: Record<string, any>, i: number, decision: 'Accept' | 'Reject', remark?: string) => {
+    const rows = [...v.ng_rows]
+    rows[i] = decideRow(points, rows[i], 'PIC', { pic_decision: decision, ...(remark ? { pic_remark: remark } : {}) }, `${today}T09:00:00Z`).row ?? rows[i]
+    return settle({ ...v, ng_rows: rows })
+  }
+  const close = (v: Record<string, any>, i: number, on: string, comment: string) => {
+    const rows = [...v.ng_rows]
+    rows[i] = { ...rows[i], vendor_judgment: 'Closed', vendor_closure: comment, closed_on: on }
+    return send({ ...v, ng_rows: rows }, v)
+  }
+  const first = (status: 'OK' | 'NG') => ({
+    inspection_applicability: 'Y', inspection_target_date: d(-18), evidence_attachment: 'N',
+    first_inspection: [{ vendor_date: d(-20), msil_date: d(-19), ecn: 'ECN-26-1184', vendor_status: status, msil_status: status, evidence_file: 'first-inspection-report.pdf' }]
+  })
+  const ng = first('NG')
+  const point = (extraCells: Record<string, any> = {}) => ({
+    round: 1, point_no: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'Mounting hole pitch 0.4 mm out of tolerance (2 of 5 samples).',
+    plan: 'Correct the piercing punch position; re-check 5 samples on CMM', date: d(12), ...extraCells
+  })
+
+  const sent = send({ ...ng, ng_rows: [point()] })
+  const closedPlanPending = close(sent, 1, d(-1), 'Punch corrected; 5 samples OK on CMM, report attached.')
+  const planAccepted = pic(closedPlanPending, 0, 'Accept')
+  const closureAccepted = pic(planAccepted, 1, 'Accept')
+  const withEvidence = calc({ ...closureAccepted, reinspection: (closureAccepted.reinspection ?? []).map((r: Record<string, any>) => ({ ...r, evidence: 'reinspection-1-report.pdf' })) })
+  const closureRejected = pic(planAccepted, 1, 'Reject', 'CMM report shows hole 3 still at the limit: re-check.')
+  const planRejected = pic(sent, 0, 'Reject', 'Give the punch correction steps and the CMM check date.')
+  const overdue = send({ ...ng, ng_rows: [point({ date: d(-3) })] })
+  const picPoint = { ...ng, ng_rows: [{ round: 1, point_no: 1, raised_by: 'PIC', cat: 'Appearance', obs: 'Flow mark on the visible face near gate 2.' }] }
+
+  return [
+    { title: '1 · New: inspection to give', values: {}, state: 'None', next: 'Vendor: applicability, then the first inspection (date, ECN, OK / NG).' },
+    { title: '2 · First inspection OK', values: first('OK'), state: 'Submitted', next: 'PIC confirms OK: the case closes, approve.' },
+    { title: '3 · First inspection NG: points to give', values: { ...ng, ng_rows: [{ round: 1, point_no: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'Mounting hole pitch 0.4 mm out of tolerance (2 of 5 samples).' }] }, state: 'Draft', next: 'Vendor gives the action plan and correction timeline, then submits.' },
+    { title: '4 · Plan sent: re-inspection 1 open', values: sent, state: 'Submitted', next: 'PIC accepts or sends back the plan; the vendor can already close the point in round 2.' },
+    { title: '5 · Vendor closed · plan pending', values: closedPlanPending, state: 'Submitted', next: 'PIC decides the plan first (round 1), then the closure (round 2).' },
+    { title: '6 · Plan accepted: closure to decide', values: planAccepted, state: 'Submitted', next: 'PIC accepts the closure (point closed) or rejects it.' },
+    { title: '7 · All points closed: evidence to upload', values: closureAccepted, state: 'Sent back', sentBack: 'Upload the re-inspection evidence.', next: 'Vendor uploads the re-inspection evidence (its date is set by the system); the case becomes OK.' },
+    { title: '8 · Closed: inspection OK', values: withEvidence, state: 'Submitted', next: 'PIC sees OK (every point closed, evidence in) and approves.' },
+    { title: '9 · Action plan sent back by MSIL', values: planRejected, state: 'Sent back', sentBack: 'Give the punch correction steps and the CMM check date.', next: 'Vendor revises the plan and timeline and sends it again (the point stays in round 1).' },
+    { title: '10 · Closure rejected: new plan owed', values: closureRejected, state: 'Sent back', sentBack: 'CMM report shows hole 3 still at the limit: re-check.', next: 'Vendor gives a new plan and timeline; round 3 opens.' },
+    { title: '11 · Overdue: timeline passed, not closed', values: overdue, state: 'Sent back', sentBack: 'The correction timeline has passed: give the reason for delay and a new plan.', next: 'Vendor gives the reason for delay, a new plan and timeline; the next round opens.' },
+    { title: '12 · Point raised by MSIL: plan owed', values: picPoint, state: 'Sent back', sentBack: 'NG point raised by MSIL: give its action plan and correction timeline.', next: 'Vendor gives the plan and timeline for the PIC\'s point.' },
+    ...[1, 2].map((n) => ({ title: `Try ${n} · New: inspection to give`, values: {}, state: 'None' as const, next: 'Vendor: any path.' })),
+    ...[1, 2].map((n) => ({ title: `Try ${n} · Re-inspection 1 open`, values: sent, state: 'Submitted' as const, next: 'Vendor: close the point, or wait. PIC: accept or send back the plan.' })),
+    ...[1, 2].map((n) => ({ title: `Try ${n} · Vendor closed · plan pending`, values: closedPlanPending, state: 'Submitted' as const, next: 'PIC: accept or reject the plan, then the closure.' }))
+  ]
+}

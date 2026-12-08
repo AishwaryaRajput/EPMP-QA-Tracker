@@ -25,7 +25,7 @@ import { subTypeMrdKey } from '../domain/timelineCatalog'
 import { rowsToStart, ruleExtra, stampSubmittedCells } from '../engine/rules'
 import { newRowFor } from '../engine/rowReview'
 import { sapTier2Rows } from './index'
-import { otopShowcaseCases } from './otopShowcase'
+import { inspectionShowcaseCases, otopShowcaseCases } from './otopShowcase'
 import { APP_TODAY } from '../domain/today'
 import { sampleIntakeAttrs } from './partIntakeFields'
 
@@ -162,6 +162,32 @@ const OTOP_SHOWCASE_LIST: [string, string, string][] = [
   ['38312-M99T40', 'Sunroof Deflector', 'Body'],
   ['38313-M99T40', 'Shark Fin Antenna', 'Electrical']
 ]
+// Part inspection showcase: the same point cycle as OTOP, one part per step, and 6 to try things on (see
+// inspectionShowcaseCases). PIC Rahul Verma.
+const INSP_SHOWCASE_LIST: [string, string, string][] = [
+  ['74511-M99U10', 'Battery Tray Bracket', 'Body'],
+  ['74512-M99U10', 'Battery Cover Seal', 'Body'],
+  ['11610-M99U20', 'Motor Mount Bracket FR', 'Engine'],
+  ['11620-M99U20', 'Motor Mount Bracket RR', 'Engine'],
+  ['33810-M99U30', 'Inverter Bracket', 'Electrical'],
+  ['33820-M99U30', 'Charger Mounting Plate', 'Electrical'],
+  ['17840-M99U40', 'Coolant Pipe Clamp', 'Engine'],
+  ['36740-M99U40', 'Cable Harness Clip', 'Electrical'],
+  ['72610-M99U50', 'Underbody Shield FR', 'Body'],
+  ['72620-M99U50', 'Underbody Shield RR', 'Body'],
+  ['83761-M99U60', 'Door Trim Insert LH', 'Interior'],
+  ['83762-M99U60', 'Door Trim Insert RH', 'Interior'],
+  // To try things on.
+  ['73430-M99U70', 'Glove Box Damper', 'Interior'],
+  ['75820-M99U70', 'Console Lid Hinge', 'Interior'],
+  ['85111-M99U80', 'Seat Rail Cover LH', 'Interior'],
+  ['85112-M99U80', 'Seat Rail Cover RH', 'Interior'],
+  ['74711-M99U90', 'Floor Duct RR', 'Interior'],
+  ['76211-M99U90', 'Pillar Garnish B LH', 'Interior']
+]
+const INSP_SHOWCASE_PARTS: DemoPartSeed[] = INSP_SHOWCASE_LIST.map(([partNo, partName, department]) => ({
+  partNo, partName, model: 'e Vitara', vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic: 'Rahul Verma', type: 'NewPart', release: 'ack', only: ['pp-11']
+}))
 const OTOP_SHOWCASE_PARTS: DemoPartSeed[] = OTOP_SHOWCASE_LIST.map(([partNo, partName, department]) => ({
   partNo, partName, model: 'e Vitara', vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic: 'Rahul Verma', type: 'NewPart', release: 'ack', only: ['mpp-1']
 }))
@@ -192,6 +218,7 @@ const DEMO_PARTS: DemoPartSeed[] = [
   ...OTOP_PARTS,
   // OTOP showcase for the client: one part per step of the flow (see seedOtopShowcase).
   ...OTOP_SHOWCASE_PARTS,
+  ...INSP_SHOWCASE_PARTS,
   // 40 parts spread over every step of every activity: see STAGE_INDEX.
   ...STAGE_PARTS,
 ]
@@ -511,6 +538,7 @@ export function buildDemoData(
   seedProcessAudit(entries, parts, actById, templateRows, models)
   seedOtopVendor(entries, parts, actById, templateRows, models)
   seedOtopShowcase(entries, parts, actById, templateRows, models)
+  seedOtopShowcase(entries, parts, actById, templateRows, models, 'pp-11', INSP_SHOWCASE_LIST, inspectionShowcaseCases)
   seedStageCustom(entries, parts, actById, templateRows, models)
   delayReasons.push(...seedVendorDelays(entries, parts, activities, templateRows, models, partReleases, partAcks, delayReasons))
   return { parts, entries, partReleases, partAcks, delayReasons, models }
@@ -1423,29 +1451,31 @@ function seedOtopVendor(entries: ActivityEntry[], parts: PartRecord[], actById: 
 }
 
 /** Writes the OTOP showcase cases (otopShowcaseCases) onto the showcase parts, dated from the app's today. */
-function seedOtopShowcase(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[]) {
-  const def = actById.get('mpp-1')
+function seedOtopShowcase(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[], models: ModelRecord[],
+  activityId = 'mpp-1', list = OTOP_SHOWCASE_LIST, build = otopShowcaseCases) {
+  const def = actById.get(activityId)
   if (!def) return
-  const first = parts.find((p) => p.partNo === OTOP_SHOWCASE_LIST[0][0])
+  const first = parts.find((p) => p.partNo === list[0][0])
   const model = models.find((m) => m.name === first?.model)
-  const firstRow = first && templateRows.find((r) => r.activityId === 'mpp-1' && r.section === first.section)
+  const firstRow = first && templateRows.find((r) => r.activityId === activityId && r.section === first.section)
   const mrd = (firstRow && getMilestoneMrd(model, firstRow.milestoneId)) ?? '2027-02-15'
-  const cases = otopShowcaseCases(def, first, mrd, APP_TODAY)
+  const cases = build(def, first, mrd, APP_TODAY)
   const at = (days: number, hh: string) => `${addDays(APP_TODAY, days)}T${hh}:00Z`
-  OTOP_SHOWCASE_LIST.forEach(([partNo], i) => {
+  list.forEach(([partNo], i) => {
     const c = cases[i]
     const part = parts.find((p) => p.partNo === partNo)
-    const row = part && templateRows.find((r) => r.activityId === 'mpp-1' && r.section === part.section)
+    // The row the screens use for this part (an activity with sub-types has one per technical category).
+    const row = part && (getFilteredData(entries, [def], [part], templateRows, models, { milestone: 'All', section: 'All', model: 'All', vendor: 'All', type: 'All' }, activityId)[0]?.row
+      ?? templateRows.find((r) => r.activityId === activityId && r.section === part.section))
     if (!part || !row || !c) return
     const id = makeEntryId(row.id, partNo)
-    const k = entries.findIndex((e) => e.id === id)
-    if (k >= 0) entries.splice(k, 1)
+    for (let k = entries.length - 1; k >= 0; k--) if (entries[k].partNo === partNo && entries[k].activityId === activityId) entries.splice(k, 1)
     if (c.state === 'None') return // not started: no entry
-    const values = evaluateCalculatedFields(def, structuredClone(c.values), part, getMilestoneMrd(models.find((m) => m.name === part.model), row.milestoneId) ?? mrd, APP_TODAY)
+    const values = evaluateCalculatedFields(def, structuredClone(c.values), part, getMilestoneMrd(models.find((m) => m.name === part.model), row.subType ? subTypeMrdKey(row.milestoneId, row.subType) : row.milestoneId) ?? mrd, APP_TODAY)
     const history: ActivityEntry['history'] = [{ timestamp: at(-2, '10:00'), persona: 'Vendor', actorName: part.vendorName, action: 'Saved', comment: `Showcase ${c.title}. Next: ${c.next}` }]
     if (c.state !== 'Draft') history.push({ timestamp: at(-1, '10:00'), persona: 'Vendor', actorName: part.vendorName, action: 'Submitted' })
     if (c.state === 'Sent back') history.push({ timestamp: at(0, '09:00'), persona: 'PIC', actorName: part.pic, action: 'Sent back', comment: c.sentBack })
-    entries.push({ id, templateRowId: row.id, activityId: 'mpp-1', partNo, values, validationState: c.state, currentStepIndex: c.state === 'Submitted' ? 1 : 0, updatedAt: at(0, '09:00'), updatedBy: c.state === 'Sent back' ? 'PIC' : 'Vendor', history })
+    entries.push({ id, templateRowId: row.id, activityId, partNo, values, validationState: c.state, currentStepIndex: c.state === 'Submitted' ? 1 : 0, updatedAt: at(0, '09:00'), updatedBy: c.state === 'Sent back' ? 'PIC' : 'Vendor', history })
   })
 }
 

@@ -420,7 +420,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 141)
+  assert.equal(STORE_VERSION, 142)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1410,12 +1410,16 @@ t('Part inspection: ENOVIA target date and SAP evidence fetched on open and show
 
 t('Part inspection: every judged value is split Vendor | PIC under one header; the PIC never sees an editable vendor cell', () => {
   const pi = PP_ACTIVITIES.find((a) => a.id === 'pp-11')!
-  for (const key of ['first_inspection', 'reinspection']) {
+  for (const key of ['first_inspection']) {
     const cols = pi.fields.find((x) => x.key === key)!.columns!
     const groups = [...new Set(cols.filter((c) => c.group).map((c) => c.group))]
-    assert.ok(groups.length >= (key === 'first_inspection' ? 2 : 1), key)
+    assert.ok(groups.length >= 2, key)
     for (const g of groups) assert.deepEqual(cols.filter((c) => c.group === g).map((c) => c.enteredBy), ['Vendor', 'PIC'], `${key} ${g}`)
   }
+  // Re-inspection (client, Dec 8, hybrid): one actual date, the system's (the latest "Closed on"); the vendor's evidence.
+  const reCols = pi.fields.find((x) => x.key === 'reinspection')!.columns!
+  assert.equal(reCols.find((c) => c.key === 'vendor_date')!.enteredBy, 'System')
+  assert.equal(reCols.some((c) => c.key === 'msil_date'), false)
   assert.equal(pi.fields.find((x) => x.key === 'first_inspection')!.columns!.find((c) => c.key === 'match')!.hiddenFromVendor, true)
   assert.equal(pi.fields.find((x) => x.key === 'reinspection')!.columns!.find((c) => c.key === 'evidence')!.type, 'file')
   const ng = pi.fields.find((x) => x.key === 'ng_rows')!.columns!
@@ -1455,7 +1459,8 @@ t('Part inspection: point by point — plan + target (PIC ✓), then the vendor\
   assert.deepEqual(r2.map((r: any) => [r.pt_first_due, r.pt_due, r.pt_status]), [['2026-11-25', '2026-11-25', 'Due this week'], ['2026-11-25', '2026-11-25', 'Due this week']])
   // The re-inspection's actual date and evidence are owed once its target date has come (needed to close the round).
   const reCol = (k: string) => re.columns!.find((c) => c.key === k)!
-  assert.equal(rowRuleFor(pi, v4, { ...extra, today: '2026-11-20' })(reCol('vendor_date').requiredRule!, v4.reinspection[0]), false, 'target 25 Nov not come yet (today 20 Nov)')
+  assert.equal(rowRuleFor(pi, v4, { ...extra, today: '2026-11-20' })(reCol('evidence').requiredRule!, v4.reinspection[0]), false, 'target 25 Nov not come yet (today 20 Nov)')
+  assert.equal(reCol('vendor_date').enteredBy, 'System', 'the re-inspection date is the latest "Closed on" of its points')
   assert.equal(v4.inspection_status, 'NG')
   assert.equal(sendBackDue(pi, v4, extra), true, 'closure owed')
   const rule4 = rowRuleFor(pi, v4, { ...extra, today: '2026-11-20' })
@@ -1560,8 +1565,8 @@ t('Part inspection round cards: first inspection in round 1, re-inspection n in 
   const reason = f('reinspection').columns!.find((c) => c.key === 'reason')!
   assert.equal(rule(reason.showRule!, { target_date: '2026-11-26', vendor_date: '2026-11-27' }), true, 'inspected late')
   assert.equal(rule(reason.showRule!, { target_date: '2026-11-26', vendor_date: '2026-11-25' }), false, 'on time')
-  assert.equal(rule(reason.showRule!, { target_date: '2026-11-18' }), true, 'not inspected, past the target')
-  assert.equal(rule(reason.requiredRule!, { target_date: '2026-11-18' }), true)
+  // Dec 8 (as OTOP): only the actual makes a delay; an overdue point is asked on the point itself.
+  assert.equal(rule(reason.showRule!, { target_date: '2026-11-18' }), false, 'not re-inspected yet, past the target: asked on the points')
   assert.deepEqual(f('first_inspection').columns!.filter((c) => c.key === 'reason' || c.key === 'remark').map((c) => !!c.showRule), [true, true])
   assert.equal(f('first_inspection').isDelayReason, true)
 })

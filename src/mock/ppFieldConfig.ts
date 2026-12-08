@@ -337,7 +337,13 @@ const DELAY_COLS = delayCols(ROW_BEYOND_MRD)
  * Re-inspection: its target date is the round's latest correction timeline, so a target beyond MRD was already explained
  * on the NG points (their own reason for beyond MRD); the round asks only when no point explains it (inspected late).
  */
-const REINSP_DELAY_COLS = delayCols(AND(ROW_BEYOND_MRD, OR(blank(F('target_date')), le(F('target_date'), MRD))))
+// Client, Dec 8 (as OTOP): only the actual makes a delay. The re-inspection's date is the system's (the latest "Closed on"
+// of its points); until then an overdue point is asked on the point itself, never again on the round.
+const REINSP_LATE = AND(filled(F('target_date')), filled(F('vendor_date')), gt(F('vendor_date'), F('target_date')))
+const REINSP_DELAY_COLS = delayCols(
+  AND(filled(MRD), filled(F('vendor_date')), gt(F('vendor_date'), MRD), OR(blank(F('target_date')), le(F('target_date'), MRD))),
+  AND(REINSP_LATE, OR(blank(MRD), le(F('vendor_date'), MRD)))
+)
 /**
  * The vendor's re-inspection cells wait for MSIL: while a point of the round being re-inspected still has its action
  * plan (or closure) with the PIC or back with the vendor, nothing can be entered on its re-inspection.
@@ -504,17 +510,21 @@ const PP11: PpFieldSpec[] = [
     // Withdrawn again (still empty) when the PIC sends a point of the round back.
     // Starting re-inspection n carries round n's open points into round n + 1 for their closure.
     // A new timeline accepted opens it; points given a new timeline later join it; its target = the latest of them.
-    nextRow: { when: REINSPECTION_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'ng_rows', roundColumn: 'round', when: INSP_LIVE.READY, keep: ['point_no', 'raised_by', 'cat', 'obs'], fromColumn: 'carried', copy: liveCopy('date'), join: true, hostTarget: { column: 'target_date', from: 'pt_due' }, ...INSP_LIVE.carryLive } },
+    nextRow: { when: REINSPECTION_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'ng_rows', roundColumn: 'round', when: INSP_LIVE.READY, keep: ['point_no', 'raised_by', 'cat', 'obs'], fromColumn: 'carried', copy: liveCopy('date'), join: true, hostTarget: { column: 'target_date', from: 'pt_due' }, ...INSP_LIVE.carryLive,
+      // The re-inspection's actual date is the system's: the latest "Closed on" of its points, once each is closed or moved on (client, Dec 8, as OTOP).
+      hostLatest: { column: 'vendor_date', from: 'closed_on', when: AND(INSP_LIVE.VENDOR_CLOSED, ne(F('pic_judgment'), K('Reject'))), flag: 'round_done' } } },
     // An earlier round's re-inspection stays open until its actual date (and what else it asks) is in — needed to close that round.
     earlierRowsOpenUntilDone: true,
     cols: [
       { key: 'target_date', label: 'Re-inspection target date', type: 'date', enteredBy: 'System', autoFill: { from: 'field', key: 'next_target' } },
       // Done on its target date, when the points of the round are judged: owed once the target date has come.
       // The vendor's cells stay locked until the PIC has approved every action plan of the round (REINSP_WAITS).
-      waitForPlans({ key: 'vendor_date', label: 'Vendor', group: 'Actual re-inspection date', type: 'date', enteredBy: 'Vendor', requiredRule: REINSP_DUE_NOW }),
-      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual re-inspection date', type: 'date', enteredBy: 'PIC' },
-      // The re-inspection's result comes from the points below (each closed or not), not from one status.
-      waitForPlans({ key: 'evidence', label: 'Evidence attachment', type: 'file', enteredBy: 'Vendor', requiredRule: REINSP_DUE_NOW }),
+      // Filled by the system: the latest "Closed on" of the round's points (carry.hostLatest) — client, Dec 8 (hybrid).
+      { key: 'vendor_date', label: 'Actual re-inspection date', type: 'date', enteredBy: 'System' },
+      { key: 'round_done', label: 'Round done', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
+      // The re-inspection's result comes from the points below (each closed or not), not from one status. The vendor
+      // uploads one evidence file for it: owed once its target date has come or its points are all closed.
+      waitForPlans({ key: 'evidence', label: 'Evidence attachment', type: 'file', enteredBy: 'Vendor', requiredRule: OR(REINSP_DUE_NOW, filled(F('vendor_date'))) }),
       ...REINSP_DELAY_COLS.map(waitForPlans)
     ],
     frules: [{ when: AND(IS_NG, filled(F('reinspection'))), action: 'show' }]
