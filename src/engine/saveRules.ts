@@ -129,6 +129,7 @@ export function validateSave(
   for (const f of activity.fields) {
     const n = f.notifyOnChange
     if (!n?.requireReason || !entry || (only && !only.has(f.key))) continue
+    if (n.reasonOnceSent && (entry.validationState ?? 'Draft') === 'Draft') continue
     const before = entry.values[f.key]
     if (!isBlank(before) && JSON.stringify(before) !== JSON.stringify(values[f.key]) && isBlank(String(values[`${f.key}__reason`] ?? '').trim())) {
       issues.push({ field: `${f.key}__reason`, message: `Give a reason for changing ${f.label}`, severity: 'block' })

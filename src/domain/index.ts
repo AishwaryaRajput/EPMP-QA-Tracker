@@ -328,6 +328,10 @@ export interface CalcSpec {
 export interface NotifyOnChange {
   roles: PersonaId[]
   requireReason?: boolean
+  /** Also tell the roles when the value is first entered (e.g. a date given in stages), not only when it changes. */
+  onEntry?: boolean
+  /** With requireReason: only once the form has been sent (a change while still a draft needs no reason). */
+  reasonOnceSent?: boolean
 }
 
 /**

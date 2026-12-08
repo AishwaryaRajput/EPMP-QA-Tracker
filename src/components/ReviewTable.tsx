@@ -128,7 +128,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     return cols.filter((c) => {
       if (c.key === groupColumn) return false
       // No rows yet: show the entry columns so the table reads as a form to fill.
-      if (visibleItems.length === 0) return (!rv || columnStage(rv, c.key) < 0) && !c.showWhen && !c.showRule && !c.fillAfterAccept
+      if (visibleItems.length === 0) return (!rv || columnStage(rv, c.key) < 0) && !c.showWhen && !c.showRule && !c.fillAfterAccept && (!c.visibleTo || c.visibleTo.includes(persona as never))
       if (visibleItems.some(({ row }) => columnVisible(field, c, row, persona, rowRule))) return true
       const si = rv ? columnStage(rv, c.key) : -1
       return si >= 0 && rv!.stages[si].role === persona && visibleItems.some(({ row }) => rowStage(row, rv!) === si)

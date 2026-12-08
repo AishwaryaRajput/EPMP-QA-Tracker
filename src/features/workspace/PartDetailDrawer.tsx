@@ -2142,7 +2142,7 @@ function FormTab({
         const canOverride = !!field.override && field.override.role === currentPersona && overrideAllowed(field, localValues, { ...extra, def: activity })
         const sysVal = localValues[`${field.key}__system`]
         const ovVal = localValues[`${field.key}__override`]
-        const notifyReasonNeeded = !!field.notifyOnChange?.requireReason && entry?.values[field.key] !== undefined && entry?.values[field.key] !== '' && JSON.stringify(entry?.values[field.key]) !== JSON.stringify(localValues[field.key])
+        const notifyReasonNeeded = !!field.notifyOnChange?.requireReason && !(field.notifyOnChange.reasonOnceSent && (entry?.validationState ?? 'Draft') === 'Draft') && entry?.values[field.key] !== undefined && entry?.values[field.key] !== '' && JSON.stringify(entry?.values[field.key]) !== JSON.stringify(localValues[field.key])
         const renderer = getFieldRenderer(field.type)
         const value = localValues[field.key]
         const fs = fetchState[field.key]

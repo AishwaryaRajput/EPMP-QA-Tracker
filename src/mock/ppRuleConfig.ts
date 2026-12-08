@@ -581,14 +581,12 @@ export const PP9_CONFIG: PpActivityConfig = {
 // system target date (MRD − 14) or an actual past the plan, still within MRD → a delay reason (as OT). Non-OTOP beyond
 // MRD → deviation pop-up (raised?, E-Doc number, approval status — PIC only), as OT.
 const O1 = '1 · OTOP dates (Vendor)'
-// Staged entry (client, Dec 8): the plan dates, the actual start and the actual end are each sent to MSIL on their own day.
-const O1A = '1a · OTOP plan dates (Vendor)'
-const O1B = '1b · OTOP actual start (Vendor)'
-const O1C = '1c · OTOP actual end (Vendor)'
-const OTOP_STAGE_OF: Record<string, string> = { otop_planned_start_date: O1A, otop_planned_end_date: O1A, otop_actual_start_date: O1B, otop_actual_end_date: O1C }
+// Staged entry (client, Dec 8): the vendor enters each date on the day it happens and sends it with the form's usual
+// Send to MSIL — also while the form is with the PIC (always editable). MSIL is informed of every date entered; changing
+// a date already given needs a reason (kept in the field's history). The PIC can send the whole form back.
+const OTOP_DATE_NOTIFY = { roles: ['PIC' as const], requireReason: true, onEntry: true, reasonOnceSent: true }
 const O2 = '2 · OTOP status'
 const O4 = '4 · Deviation (Non-OTOP beyond MRD) — MSIL only'
-const O5 = '5 · Machine installation'
 const otopDates = buildStage({ prefix: 'otop', label: 'OTOP', kind: 'range', section: O1 })
 const OTOP_PLAN = F('otop_planned_end_date')
 const OTOP_ACTUAL = F('otop_actual_end_date')
@@ -622,7 +620,8 @@ const OTOP_STATUS_COLS: TableColumn[] = [
       else: val('')
     }
   },
-  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OTOP status', type: 'dropdown', options: ['OTOP', 'Non-OTOP'], enteredBy: 'PIC', showRule: filled(F('system_status')), requiredRule: eq(F('system_status'), K('OTOP')) }
+  // The PIC may judge from the plan alone (e.g. Non-OTOP although no actual is in yet) and change the system's call either way.
+  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OTOP status', type: 'dropdown', options: ['OTOP', 'Non-OTOP'], enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: eq(F('system_status'), K('OTOP')) }
 ]
 const OTOP_REVISED_STATUS_COLS: TableColumn[] = [
   { ...OTOP_STATUS_COLS[0], calc: { ...OTOP_STATUS_COLS[0].calc!, rules: [{ when: AND(gt(F('otop_latest_round'), K(1)), gt(F('otop_latest_round_open'), K(0))), value: val('Non-OTOP') }, ...OTOP_STATUS_COLS[0].calc!.rules] } },
@@ -673,7 +672,9 @@ const TP_NOT_READY = 'Tool & Process Not Ready'
 const MPP1: PpFieldSpec[] = [
   // The vendor's OTOP plan is mandatory; the actual dates follow it.
   ...gateChain(otopDates.fields.filter((f) => /_(planned|actual)_(start|end)_date$/.test(f.key)).map(toSpec).map((s) => (/_planned_/.test(s.k) ? { ...s, req: true } : s)), [['otop_actual_start_date', 'otop_planned_start_date'], ['otop_actual_end_date', 'otop_planned_end_date']])
-    .map((s) => ({ ...s, section: OTOP_STAGE_OF[s.k] ?? s.section })),
+    .map((s) => ({ ...s, alwaysEditable: true, notify: OTOP_DATE_NOTIFY,
+      // The actual start waits for the plan dates (stage 1 before stage 2).
+      ...(s.k === 'otop_actual_start_date' ? { frules: [...(s.frules ?? []), { when: OR(blank(F('otop_planned_start_date')), blank(OTOP_PLAN)), action: 'makeReadOnly' as const, message: 'Enter the OTOP planned start and end dates first.' }] } : {}) })),
   // Rounds, as OT: Round 1 · OTOP check (the vendor's plan and actual above, the status System | PIC), Non-OTOP
   // reasons per round with the PIC's ✓ / ✕, then a revised OTOP date round, until OTOP.
   {
@@ -749,7 +750,7 @@ const MPP1: PpFieldSpec[] = [
       { key: 'raised_by', label: 'Raised by', type: 'text', enteredBy: 'System', autoFill: { from: 'author' } },
       { key: 'due_to_ecn', label: 'Due to ECN', type: 'dropdown', options: ['Y', 'N'], enteredBy: 'Vendor', required: true, lockRule: CARRIED_ROW },
       { key: 'breakup', label: 'Non-OTOP breakup', type: 'dropdown', options: ['Tool Not Ready', 'Process Not Ready', TP_NOT_READY], required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
-      { key: 'tp_breakup', label: 'Tool & Process Not Ready breakup', type: 'dropdown', options: ['Process Maturation Delay', 'Software Readiness', 'Machine/Facility Delay', 'Source Selection Delay'], showRule: eq(F('breakup'), K(TP_NOT_READY)), requiredRule: eq(F('breakup'), K(TP_NOT_READY)), ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
+      { key: 'tp_breakup', label: 'Tool & Process Not Ready breakup', type: 'dropdown', options: ['Process Maturation Delay', 'Software Readiness', 'Machine/Facility Delay'], showRule: eq(F('breakup'), K(TP_NOT_READY)), requiredRule: eq(F('breakup'), K(TP_NOT_READY)), ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       { key: 'detail', label: 'Non-OTOP details', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       ...otopClosureCols(),
       { key: 'overdue_reason', label: 'Reason for delay (revised OTOP date passed)', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: OTOP_OVERDUE, requiredRule: OTOP_OVERDUE },
@@ -789,8 +790,7 @@ const MPP1: PpFieldSpec[] = [
   },
   { k: 'deviation_raised', l: 'Deviation raised', t: 'dropdown', o: ['Yes', 'No', 'Not applicable'], by: 'PIC', section: O4 },
   { k: 'e_doc_number', l: 'E-Doc number', t: 'text', by: 'PIC', section: O4, search: true },
-  { k: 'deviation_approval_status', l: 'Deviation approval status', t: 'dropdown', o: ['Approved', 'Pending', 'Rejected'], by: 'PIC', section: O4, dash: true },
-  { k: 'machine_installation_date', l: 'Machine installation date', t: 'date', by: 'Vendor', val: true, section: O5 }
+  { k: 'deviation_approval_status', l: 'Deviation approval status', t: 'dropdown', o: ['Approved', 'Pending', 'Rejected'], by: 'PIC', section: O4, dash: true }
 ]
 
 export const MPP1_CONFIG: PpActivityConfig = {
@@ -806,12 +806,6 @@ export const MPP1_CONFIG: PpActivityConfig = {
   validationRules: [
     ...otopDates.validationRules,
     { id: 'otop-actual-future', scope: 'fields', left: [], right: [], op: '<=', type: 'notFuture', field: 'otop_actual_end_date', message: 'OTOP actual end date cannot be in the future' }
-  ],
-  // Staged entry: each date stage has its own "Send … to MSIL" (the dates still open in order: gateChain above).
-  groupReviews: [
-    { id: 'otop-plan', label: 'OTOP plan dates', section: O1A, fillerRole: 'Vendor', reviewerRole: 'PIC', lockOnAccept: true, rejectCommentRequired: true, separateSubmit: true, submitLabel: 'Send plan dates to MSIL' },
-    { id: 'otop-start', label: 'OTOP actual start', section: O1B, fillerRole: 'Vendor', reviewerRole: 'PIC', lockOnAccept: true, rejectCommentRequired: true, separateSubmit: true, submitLabel: 'Send actual start to MSIL' },
-    { id: 'otop-end', label: 'OTOP actual end', section: O1C, fillerRole: 'Vendor', reviewerRole: 'PIC', lockOnAccept: true, rejectCommentRequired: true, separateSubmit: true, submitLabel: 'Send actual end to MSIL' }
   ],
   approveWhen: AND(ne(F('otop_case_status'), K('Open')), ne(F('otop_msil_status'), K('Awaiting MSIL'))),
   approveHint: 'Approve appears once the OTOP case is closed and you have given the OTOP status (PIC) on the latest OTOP check.',

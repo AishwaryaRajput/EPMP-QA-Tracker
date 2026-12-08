@@ -1534,10 +1534,10 @@ export const useQAStore = create<QAStoreState>()(
             const newNotes: AppNotification[] = []
             const newAudit: AuditEntry[] = []
             for (const c of changes) {
-              hist[c.field.key] = [...(hist[c.field.key] ?? []), toChange(c.from, actor, now, (newValues as any)[`${c.field.key}__reason`])]
+              if (!c.entered) hist[c.field.key] = [...(hist[c.field.key] ?? []), toChange(c.from, actor, now, (newValues as any)[`${c.field.key}__reason`])]
               const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-              newNotes.push({ id: `ntf-${stamp}`, at: now, roles: c.roles, partNo, rowId: templateRowId, activityId, title: `${c.field.label}: ${String(c.to ?? '(cleared)')}`, detail: `was ${String(c.from)} · changed by ${actor}` })
-              newAudit.push({ id: `aud-${stamp}`, at: now, persona: (currentPersona || 'Admin') as PersonaId, actorName: actor, action: 'Field changed', partNo, activityId, templateRowId, detail: `${c.field.label}: ${String(c.from)} → ${String(c.to ?? '(cleared)')}` })
+              newNotes.push({ id: `ntf-${stamp}`, at: now, roles: c.roles, partNo, rowId: templateRowId, activityId, title: `${c.field.label}: ${String(c.to ?? '(cleared)')}`, detail: c.entered ? `entered by ${actor}` : `was ${String(c.from)} · changed by ${actor}` })
+              newAudit.push({ id: `aud-${stamp}`, at: now, persona: (currentPersona || 'Admin') as PersonaId, actorName: actor, action: 'Field changed', partNo, activityId, templateRowId, detail: c.entered ? `${c.field.label}: ${String(c.to)} (entered)` : `${c.field.label}: ${String(c.from)} → ${String(c.to ?? '(cleared)')}` })
             }
             // The change itself is in the save's History entry (above).
             updatedEntry = { ...updatedEntry, fieldHistory: hist }
@@ -2243,7 +2243,7 @@ export const useQAStore = create<QAStoreState>()(
     {
       name: 'qa-tracker-store',
       // Stale data is dropped, not migrated: a persisted state of an older version (the old target store was at v48) is
-      // discarded and the seeds are used. The v47 → v135 chain in ./migrate (migrateStore) is kept for the rules tests only.
+      // discarded and the seeds are used. The v47 → v136 chain in ./migrate (migrateStore) is kept for the rules tests only.
       version: STORE_VERSION,
       migrate: () => ({})
     }

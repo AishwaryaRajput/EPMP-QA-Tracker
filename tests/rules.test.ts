@@ -402,7 +402,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 135)
+  assert.equal(STORE_VERSION, 136)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -858,20 +858,27 @@ t('every saved OTOP scenario passes', () => {
     assert.ok(r.pass, `${sc.name}: ${r.failures.join('; ')}`)
   }
 })
-t('OTOP: the vendor enters the dates in stages (each sent to MSIL on its own); status per round System | PIC (the PIC may set OTOP or Non-OTOP); no override', () => {
-  for (const k of ['otop_planned_start_date', 'otop_planned_end_date', 'otop_actual_start_date', 'otop_actual_end_date', 'machine_installation_date']) assert.equal(otop.fields.find((f) => f.key === k)!.enteredBy, 'Vendor', k)
+t('OTOP: the vendor enters the dates in stages (any time, also while with the PIC; MSIL told of each; a change needs a reason); status per round System | PIC (the PIC may set OTOP or Non-OTOP); no override', async () => {
+  for (const k of ['otop_planned_start_date', 'otop_planned_end_date', 'otop_actual_start_date', 'otop_actual_end_date']) {
+    const f = otop.fields.find((x) => x.key === k)!
+    assert.deepEqual([f.enteredBy, f.alwaysEditable, f.notifyOnChange], ['Vendor', true, { roles: ['PIC'], requireReason: true, onEntry: true, reasonOnceSent: true }], k)
+  }
+  assert.equal(otop.fields.find((f) => f.key === 'machine_installation_date'), undefined, 'machine installation date removed')
+  assert.equal(otop.groupReviews, undefined, 'no separate stage panels')
   const st = otop.fields.find((f) => f.key === 'otop_status')!
   assert.equal(st.enteredBy, 'System')
   assert.equal(st.override, undefined)
-  // Staged entry (Dec 8): plan dates, actual start, actual end — each its own "Send … to MSIL".
-  assert.deepEqual(otop.groupReviews!.map((g) => [g.id, g.submitLabel, g.separateSubmit]), [['otop-plan', 'Send plan dates to MSIL', true], ['otop-start', 'Send actual start to MSIL', true], ['otop-end', 'Send actual end to MSIL', true]])
-  const sec = (k: string) => otop.fields.find((f) => f.key === k)!.section
-  assert.deepEqual([sec('otop_planned_start_date'), sec('otop_planned_end_date'), sec('otop_actual_start_date'), sec('otop_actual_end_date')], [otop.groupReviews![0].section, otop.groupReviews![0].section, otop.groupReviews![1].section, otop.groupReviews![2].section])
+  const { detectNotifyChanges } = await import('../src/engine')
+  assert.deepEqual(detectNotifyChanges(otop, { otop_planned_end_date: '2026-11-10' }, { otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-11-12' }).map((c) => [c.field.key, c.entered]), [['otop_actual_start_date', true]], 'MSIL told of a date entered')
+  assert.equal(run({ otop_planned_start_date: '2026-11-01' }, '2026-11-30', undefined, otop).states.otop_actual_start_date.readOnly, true, 'actual start waits for the plan dates')
+  assert.equal(run({ otop_planned_start_date: '2026-11-01', otop_planned_end_date: '2026-11-10' }, '2026-11-30', undefined, otop).states.otop_actual_start_date.readOnly ?? false, false)
+  const tp = otop.fields.find((f) => f.key === 'non_otop_reasons')!.columns!.find((c) => c.key === 'tp_breakup')!
+  assert.ok(!tp.options!.includes('Source Selection Delay'))
   const pic = otop.fields.find((f) => f.key === 'otop_check')!.columns!.find((c) => c.key === 'pic_status')!
   assert.equal(pic.enteredBy, 'PIC')
   assert.deepEqual(pic.options, ['OTOP', 'Non-OTOP'])
   const keys = otop.fields.map((f) => f.key)
-  assert.equal(keys[keys.length - 1], 'machine_installation_date')
+  assert.equal(keys[keys.length - 1], 'deviation_approval_status')
   assert.ok(keys.indexOf('deviation_raised') < keys.indexOf('e_doc_number'))
   assert.equal(otop.deviation!.raisedField, 'deviation_raised')
 })

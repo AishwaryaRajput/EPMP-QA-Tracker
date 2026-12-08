@@ -891,6 +891,8 @@ export interface FieldChangeEvent {
   from: any
   to: any
   roles: PersonaId[]
+  /** First entry of the value (NotifyOnChange.onEntry), not a change. */
+  entered?: boolean
 }
 /** Notify-on-change fields whose saved value is replaced by a different one (the first save never counts). */
 export function detectNotifyChanges(def: Pick<ActivityDefinition, 'fields'>, before: Record<string, any> | undefined, after: Record<string, any>): FieldChangeEvent[] {
@@ -900,6 +902,7 @@ export function detectNotifyChanges(def: Pick<ActivityDefinition, 'fields'>, bef
     if (!f.notifyOnChange) continue
     const a = before[f.key]
     const b = after[f.key]
+    if (isBlank(a) && f.notifyOnChange.onEntry && !isBlank(b)) { out.push({ field: f, from: a, to: b, roles: f.notifyOnChange.roles, entered: true }); continue }
     if (isBlank(a) || JSON.stringify(a) === JSON.stringify(b)) continue
     out.push({ field: f, from: a, to: b, roles: f.notifyOnChange.roles })
   }
