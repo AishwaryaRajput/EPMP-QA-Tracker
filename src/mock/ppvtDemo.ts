@@ -100,8 +100,8 @@ const measureCols = (): TableColumn[] => [
   // PPVT 30 Nov sheet, col G: Done / Not Done, derived from the OK / NG statuses (no one picks it).
   { key: 'ppvt_status', label: 'PPVT Status', type: 'dropdown', options: ['Done', 'Not Done'], enteredBy: 'System',
     calc: { rules: [{ when: AND(filled(F('capacity_status')), filled(F('quality_status'))), value: val('Done') }], else: val('Not Done') } },
-  // Col H: the PPVT target date.
-  { key: 'ppvt_target_date', label: 'PPVT Target Date', type: 'date', required: true },
+  // Col H: the date the PPVT was actually done (client, Dec 8: actual, not target).
+  { key: 'ppvt_actual_date', label: 'PPVT Actual Date', type: 'date', required: true },
   // Blank until the capacity observed is in (not NG before anything is measured).
   { key: 'capacity_status', label: 'Capacity Status', type: 'dropdown', options: ['NG', 'OK'], enteredBy: 'System', calc: formula('IFS({capacity_observed} = "", "", {capacity_observed} < {total_volume}, "NG", "OK")') },
   { key: 'quality_status', label: 'Quality Status', type: 'dropdown', options: OK_NG, required: true },

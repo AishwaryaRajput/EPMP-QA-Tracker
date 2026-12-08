@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 153)
+  assert.equal(STORE_VERSION, 154)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1142,14 +1142,14 @@ t('PPVT Confirmation (client, Dec 2): Total / Capacity / Overall per row; scope 
     x = evaluateCalculatedFields(def, x, part, undefined)
     return { x, st: st.map((f) => f.key).sort() }
   }
-  const pv = { current_volume: 675, other_volume: 100, capacity_observed: 600, ppvt_target_date: '2026-10-08', quality_status: 'NG' }
+  const pv = { current_volume: 675, other_volume: 100, capacity_observed: 600, ppvt_actual_date: '2026-10-08', quality_status: 'NG' }
   const row = (r: any) => save({ vendor_ppvt: [r] }).x.vendor_ppvt[0]
   assert.deepEqual(['total_volume', 'capacity_status', 'overall_status', 'shortage'].map((k) => row(pv)[k]), [775, 'NG', 'Both NG', -175])
   assert.equal(row({ ...pv, capacity_observed: 800 }).overall_status, 'Quality NG')
   assert.equal(row({ ...pv, quality_status: 'OK' }).overall_status, 'Capacity NG')
   assert.equal(row({ ...pv, capacity_observed: 800, quality_status: 'OK' }).overall_status, 'OK')
   assert.equal(def.fields.find((f) => f.key === 'scope')!.mandatory, true, 'the PIC marks the scope')
-  const ok = { current_volume: 500, capacity_observed: 600, ppvt_target_date: '2026-10-01', quality_status: 'OK' }
+  const ok = { current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }
   const ng = { ...ok, capacity_observed: 400 }
   const run = (v: any, m: any, req?: string) => save({ scope: 'MSIL scope', vendor_ppvt: [v], msil_ppvt: [m], msil_requirement: [req ? { requirement: req } : {}] })
   const vrun = (v: any, req?: string) => save({ scope: 'Vendor scope', vendor_ppvt: [v], msil_requirement: [req ? { requirement: req } : {}] })
@@ -1202,7 +1202,7 @@ t('PPVT Confirmation (client, Dec 2): Total / Capacity / Overall per row; scope 
   assert.deepEqual(['current_status', 'ng_case_status', 'pending_target_date'].map((k) => req.columns!.find((c) => c.key === k)!.enteredBy), ['PIC', 'PIC', 'Vendor'])
   const vp = def.fields.find((f) => f.key === 'vendor_ppvt')!
   assert.deepEqual(row({ ...pv }).ppvt_status, 'Done')
-  assert.equal(vp.columns!.find((c) => c.key === 'ppvt_target_date')!.label, 'PPVT Target Date')
+  assert.equal(vp.columns!.find((c) => c.key === 'ppvt_actual_date')!.label, 'PPVT Actual Date')
   // NG case left Open by the PIC: the vendor owes its target date (form goes back to the vendor); Closed: nothing owed.
   const owed = (st: string) => save({ scope: 'Vendor scope', vendor_ppvt: [{ ...pv, capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10', quality_issue: 'q', quality_action_plan: 'z', rejection_pct: 5, quality_target_date: '2026-11-10' }], msil_requirement: [{ requirement: 'OK As It Is', current_status: 'Verified', ng_case_status: st }] }).x.pending_dates_owed
   assert.equal(owed('Open'), 1)
@@ -2276,7 +2276,7 @@ t('PPVT (Dec 7): only the PIC starts a new round (scope + Re-PPVT / Counter Meas
     x = evaluateCalculatedFields(def, x, part, undefined)
     return { x, st: st.map((f) => f.key).sort() }
   }
-  const ok = { current_volume: 500, capacity_observed: 600, ppvt_target_date: '2026-10-01', quality_status: 'OK' }
+  const ok = { current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }
   const capNg = { ...ok, capacity_observed: 400 }
   const planned = { ...capNg, capacity_action_plan: 'Second shift', capacity_target_date: '2026-11-10' }
   const closed = { ...planned, capacity_action_status: 'Closed', capacity_closure_remarks: 'Done', capacity_closed_on: '2026-11-05' }
@@ -2331,7 +2331,7 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
   const { sendBackDue, earlierRowOpen, validateSave } = await import('../src/engine')
   const vp = def.fields.find((f) => f.key === 'vendor_ppvt')!
-  const base = { current_volume: 500, capacity_observed: 440, ppvt_target_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10' }
+  const base = { current_volume: 500, capacity_observed: 440, ppvt_actual_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10' }
   const calc = (r: any, today: string) => evaluateCalculatedFields(def, { scope: 'Vendor scope', vendor_ppvt: [r] }, part, undefined, today, { today })
   const state = (r: any, today: string) => calc(r, today).vendor_ppvt[0].capacity_action_state
   assert.equal(state(base, '2026-11-05'), 'Open', 'before the target date')
@@ -2361,7 +2361,7 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   assert.equal(calc(base, '2026-11-05').action_status, 'Open')
   assert.equal(v1.action_status, 'Delayed')
   assert.equal(calc({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-12', capacity_delay_reason: 'Others', capacity_delay_remark: 'z' }, '2026-11-20').action_status, 'All closed')
-  assert.equal(calc({ current_volume: 500, capacity_observed: 600, ppvt_target_date: '2026-10-01', quality_status: 'OK' }, '2026-11-20').action_status, undefined, 'no action asked: blank')
+  assert.equal(calc({ current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }, '2026-11-20').action_status, undefined, 'no action asked: blank')
   const as = def.fields.find((f) => f.key === 'action_status')!
   assert.deepEqual([as.showInPartList, as.notifyOnChange?.roles], [true, ['PIC']])
 })
@@ -2378,7 +2378,7 @@ t('PPVT: C/M categories are the PIC\'s (hidden from the vendor); the MSIL PPVT a
     for (const f of st) x[f.key] = [...(x[f.key] ?? []), newRowFor(f, 'System', x)]
     return { x: evaluateCalculatedFields(def, x, part, undefined), st: st.map((f) => f.key).sort() }
   }
-  const ok = { current_volume: 500, capacity_observed: 600, ppvt_target_date: '2026-10-01', quality_status: 'OK' }
+  const ok = { current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }
   const qng = { ...ok, quality_status: 'NG' }
   const cng = { ...ok, capacity_observed: 400 }
   const mp = def.fields.find((f) => f.key === 'msil_ppvt')!
@@ -2412,7 +2412,7 @@ t('PPVT: once submitted, the vendor\'s entries stay as submitted; only cells not
   const { stampSubmittedCells, cellSubmitted } = await import('../src/engine')
   const vp = def.fields.find((f) => f.key === 'vendor_ppvt')!
   assert.equal(vp.lockSubmittedCells, true)
-  const r = { current_volume: 500, capacity_observed: 440, ppvt_target_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10', capacity_cm_category: 'PIC value' }
+  const r = { current_volume: 500, capacity_observed: 440, ppvt_actual_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10', capacity_cm_category: 'PIC value' }
   const sent = stampSubmittedCells(def, { vendor_ppvt: [r] }, 'Vendor').vendor_ppvt[0]
   assert.ok(sent._sent.includes('capacity_action_plan') && sent._sent.includes('current_volume'))
   assert.ok(!sent._sent.includes('capacity_cm_category'), 'the PIC\'s cells are not the vendor\'s')
@@ -2438,7 +2438,7 @@ t('PPVT: an action\'s Closed On date is the day the vendor marks it Closed (writ
   const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
   const c = def.fields.find((f) => f.key === 'vendor_ppvt')!.columns!.find((x) => x.key === 'capacity_closed_on')!
   assert.equal(c.enteredBy, 'System')
-  const base = { current_volume: 500, capacity_observed: 440, ppvt_target_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10' }
+  const base = { current_volume: 500, capacity_observed: 440, ppvt_actual_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10' }
   const at = (r: any, today: string) => evaluateCalculatedFields(def, { scope: 'Vendor scope', vendor_ppvt: [r] }, part, undefined, today, { today }).vendor_ppvt[0]
   assert.equal(at(base, '2026-11-08').capacity_closed_on, undefined, 'open: no date')
   const closed = at({ ...base, capacity_action_status: 'Closed' }, '2026-11-08')
