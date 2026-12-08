@@ -449,10 +449,11 @@ const PP11: PpFieldSpec[] = [
     cols: [
       { key: 'target_date', label: 'Inspection target date', type: 'date', enteredBy: 'System', calc: fromField('inspection_target_date') },
       { key: 'vendor_date', label: 'Vendor', group: 'Actual inspection date', type: 'date', enteredBy: 'Vendor', required: true },
-      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual inspection date', type: 'date', enteredBy: 'PIC', requiredRule: filled(F('msil_status')) },
+      // The PIC's date and status open once the vendor's actual inspection date is in (client, Dec 8, as OTOP), unless already given.
+      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual inspection date', type: 'date', enteredBy: 'PIC', requiredRule: filled(F('msil_status')), lockRule: AND(blank(F('vendor_date')), blank(F('msil_date'))), lockMessage: 'Opens once the vendor gives the actual inspection date.' },
       { key: 'ecn', label: 'ECN against which the part was checked', type: 'text', enteredBy: 'Vendor', required: true },
       { key: 'vendor_status', label: 'Vendor', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'Vendor', required: true },
-      { key: 'msil_status', label: 'PIC (MSIL)', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'PIC', requiredRule: filled(F('msil_date')) },
+      { key: 'msil_status', label: 'PIC (MSIL)', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'PIC', requiredRule: filled(F('msil_date')), lockRule: AND(blank(F('vendor_date')), blank(F('msil_status'))), lockMessage: 'Opens once the vendor gives the actual inspection date.' },
       // SAP's Y / N, shown as Yes / No.
       { key: 'evidence', label: 'Evidence in SAP', type: 'text', enteredBy: 'System', calc: { rules: [{ when: eq(F('evidence_attachment'), K('Y')), value: val('Yes') }, { when: eq(F('evidence_attachment'), K('N')), value: val('No') }], else: val('') } },
       // Evidence can also be uploaded in the first round; it is needed once the vendor has inspected and SAP has none.
@@ -519,6 +520,8 @@ const PP11: PpFieldSpec[] = [
     // Starting re-inspection n carries round n's open points into round n + 1 for their closure.
     // A new timeline accepted opens it; points given a new timeline later join it; its target = the latest of them.
     nextRow: { when: REINSPECTION_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'ng_rows', roundColumn: 'round', when: INSP_LIVE.READY, keep: ['point_no', 'raised_by', 'cat', 'obs'], fromColumn: 'carried', copy: liveCopy('date'), join: true, hostTarget: { column: 'target_date', from: 'pt_due' }, ...INSP_LIVE.carryLive,
+      // Copies follow the point's category and observation if the vendor corrects them later (client, Dec 8, as OTOP).
+      sync: [...INSP_LIVE.carryLive.sync, { to: 'cat', from: 'cat' }, { to: 'obs', from: 'obs' }],
       // The re-inspection's actual date is the system's: the latest "Closed on" of its points, once each is closed or moved on (client, Dec 8, as OTOP).
       hostLatest: { column: 'vendor_date', from: 'closed_on', when: AND(INSP_LIVE.VENDOR_CLOSED, ne(F('pic_judgment'), K('Reject'))), flag: 'round_done' } } },
     // An earlier round's re-inspection stays open until its actual date (and what else it asks) is in — needed to close that round.

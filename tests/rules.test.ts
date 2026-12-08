@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 173)
+  assert.equal(STORE_VERSION, 174)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2543,4 +2543,15 @@ t('Process audit (client, Dec 8): an unfinished observation stays with the vendo
   const colC = f.columns!.find((c) => c.key === 'pic_closure_decision')!
   const { isRowHeld } = await import('../src/engine/rowReview')
   assert.equal(isRowHeld(rv, [open], open), true, 'after Open: waits for the vendor'); void colC
+})
+
+t('Part inspection (client, Dec 8, as OTOP): the PIC\'s inspection date and status open once the vendor\'s actual inspection date is in', () => {
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const fi = def.fields.find((f) => f.key === 'first_inspection')!
+  const rule = rowRuleFor(def, {}, {})
+  for (const k of ['msil_date', 'msil_status']) {
+    const c = fi.columns!.find((x) => x.key === k)!
+    assert.equal(rule(c.lockRule!, {}), true, `${k}: locked without the vendor's date`)
+    assert.equal(rule(c.lockRule!, { vendor_date: '2026-11-01' }), false, `${k}: open once the vendor's date is in`)
+  }
 })
