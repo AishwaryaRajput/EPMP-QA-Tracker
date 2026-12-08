@@ -47,7 +47,7 @@ export function otopShowcaseCases(def: ActivityDefinition, part: PartRecord | un
   const onPlan = { otop_planned_start_date: d(-40), otop_planned_end_date: d(-10), otop_check: [{}] }
   const beyond = { otop_planned_start_date: d(-30), otop_planned_end_date: addDays(mrd, 10), otop_check: [{ pic_status: 'Non-OTOP', pic_reverify_date: d(-2) }] }
   const point = (extraCells: Record<string, any> = {}) => ({
-    round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: 'Tool Not Ready',
+    round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: 'Tool Not Ready', nonotop_reason: ['Machine/Facility Delay'],
     detail: 'Die trial NG: 2 dimensions out on the flange; die correction needed.', action_plan: 'Die correction and re-trial with CMM report', revised_otop_date: d(12), ...extraCells
   })
 

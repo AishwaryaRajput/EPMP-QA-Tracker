@@ -285,7 +285,7 @@ t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; th
   const rv = tbl.rowReview!
   const pic = (r: any, d: string) => decideRow(tbl, r, 'PIC', { pic_decision: d, ...(d === 'Reject' ? { pic_remark: 'no' } : {}) }).row!
   const join = (v: Record<string, any>, t = today) => calc(joinRows(def, v, { ...extra, today: t }), t)
-  const p1 = { round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: 'Tool Not Ready', detail: 'x', action_plan: 'rework die', revised_otop_date: '2026-11-26' }
+  const p1 = { round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: 'Tool Not Ready', nonotop_reason: ['Machine/Facility Delay'], detail: 'x', action_plan: 'rework die', revised_otop_date: '2026-11-26' }
   const start = { otop_check: [{ pic_status: 'Non-OTOP' }] }
   // 1. Sent, not decided yet: round 2 opens at once.
   const s1 = calc(startReview(def, { ...start, non_otop_reasons: [p1] }))
@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 174)
+  assert.equal(STORE_VERSION, 175)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -974,7 +974,7 @@ t('Part inspection (client, Dec 8): the first inspection stays as submitted, als
 })
 t('OTOP: Non-OTOP reasons per round — round and "raised by" by the system, action plan and revised OTOP date by the vendor, the PIC Accept / Reject each', () => {
   const f = otop.fields.find((x) => x.key === 'non_otop_reasons')!
-  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'due_to_ecn', 'breakup', 'detail', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'pic_judgment', 'plan_ok', 'plan_src', 'otop_overdue_row', 'decide_ok', 'overdue_reason', 'action_plan', 'revised_otop_date', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'due_to_ecn', 'breakup', 'nonotop_reason', 'detail', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'pic_judgment', 'plan_ok', 'plan_src', 'otop_overdue_row', 'decide_ok', 'overdue_reason', 'action_plan', 'revised_otop_date', 'pic_decision', 'pic_remark'])
   assert.equal(f.groupRowsBy, 'round')
   assert.equal(f.rowReview!.reviewerAddsRows, true)
   assert.equal(f.columns!.find((c) => c.key === 'action_plan')!.enteredBy, 'Vendor')

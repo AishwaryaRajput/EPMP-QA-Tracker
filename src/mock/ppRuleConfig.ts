@@ -769,7 +769,7 @@ const MPP1: PpFieldSpec[] = [
   { k: 'otop_tool_points', l: 'Points: Tool Not Ready', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('non_otop_reasons', AND(blank(F('carried')), eq(F('breakup'), K(TOOL_NR)))) },
   { k: 'otop_process_points', l: 'Points: Process Not Ready', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('non_otop_reasons', AND(blank(F('carried')), eq(F('breakup'), K(PROCESS_NR)))) },
   {
-    k: 'otop_nonotop_reason', l: 'Non-OTOP reason', t: 'dropdown', o: [TOOL_NR, PROCESS_NR, TP_NOT_READY], by: 'System', src: 'calculated', vendor: true, list: true, dash: true, section: O2,
+    k: 'otop_nonotop_reason', l: 'Overall Non-OTOP breakup', t: 'dropdown', o: [TOOL_NR, PROCESS_NR, TP_NOT_READY], by: 'System', src: 'calculated', vendor: true, list: true, dash: true, section: O2,
     frules: [{ when: OR(isNonOtop, filled(F('non_otop_reasons'))), action: 'show' }],
     calc: { rules: [
       { when: AND(gt(F('otop_tool_points'), K(0)), gt(F('otop_process_points'), K(0))), value: val(TP_NOT_READY) },
@@ -860,6 +860,8 @@ const MPP1: PpFieldSpec[] = [
       { key: 'due_to_ecn', label: 'Due to ECN', type: 'dropdown', options: ['Y', 'N'], enteredBy: 'Vendor', required: true, lockRule: CARRIED_ROW },
       // Client, Dec 8: two options per point; the form's Non-OTOP reason says Tool, Process, or both (otop_nonotop_reason).
       { key: 'breakup', label: 'Non-OTOP breakup', type: 'dropdown', options: [TOOL_NR, PROCESS_NR], required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
+      // Client, Dec 9: the reason(s) behind the breakup, several may apply.
+      { key: 'nonotop_reason', label: 'Non-OTOP reason', type: 'multiSelect', options: ['Process Maturation Delay', 'Software Readiness', 'Machine/Facility Delay'], required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       { key: 'detail', label: 'Non-OTOP details', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       ...otopClosureCols(),
       { key: 'overdue_reason', label: 'Reason for delay (revised OTOP date passed)', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: OTOP_OVERDUE, requiredRule: OTOP_OVERDUE },
@@ -887,11 +889,11 @@ const MPP1: PpFieldSpec[] = [
     k: 'otop_revised', l: 'Revised OTOP date', t: 'table', by: 'Vendor', val: true, maxRows: 1, lockEarlierRows: true, alwaysEditable: true, rowNoun: 'revised OTOP date', section: O2, vendor: true,
     showUnderGroupsOf: 'non_otop_reasons', groupOffset: 1,
     groupTitles: { first: 'OTOP check', next: 'OTOP check' },
-    nextRow: { when: OTOP_REVISED_DUE, keepWhile: gt(F('otop_prev_round_ready'), K(0)), carry: { table: 'non_otop_reasons', roundColumn: 'round', when: OTOP_READY, keep: ['point_no', 'raised_by', 'due_to_ecn', 'breakup', 'detail'], fromColumn: 'carried', copy: liveCopy('revised_otop_date'), join: true, hostTarget: { column: 'due_date', from: 'pt_due' },
+    nextRow: { when: OTOP_REVISED_DUE, keepWhile: gt(F('otop_prev_round_ready'), K(0)), carry: { table: 'non_otop_reasons', roundColumn: 'round', when: OTOP_READY, keep: ['point_no', 'raised_by', 'due_to_ecn', 'breakup', 'nonotop_reason', 'detail'], fromColumn: 'carried', copy: liveCopy('revised_otop_date'), join: true, hostTarget: { column: 'due_date', from: 'pt_due' },
       // The copy knows whether MSIL has accepted the plan it carries; a rejected plan takes the copy (and any closure on it) back.
       ...OTOP_LIVE.carryLive,
       // … and follows the point's breakup if the vendor corrects it after the copy was made (client, Dec 8).
-      sync: [...OTOP_LIVE.carryLive.sync, { to: 'breakup', from: 'breakup' }],
+      sync: [...OTOP_LIVE.carryLive.sync, { to: 'breakup', from: 'breakup' }, { to: 'nonotop_reason', from: 'nonotop_reason' }],
       // The round's OTOP actual end = the latest "Closed on" of its points, once each is closed or moved on (client, Dec 8).
       hostLatest: { column: 'actual_end', from: 'closed_on', when: AND(OTOP_VENDOR_CLOSED, ne(F('pic_judgment'), K('Reject'))), flag: 'round_done' } } },
     earlierRowsOpenUntilDone: true,
@@ -968,8 +970,8 @@ export const MPP1_CONFIG: PpActivityConfig = {
     {
       id: 'otop-3', name: '3 · Plan beyond MRD → Non-OTOP round 1; reason closed in round 2 on 27 Nov (its OTOP actual end, by the system) within MRD → OTOP, closed', mrd: '2026-12-15', today: '2026-11-30',
       input: { otop_planned_start_date: '2026-11-01', otop_planned_end_date: '2026-12-20', non_otop_reasons: [
-        { round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: PROCESS_NR, detail: 'PLC program late', action_plan: 'Vendor SW team on site', revised_otop_date: '2026-11-28', pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' },
-        { round: 2, point_no: 1, carried: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: PROCESS_NR, detail: 'PLC program late', pt_first_due: '2026-11-28', pt_due: '2026-11-28', plan_ok: 'Accept', vendor_judgment: 'Closed', vendor_closure: 'PLC program loaded, trial OK', closed_on: '2026-11-27', pic_decision: 'Accept', pic_judgment: 'Accept', _stage: 1, _outcome: 'Accepted' }
+        { round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: PROCESS_NR, nonotop_reason: ['Software Readiness'], detail: 'PLC program late', action_plan: 'Vendor SW team on site', revised_otop_date: '2026-11-28', pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' },
+        { round: 2, point_no: 1, carried: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: PROCESS_NR, nonotop_reason: ['Software Readiness'], detail: 'PLC program late', pt_first_due: '2026-11-28', pt_due: '2026-11-28', plan_ok: 'Accept', vendor_judgment: 'Closed', vendor_closure: 'PLC program loaded, trial OK', closed_on: '2026-11-27', pic_decision: 'Accept', pic_judgment: 'Accept', _stage: 1, _outcome: 'Accepted' }
       ], otop_revised: [{ due_date: '2026-11-28', actual_end: '2026-11-27', round_done: 'Yes' }] },
       expect: { values: { otop_status: 'OTOP', otop_case_status: 'Closed' }, deviation: false, hidden: ['otop_delay_reason', 'e_doc_number'] }
     },
@@ -986,8 +988,8 @@ export const MPP1_CONFIG: PpActivityConfig = {
     {
       id: 'otop-5', name: '5 · System OTOP, PIC turns it Non-OTOP (own reason) → closed in round 2 within MRD (OTOP actual end by the system) → OTOP', mrd: '2026-12-15', today: '2026-11-30',
       input: { otop_planned_start_date: '2026-10-20', otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-10-21', otop_actual_end_date: '2026-11-08', otop_check: [{ pic_status: 'Non-OTOP' }], non_otop_reasons: [
-        { round: 1, point_no: 1, raised_by: 'PIC', due_to_ecn: 'N', breakup: 'Process Not Ready', detail: 'Poka-yoke not working', action_plan: 'New sensor', revised_otop_date: '2026-11-20', pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' },
-        { round: 2, point_no: 1, carried: 1, raised_by: 'PIC', due_to_ecn: 'N', breakup: 'Process Not Ready', detail: 'Poka-yoke not working', pt_first_due: '2026-11-20', pt_due: '2026-11-20', plan_ok: 'Accept', vendor_judgment: 'Closed', vendor_closure: 'New sensor fitted', closed_on: '2026-11-19', pic_decision: 'Accept', pic_judgment: 'Accept', _stage: 1, _outcome: 'Accepted' }
+        { round: 1, point_no: 1, raised_by: 'PIC', due_to_ecn: 'N', breakup: 'Process Not Ready', nonotop_reason: ['Process Maturation Delay'], detail: 'Poka-yoke not working', action_plan: 'New sensor', revised_otop_date: '2026-11-20', pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' },
+        { round: 2, point_no: 1, carried: 1, raised_by: 'PIC', due_to_ecn: 'N', breakup: 'Process Not Ready', nonotop_reason: ['Process Maturation Delay'], detail: 'Poka-yoke not working', pt_first_due: '2026-11-20', pt_due: '2026-11-20', plan_ok: 'Accept', vendor_judgment: 'Closed', vendor_closure: 'New sensor fitted', closed_on: '2026-11-19', pic_decision: 'Accept', pic_judgment: 'Accept', _stage: 1, _outcome: 'Accepted' }
       ], otop_revised: [{ due_date: '2026-11-20', actual_end: '2026-11-19', round_done: 'Yes' }] },
       expect: { values: { otop_status: 'OTOP', otop_case_status: 'Closed', 'otop_check.system_status': 'OTOP' }, deviation: false }
     },

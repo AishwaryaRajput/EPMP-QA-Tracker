@@ -1407,7 +1407,7 @@ function seedProcessAudit(entries: ActivityEntry[], parts: PartRecord[], actById
 // Dates follow each part's MPP MRD (m): the system target is m − 30; today is 15 Oct 2026 (no actual in the future).
 type OtopSample = { values: (m: string) => Record<string, any>; state: 'Draft' | 'Sent back'; note: string; sentBack?: string }
 const otopPlan = (m: string, end = -32) => ({ otop_planned_start_date: addDays(m, -55), otop_planned_end_date: addDays(m, end), otop_check: [{}] })
-const vendorReason = (m: string, extra: Record<string, any> = {}) => ({ round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: 'Tool Not Ready', detail: 'Die trial NG: dimension out on 2 points; rework of the die needed.', action_plan: 'Die correction and re-trial', revised_otop_date: addDays(m, -6), ...extra })
+const vendorReason = (m: string, extra: Record<string, any> = {}) => ({ round: 1, point_no: 1, raised_by: 'Vendor', due_to_ecn: 'N', breakup: 'Tool Not Ready', nonotop_reason: ['Machine/Facility Delay'], detail: 'Die trial NG: dimension out on 2 points; rework of the die needed.', action_plan: 'Die correction and re-trial', revised_otop_date: addDays(m, -6), ...extra })
 const OTOP_VENDOR_SAMPLES: OtopSample[] = [
   { values: () => ({}), state: 'Draft', note: 'not started: plan to give' },
   { values: () => ({}), state: 'Draft', note: 'not started: plan to give' },
@@ -1420,7 +1420,7 @@ const OTOP_VENDOR_SAMPLES: OtopSample[] = [
   { values: (m) => otopPlan(m, 12), state: 'Draft', note: 'plan beyond MRD (Non-OTOP): reasons to give' },
   { values: (m) => ({ ...otopPlan(m, 12), non_otop_reasons: [vendorReason(m)] }), state: 'Draft', note: 'Non-OTOP reason with plan, to send to MSIL' },
   // The PIC raised a reason: the vendor owes its plan and revised OTOP date.
-  { values: (m) => ({ ...otopPlan(m, 12), non_otop_reasons: [{ round: 1, point_no: 1, raised_by: 'PIC', due_to_ecn: 'N', breakup: 'Process Not Ready', detail: 'Cycle time 48 s against 40 s target at the welding station.' }] }), state: 'Sent back', note: 'PIC raised a Non-OTOP reason: plan to give', sentBack: 'Non-OTOP: give the action plan and revised OTOP date for the reason raised by MSIL.' },
+  { values: (m) => ({ ...otopPlan(m, 12), non_otop_reasons: [{ round: 1, point_no: 1, raised_by: 'PIC', due_to_ecn: 'N', breakup: 'Process Not Ready', nonotop_reason: ['Process Maturation Delay'], detail: 'Cycle time 48 s against 40 s target at the welding station.' }] }), state: 'Sent back', note: 'PIC raised a Non-OTOP reason: plan to give', sentBack: 'Non-OTOP: give the action plan and revised OTOP date for the reason raised by MSIL.' },
   // The PIC rejected the vendor's plan: back to the vendor with the PIC's remark.
   { values: (m) => ({ ...otopPlan(m, 12), non_otop_reasons: [vendorReason(m, { revised_otop_date: addDays(m, 4), pic_remark: 'Revised date is after the MRD: bring it within MPP MRD.', _stage: -1, _note: { by: 'PIC', text: 'Revised date is after the MRD: bring it within MPP MRD.' }, _log: [{ at: '2026-10-10T10:00:00Z', by: 'Vendor', action: 'Sent' }, { at: '2026-10-12T09:30:00Z', by: 'PIC', action: 'Reject', text: 'Revised date is after the MRD: bring it within MPP MRD.', to: 'Vendor' }] })] }), state: 'Sent back', note: 'Non-OTOP plan rejected by MSIL: revise it', sentBack: 'Revised date is after the MRD: bring it within MPP MRD.' }
 ]
