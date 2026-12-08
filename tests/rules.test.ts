@@ -181,7 +181,7 @@ t('delay reason (round 1): shown + mandatory for a slip within MRD (actual > pla
 t('Non-OT reasons: reason, remark, action plan and target date per row; round and "raised by" by the system; PIC ✓ / ✕ per row', async () => {
   const { newRowFor } = await import('../src/engine')
   const f = fieldOf('non_ot_rows')
-  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'reason', 'remark', 'pt_status', 'pt_first_due', 'pt_due', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment', 'action_plan', 'target_date', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'reason', 'remark', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment', 'action_plan', 'target_date', 'pic_decision', 'pic_remark'])
   assert.deepEqual(f.columns!.find((c) => c.key === 'pic_decision')!.options, ['Accept', 'Reject'])
   assert.equal(f.groupRowsBy, 'round')
   assert.equal(f.rowReview!.reviewerAddsRows, true)
@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 151)
+  assert.equal(STORE_VERSION, 152)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],

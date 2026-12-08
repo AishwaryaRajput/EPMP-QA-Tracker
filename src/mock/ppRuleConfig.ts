@@ -487,8 +487,9 @@ const PP9: PpFieldSpec[] = [
       { key: 'raised_by', label: 'Raised by', type: 'text', enteredBy: 'System', autoFill: { from: 'author' } },
       { key: 'reason', label: 'Non-OT reason', type: 'dropdown', optionsFrom: 'non-ot-reasons', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       { key: 'remark', label: 'Remark', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
-      ...closureCols(),
-      { key: 'action_plan', label: 'Action plan', type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
+      // The action plan the point carries (the one MSIL accepted), shown on each later round — client, Dec 8.
+      ...closureCols().flatMap((c) => (c.key === 'vendor_closure' ? [{ key: 'pt_plan', label: 'Vendor action plan', type: 'longText', enteredBy: 'System', showRule: CARRIED_ROW } as TableColumn, c] : [c])),
+      { key: 'action_plan', label: 'Action plan', altLabel: { when: CARRIED_ROW, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
       { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
       pointDecisionCol(NEEDS_PLAN_ROW),
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
@@ -515,7 +516,7 @@ const PP9: PpFieldSpec[] = [
     groupTitles: { first: 'OT check', next: 'OT check' },
     showUnderGroupsOf: 'non_ot_rows', groupOffset: 1,
     // Starting revised OT target date n carries round n's open reasons into round n + 1 for their closure.
-    nextRow: { when: REOT_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'non_ot_rows', roundColumn: 'round', when: READY_ROW('action_plan', 'target_date'), keep: ['point_no', 'raised_by', 'reason', 'remark'], fromColumn: 'carried', copy: liveCopy('target_date'), join: true, hostTarget: { column: 'due_date', from: 'pt_due' } } },
+    nextRow: { when: REOT_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'non_ot_rows', roundColumn: 'round', when: READY_ROW('action_plan', 'target_date'), keep: ['point_no', 'raised_by', 'reason', 'remark'], fromColumn: 'carried', copy: [...liveCopy('target_date'), { to: 'pt_plan', from: ['pt_plan', 'action_plan'] }], join: true, hostTarget: { column: 'due_date', from: 'pt_due' } } },
     // An earlier revised OT stays open until its actual date (and what else it asks) is in — needed to close that round.
     earlierRowsOpenUntilDone: true,
     cols: [
