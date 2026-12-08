@@ -499,6 +499,8 @@ const PP11: PpFieldSpec[] = [
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
+      // An action plan sent back goes again only once the vendor has changed it (client, Dec 8).
+      mustChangeOnResend: ['plan'],
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
       fillerEditsWhilePending: false
     },

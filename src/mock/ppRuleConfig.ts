@@ -503,6 +503,7 @@ const PP9: PpFieldSpec[] = [
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
+      mustChangeOnResend: ['action_plan'],
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
       fillerEditsWhilePending: true,
       // The vendor's plan and target date close the round at once; the PIC objects only if he disagrees.
@@ -858,6 +859,8 @@ const MPP1: PpFieldSpec[] = [
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
+      // An action plan sent back goes again only once the vendor has changed it (client, Dec 8).
+      mustChangeOnResend: ['action_plan'],
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
       fillerEditsWhilePending: false,
     }
