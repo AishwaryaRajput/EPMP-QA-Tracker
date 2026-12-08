@@ -11,7 +11,7 @@ import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
 import type { FieldDefinition, RowLogEntry, TableColumn } from '../domain'
-import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, isRequired, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
+import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, decisionOpen, isRequired, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
 
 export function usesTableRules(field: FieldDefinition): boolean {
   return !!field.rowReview
@@ -131,7 +131,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       if (visibleItems.length === 0) return (!rv || columnStage(rv, c.key) < 0) && !c.showWhen && !c.showRule && !c.fillAfterAccept && (!c.visibleTo || c.visibleTo.includes(persona as never))
       if (visibleItems.some(({ row }) => columnVisible(field, c, row, persona, rowRule))) return true
       const si = rv ? columnStage(rv, c.key) : -1
-      return si >= 0 && rv!.stages[si].role === persona && visibleItems.some(({ row }) => rowStage(row, rv!) === si)
+      return si >= 0 && rv!.stages[si].role === persona && visibleItems.some(({ row }) => decisionOpen(rv!, row, si))
     })
   }, [cols, groupColumn, visibleItems, field, persona, rv, rowRule])
 
@@ -201,7 +201,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     const v = r[c.key]
     if (!(v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))) return false
     const si = rv ? columnStage(rv, c.key) : -1
-    if (si >= 0 && rv!.stages[si].decisionColumn === c.key) return rowStage(r, rv!) === si
+    if (si >= 0 && rv!.stages[si].decisionColumn === c.key) return decisionOpen(rv!, r, si)
     // A required cell, or the one action the row asks of this person (e.g. "Mark closed").
     return isRequired(c, r, rowRule) || (c.type === 'dropdown' && c.options?.length === 1)
   }

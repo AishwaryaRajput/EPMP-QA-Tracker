@@ -57,6 +57,19 @@ export function rowStage(row: Row, rv: RowReview): number {
   return Math.min(s, rv.stages.length)
 }
 export const isRowClosed = (row: Row, rv: RowReview) => rowStage(row, rv) >= rv.stages.length
+/**
+ * Stage `i`'s decision can be given now: the row is at that stage, or (same go, client Dec 8) at the stage before it,
+ * decided by the same role, whose decision is being set to accept right now (e.g. the PIC accepts the action plan and
+ * closes the point together, once the vendor has marked it closed).
+ */
+export function decisionOpen(rv: RowReview, row: Row, i: number): boolean {
+  const s = rowStage(row, rv)
+  if (s === i) return true
+  if (s < 0 || i !== s + 1 || i >= rv.stages.length) return false
+  const prev = rv.stages[s], st = rv.stages[i]
+  if (prev.role !== st.role || String(row?.[prev.decisionColumn] ?? '') !== prev.acceptValue) return false
+  return !st.waitFor || matches(st.waitFor, row)
+}
 
 /**
  * The approval workflow of a reviewed table, per stage role: rows pending that role's decision, and rows that role sent
@@ -147,7 +160,7 @@ export function columnVisible(field: FieldDefinition, col: TableColumn, row: Row
   const rv = field.rowReview
   if (rv) {
     const i = columnStage(rv, col.key)
-    if (i >= 0 && rowStage(row, rv) < i && persona !== 'Admin' && rowStage(row, rv) >= 0) return false // that stage has not been reached yet
+    if (i >= 0 && rowStage(row, rv) < i && persona !== 'Admin' && rowStage(row, rv) >= 0 && !(persona === rv.stages[i].role && decisionOpen(rv, row, i))) return false // that stage has not been reached yet (unless decided in the same go)
   }
   return true
 }
@@ -173,7 +186,7 @@ export function cellEditable(field: FieldDefinition, col: TableColumn, row: Row,
   if (col.lockRule && rule && rule(col.lockRule, row)) return false
   const rv = field.rowReview
   const i = rv ? columnStage(rv, col.key) : -1
-  if (rv && i >= 0) return persona === rv.stages[i].role && (rowStage(row, rv) === i || (i === rv.stages.length - 1 && objectable(field, row, persona, rule)))
+  if (rv && i >= 0) return persona === rv.stages[i].role && (decisionOpen(rv, row, i) || (i === rv.stages.length - 1 && objectable(field, row, persona, rule)))
   if (col.autoFill) return false
   const owner = cellOwner(field, col, row)
   if (owner === 'System' || owner !== persona) return false
@@ -306,6 +319,16 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
     pushLog(row, entry)
     row._stage = i + 1
     if (i + 1 >= n) row._outcome = 'Accepted'
+    // The next stage decided in the same go (decisionOpen): apply it too.
+    if (i + 1 < n && rv.stages[i + 1].role === persona) {
+      const nx = rv.stages[i + 1]
+      const given = edits && !isBlank(edits[nx.decisionColumn]) ? edits : !isBlank(row[nx.decisionColumn]) ? row : undefined
+      if (given && (!nx.waitFor || matches(nx.waitFor, row))) {
+        const more = decideRow(field, row, persona, given, at)
+        if (more.row) return more
+        return { error: more.error }
+      }
+    }
     return { row }
   }
 
@@ -466,6 +489,9 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
       // goes to review only once the filler has given its part (e.g. the vendor's action plan), never on the
       // reviewer's own submit.
       if (rv.reviewerAddsRows && fillerCols.length && fillerCols.every((c) => isBlank(r[c.key]))) return r
+      // Rows sent one by one (RowReview.sendEachRow, e.g. Process audit): a row not complete yet stays with its filler
+      // (client, Dec 8: the PIC is never asked to decide a plan without its target date); it goes once it is filled.
+      if (rv.sendEachRow && fillerCols.some((c) => isRequired(c, r) && isBlank(r[c.key]))) return r
       const o: Row = submitLate(f, { ...r, _stage: 0 }, at)
       for (const st of rv.stages) for (const k of stageColumnKeys(st)) delete o[k]
       const again = rowLog(r).length > 0 || !!r._note

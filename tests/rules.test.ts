@@ -2500,3 +2500,22 @@ t('Process Audit: link to the SAP defect report — latest 10 defects of the sam
   assert.equal(out.rows[0]._id, 'N13', 'each record keeps its notification number as its id (for marks and added observations)')
   assert.equal(sapViewRecords(f.sapView!, { partName: 'Unknown' }, { columns: SAP_DEFECT_COLUMNS, rows }).total, 0)
 })
+
+t('Process audit (client, Dec 8): an unfinished observation stays with the vendor on Submit; the PIC accepts the plan and closes the point in one go', async () => {
+  const { startReview, decideRow, decisionOpen, cellEditable } = await import('../src/engine/rowReview')
+  const a = act('mpp-5')
+  const f = a.fields.find((x) => x.key === 'ng_observations')!
+  const rv = f.rowReview!
+  const done = { point_no: 1, observation: 'o1', action_plan: 'PLAN 1', target_date: '2026-10-09', action_status: 'Closed', closure_remarks: 'CLOSED' }
+  const half = { point_no: 2, observation: 'o2', action_plan: 'PLAN 2' }
+  const sent = startReview(a, { ng_observations: [done, half] }).ng_observations
+  assert.deepEqual(sent.map((r: any) => r._stage ?? -1), [0, -1], 'only the finished observation goes to the PIC')
+  const r0 = { ...sent[0], pic_decision: 'Accept' }
+  assert.equal(decisionOpen(rv, r0, 1), true, 'closure decision open once the plan is being accepted')
+  assert.equal(decisionOpen(rv, { ...sent[0], pic_decision: 'Reject' }, 1), false)
+  assert.equal(cellEditable(f, f.columns!.find((c) => c.key === 'pic_closure_decision')!, r0, 'PIC', 'Submitted'), true)
+  const out = decideRow(f, sent[0], 'PIC', { ...r0, pic_closure_decision: 'Accept' }).row!
+  assert.deepEqual([out._stage, out._outcome], [2, 'Accepted'], 'plan and closure decided together')
+  const planOnly = decideRow(f, sent[0], 'PIC', r0).row!
+  assert.equal(planOnly._stage, 1, 'no closure decision given: only the plan is decided')
+})

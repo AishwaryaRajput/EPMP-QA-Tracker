@@ -490,8 +490,13 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
    * the form, as after any submit (nothing on the form itself changes to show it went).
    */
   function submitUpdate() {
+    // Unfinished rows of a table sent row by row stay with the vendor (they go once filled): say which.
+    const kept = reviewFields(activity).filter((f) => f.rowReview?.sendEachRow).flatMap((f) => {
+      const rows: Record<string, any>[] = Array.isArray(localValues[f.key]) ? localValues[f.key] : []
+      return missingRequiredCells(f, rows.filter((r) => rowStage(r, f.rowReview!) < 0), currentPersona, entry?.validationState, rowRuleFor(activity, localValues, extra))
+    })
     if (!handleSave(true)) return
-    toast(`${activity.name} · ${partNo}: submitted to MSIL.`)
+    toast(`${activity.name} · ${partNo}: submitted to MSIL.${kept.length ? ` Kept with you until filled: ${kept.join('; ')}.` : ''}`)
     onClose()
   }
   /** Sends the review loops this role fills with the form (GroupReview.separateSubmit off) to their reviewer. */
@@ -532,6 +537,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     if (blocking) return blocking.message
     for (const f of reviewFields(activity)) {
       if (conditionalState[f.key]?.visible === false) continue
+      // Rows sent one by one (e.g. Process audit): an unfinished row stays with its filler and does not hold up the rest.
+      if (f.rowReview?.sendEachRow) continue
       const miss = missingRequiredCells(f, localValues[f.key] ?? [], currentPersona, entry?.validationState, rowRuleFor(activity, localValues, extra))
       if (miss.length) return miss[0]
     }
@@ -1740,7 +1747,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 if (resend.length > 0) return <Button variant="primary" size="sm" onClick={() => handleSave()}>Submit to {resend[0].reviewerRole}</Button>
                 // The vendor adding to a form that is already with MSIL (e.g. the next date of a staged entry): it is sent
                 // to MSIL as it is saved, so the button says Submit.
-                if (currentPersona === 'Vendor' && entryState === 'Submitted') return (
+                // Rows sent one by one (e.g. Process audit): the vendor's Submit sends every finished row (client, Dec 8).
+                if (currentPersona === 'Vendor' && (entryState === 'Submitted' || reviewFields(activity).some((f) => f.rowReview?.sendEachRow))) return (
                   <span className="inline-flex items-center gap-2">
                     <Button variant="primary" size="sm" onClick={submitUpdate} disabled={!!vendorUpdateBlock}>Submit</Button>
                     {vendorUpdateBlock && <span className="text-[10.5px] font-medium text-rose-600">{vendorUpdateBlock}</span>}
