@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 136
+export const STORE_VERSION = 137
+// v137: OTOP: anything beyond the planned end is a delay (actual start after it, or the planned end passed without an actual end); the delay reason can be given while the form is with the PIC; the vendor's button on a form with MSIL is Submit — reseeded.
 // v136: OTOP: no separate stage panels — the vendor enters each date when it happens and sends it with the form (also while with the PIC); MSIL is told of each date; a change after sending needs a reason; the PIC may judge Non-OTOP from the plan; machine installation date and "Source Selection Delay" removed — reseeded.
 // v135: OTOP (client, Dec 8): dates sent to MSIL in stages (plan / actual start / actual end); the next round opens when the vendor sends a point's plan (no wait for the PIC); the closure is decided only after the plan is accepted, a rejected plan sets it aside; overdue or a rejected closure → new plan, next round; PIC decisions named for what they decide, Accept / Reject in words — reseeded.
 // v134: PPVT: the vendor gives the actual dates of the capacity / quality C/M (asked with Re-PPVT / Counter Measure Verification, only for the action the round had); the MSIL PPVT stays locked until the vendor has submitted that round's PPVT / Re-PPVT — reseeded.

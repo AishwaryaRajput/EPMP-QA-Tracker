@@ -495,6 +495,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const closesOnSubmit = activity.flow.steps.length === 1 && activity.flow.steps[0].role === currentPersona && !!activity.approveWhen && canApprove
   // For this role's own Submit: loops it sends with the form (and loops already with the reviewer) do not hold it up.
   const submitLoopBlock = useMemo(() => openLoopMessage(activity, calculatedValues, extra, currentPersona, true), [activity, calculatedValues, extra, currentPersona])
+  // The vendor adding to a form already with MSIL (staged dates): what it must give now (e.g. a delay reason) before it goes.
+  const vendorUpdateBlock = currentPersona === 'Vendor' && entry?.validationState === 'Submitted'
+    ? validateSave(activity, entry, localValues, part, extra, { persona: currentPersona, mandatory: true, fieldVisible: (f) => fieldVisibleToPersona(f, currentPersona) }).issues.find((i) => i.severity === 'block')?.message
+    : undefined
   const submitBlockReason = useMemo(() => {
     if (submitLoopBlock) return submitLoopBlock
     const blocking = ruleViolations.find((v) => v.severity === 'block' && !v.field)
@@ -1699,9 +1703,16 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 // This save returns the form to the vendor (e.g. the PIC's NG points need the vendor's plan).
                 // (With decisions to take, "Submit decisions" sends them and the new points together.)
                 if (currentPersona !== 'Vendor' && decisionInfo.awaiting.length === 0 && (entryState === 'Submitted' || entryState === 'Approved') && sendBackDue(activity, calculatedValues, extra)) return <Button variant="primary" size="sm" onClick={handleSave}>Send to vendor</Button>
-                return resend.length > 0
-                  ? <Button variant="primary" size="sm" onClick={handleSave}>Submit to {resend[0].reviewerRole}</Button>
-                  : <Button variant="secondary" size="sm" onClick={handleSave}>Save changes</Button>
+                if (resend.length > 0) return <Button variant="primary" size="sm" onClick={handleSave}>Submit to {resend[0].reviewerRole}</Button>
+                // The vendor adding to a form that is already with MSIL (e.g. the next date of a staged entry): it is sent
+                // to MSIL as it is saved, so the button says Submit.
+                if (currentPersona === 'Vendor' && entryState === 'Submitted') return (
+                  <span className="inline-flex items-center gap-2">
+                    <Button variant="primary" size="sm" onClick={handleSave} disabled={!!vendorUpdateBlock}>Submit</Button>
+                    {vendorUpdateBlock && <span className="text-[10.5px] font-medium text-rose-600">{vendorUpdateBlock}</span>}
+                  </span>
+                )
+                return <Button variant="secondary" size="sm" onClick={handleSave}>Save changes</Button>
               })()}
             </div>
           )}
@@ -1724,7 +1735,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
             <p className="text-xs text-[#047857] font-medium"><FbIcon name="check-circle" size={14} className="mr-1" />Entry approved</p>
           )}
 
-          {!isWaitingForVendor && !isPic && !canVendorEdit && !canPicEnter && entryState !== 'Approved' && !showReverseNa && !entryCellsOpen(activity, localValues, currentPersona, entry?.validationState) && !fillAfterSubmitOpen && (
+          {!isWaitingForVendor && !isPic && !canVendorEdit && !canPicEnter && entryState !== 'Approved' && !showReverseNa && !entryCellsOpen(activity, localValues, currentPersona, entry?.validationState) && !fillAfterSubmitOpen && !visibleFields.some((f) => f.alwaysEditable && canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key))) && (
             <p className="text-xs text-[var(--color-muted)]">
               Read-only — you are viewing as <strong>{currentPersona}</strong>.
             </p>

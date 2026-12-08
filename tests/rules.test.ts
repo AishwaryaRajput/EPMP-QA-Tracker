@@ -255,6 +255,17 @@ t('OT: plans accepted by the PIC, then each reason carried to the next check for
   }
 })
 
+t('OTOP delay (client, Dec 8): anything beyond the planned end is a delay — an actual start after it, or the planned end passed with no actual end — within the MRD; the vendor gives it also while the form is with the PIC', () => {
+  const st = (v: any, today = '2026-10-15') => run(v, today, undefined, otop).states.otop_delay_reason
+  const plan = { otop_planned_start_date: '2026-09-02', otop_planned_end_date: '2026-09-10' }
+  assert.equal(st(plan, '2026-09-05').visible, false, 'on plan, before the planned end: no delay')
+  assert.equal(st(plan, '2026-09-20').mandatory, true, 'planned end passed, no actual end yet')
+  assert.equal(st({ ...plan, otop_actual_start_date: '2026-09-20' }, '2026-09-08').mandatory, true, 'actual start after the planned end (actual end not in yet)')
+  assert.equal(st({ ...plan, otop_actual_start_date: '2026-09-03', otop_actual_end_date: '2026-09-09' }, '2026-09-20').visible, false, 'done on time')
+  assert.equal(st({ ...plan, otop_actual_start_date: '2026-10-18', otop_actual_end_date: '2026-10-20' }).mandatory, true, 'the screenshot case: late, within MRD')
+  assert.equal(st(plan, '2026-12-28').mandatory, true, 'planned end and MRD passed, nothing done: still asked')
+  assert.equal(otop.fields.find((f) => f.key === 'otop_delay_reason')!.alwaysEditable, true)
+})
 t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; the closure is judged only after the plan is accepted; a rejected plan sets the closure aside (same round); overdue or a rejected closure → new plan, next round', async () => {
   const { rowsToStart, newRowFor, carryRows, startReview, decideRow, joinRows, isRowHeld } = await import('../src/engine')
   const def = SEED_ACTIVITIES.find((a) => a.id === 'mpp-1')!
@@ -402,7 +413,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 136)
+  assert.equal(STORE_VERSION, 137)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],

@@ -602,7 +602,11 @@ const otopNeedsDelay = AND(
   eq(F('otop_revised_rows'), K(0)),
   OR(
     AND(gt(OTOP_PLAN, OTOP_TARGET), le(OTOP_PLAN, OTOP_LIMIT), OR(blank(OTOP_ACTUAL), le(OTOP_ACTUAL, OTOP_LIMIT))),
-    AND(filled(OTOP_ACTUAL), gt(OTOP_ACTUAL, OTOP_PLAN), le(OTOP_ACTUAL, OTOP_LIMIT))
+    AND(filled(OTOP_ACTUAL), gt(OTOP_ACTUAL, OTOP_PLAN), le(OTOP_ACTUAL, OTOP_LIMIT)),
+    // Client, Dec 8: anything beyond the planned end is a delay (unless the case is Non-OTOP) — also an actual start
+    // after it, or the planned end passed with no actual end yet, whether or not the actual end is in.
+    AND(blank(OTOP_ACTUAL), filled(F('otop_actual_start_date')), gt(F('otop_actual_start_date'), OTOP_PLAN)),
+    AND(blank(OTOP_ACTUAL), filled(OTOP_PLAN), gt(TODAY, OTOP_PLAN))
   )
 )
 const OTOP_ROUND = eq(F('round'), F('otop_current_round'))
@@ -673,6 +677,7 @@ const MPP1: PpFieldSpec[] = [
   // The vendor's OTOP plan is mandatory; the actual dates follow it.
   ...gateChain(otopDates.fields.filter((f) => /_(planned|actual)_(start|end)_date$/.test(f.key)).map(toSpec).map((s) => (/_planned_/.test(s.k) ? { ...s, req: true } : s)), [['otop_actual_start_date', 'otop_planned_start_date'], ['otop_actual_end_date', 'otop_planned_end_date']])
     .map((s) => ({ ...s, alwaysEditable: true, notify: OTOP_DATE_NOTIFY,
+      ...(s.k === 'otop_actual_end_date' ? { frules: (s.frules ?? []).map((r) => (r.action === 'makeReadOnly' ? { ...r, message: 'Enter the OTOP actual start date first.' } : r)) } : {}),
       // The actual start waits for the plan dates (stage 1 before stage 2).
       ...(s.k === 'otop_actual_start_date' ? { frules: [...(s.frules ?? []), { when: OR(blank(F('otop_planned_start_date')), blank(OTOP_PLAN)), action: 'makeReadOnly' as const, message: 'Enter the OTOP planned start and end dates first.' }] } : {}) })),
   // Rounds, as OT: Round 1 · OTOP check (the vendor's plan and actual above, the status System | PIC), Non-OTOP
@@ -737,7 +742,8 @@ const MPP1: PpFieldSpec[] = [
     }
   },
   {
-    k: 'otop_delay_reason', l: 'Delay reason and remark', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: O2, minRows: 1,
+    // Given whenever the delay shows up, also while the form is with the PIC (staged dates).
+    k: 'otop_delay_reason', l: 'Delay reason and remark', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: O2, minRows: 1, alwaysEditable: true,
     cols: reasonRows('delay-reasons', { reasonRequired: true }),
     frules: [{ when: otopNeedsDelay, action: 'show' }, { when: otopNeedsDelay, action: 'makeMandatory' }]
   },
