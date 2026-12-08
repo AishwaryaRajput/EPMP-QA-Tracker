@@ -72,6 +72,11 @@ export function otopShowcaseCases(def: ActivityDefinition, part: PartRecord | un
     { title: '9 · Closed: round 2 actual end set by the system', values: closureAccepted, state: 'Submitted', next: 'PIC sees the OTOP actual end filled from "Closed on" and closes the case.' },
     { title: '10 · Action plan sent back by MSIL', values: planRejected, state: 'Sent back', sentBack: 'Plan too general: give the die correction steps and the trial date.', next: 'Vendor revises the plan and date and sends it again (the point stays in round 1).' },
     { title: '11 · Closure rejected: new plan owed', values: closureRejected, state: 'Sent back', sentBack: 'CMM report shows one dimension still at the limit: re-check.', next: 'Vendor gives a new action plan and revised date; round 3 opens.' },
-    { title: '12 · Overdue: revised date passed, not closed', values: overdue, state: 'Sent back', sentBack: 'The revised OTOP date has passed: give the reason for delay and a new plan.', next: 'Vendor gives the reason for delay, a new plan and date; the next round opens.' }
+    { title: '12 · Overdue: revised date passed, not closed', values: overdue, state: 'Sent back', sentBack: 'The revised OTOP date has passed: give the reason for delay and a new plan.', next: 'Vendor gives the reason for delay, a new plan and date; the next round opens.' },
+    // Parts to try things on (three of each starting point), so each path can be played without resetting the data.
+    ...[1, 2, 3].map((n) => ({ title: `Try ${n} · New: plan to give`, values: {}, state: 'None' as const, next: 'Vendor: any path (on plan, late, or plan beyond MRD with reasons).' })),
+    ...[1, 2, 3].map((n) => ({ title: `Try ${n} · Non-OTOP reason ready to send`, values: { ...beyond, otop_check: [{}], non_otop_reasons: [point()] }, state: 'Draft' as const, next: 'Vendor submits (or changes the plan and revised date first); round 2 opens.' })),
+    ...[1, 2, 3].map((n) => ({ title: `Try ${n} · Round 2 open`, values: sent, state: 'Submitted' as const, next: 'Vendor: close the point, or wait. PIC: accept or send back the plan.' })),
+    ...[1, 2, 3].map((n) => ({ title: `Try ${n} · Vendor closed · plan pending`, values: closedPlanPending, state: 'Submitted' as const, next: 'PIC: accept or reject the plan, then the closure.' }))
   ]
 }

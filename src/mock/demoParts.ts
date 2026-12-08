@@ -133,8 +133,8 @@ const OTOP_PART_LIST: [string, string, string, string, string][] = [
 const OTOP_PARTS: DemoPartSeed[] = OTOP_PART_LIST.map(([partNo, partName, model, department, pic], i) => ({
   partNo, partName, model, vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic, type: i % 5 === 4 ? 'ECN' : 'NewPart', release: 'ack', only: ['mpp-1']
 }))
-// OTOP showcase for the client: 12 parts of a model whose MPP MRD is still ahead, one per step of the flow (see
-// otopShowcaseCases). PIC Rahul Verma, so they show under "Tagged to me".
+// OTOP showcase for the client: 12 parts of a model whose MPP MRD is still ahead, one per step of the flow, and 12 more
+// to try things on (see otopShowcaseCases). PIC Rahul Verma, so they show under "Tagged to me".
 const OTOP_SHOWCASE_LIST: [string, string, string][] = [
   ['84702-M99S10', 'Outside Mirror Assy LH', 'Body'],
   ['84701-M99S10', 'Outside Mirror Assy RH', 'Body'],
@@ -147,7 +147,20 @@ const OTOP_SHOWCASE_LIST: [string, string, string][] = [
   ['77211-M99S50', 'Roof Rail Garnish LH', 'Body'],
   ['77221-M99S50', 'Roof Rail Garnish RH', 'Body'],
   ['95411-M99S60', 'Climate Control Panel', 'Electrical'],
-  ['33910-M99S70', 'Charging Port Lid Assy', 'Electrical']
+  ['33910-M99S70', 'Charging Port Lid Assy', 'Electrical'],
+  // To try things on: three parts at each starting point.
+  ['72321-M99T10', 'Wheel Arch Liner FR LH', 'Body'],
+  ['72322-M99T10', 'Wheel Arch Liner FR RH', 'Body'],
+  ['72323-M99T10', 'Wheel Arch Liner RR LH', 'Body'],
+  ['77311-M99T20', 'Side Sill Garnish LH', 'Body'],
+  ['77312-M99T20', 'Side Sill Garnish RH', 'Body'],
+  ['77313-M99T20', 'Tailgate Spoiler', 'Body'],
+  ['72411-M99T30', 'Cowl Top Cover', 'Body'],
+  ['72412-M99T30', 'Bonnet Insulator', 'Body'],
+  ['72413-M99T30', 'Front Fog Lamp Bezel', 'Electrical'],
+  ['38311-M99T40', 'Rear Wiper Arm', 'Electrical'],
+  ['38312-M99T40', 'Sunroof Deflector', 'Body'],
+  ['38313-M99T40', 'Shark Fin Antenna', 'Electrical']
 ]
 const OTOP_SHOWCASE_PARTS: DemoPartSeed[] = OTOP_SHOWCASE_LIST.map(([partNo, partName, department]) => ({
   partNo, partName, model: 'e Vitara', vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic: 'Rahul Verma', type: 'NewPart', release: 'ack', only: ['mpp-1']
@@ -1423,10 +1436,11 @@ function seedOtopShowcase(entries: ActivityEntry[], parts: PartRecord[], actById
     const c = cases[i]
     const part = parts.find((p) => p.partNo === partNo)
     const row = part && templateRows.find((r) => r.activityId === 'mpp-1' && r.section === part.section)
-    if (!part || !row || !c || c.state === 'None') return
+    if (!part || !row || !c) return
     const id = makeEntryId(row.id, partNo)
     const k = entries.findIndex((e) => e.id === id)
     if (k >= 0) entries.splice(k, 1)
+    if (c.state === 'None') return // not started: no entry
     const values = evaluateCalculatedFields(def, structuredClone(c.values), part, getMilestoneMrd(models.find((m) => m.name === part.model), row.milestoneId) ?? mrd, APP_TODAY)
     const history: ActivityEntry['history'] = [{ timestamp: at(-2, '10:00'), persona: 'Vendor', actorName: part.vendorName, action: 'Saved', comment: `Showcase ${c.title}. Next: ${c.next}` }]
     if (c.state !== 'Draft') history.push({ timestamp: at(-1, '10:00'), persona: 'Vendor', actorName: part.vendorName, action: 'Submitted' })
