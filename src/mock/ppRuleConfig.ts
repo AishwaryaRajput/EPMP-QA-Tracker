@@ -711,6 +711,10 @@ const otopNeedsDelay = AND(
     AND(filled(F('otop_actual_start_date')), filled(F('otop_planned_start_date')), gt(F('otop_actual_start_date'), F('otop_planned_start_date')), OR(blank(OTOP_ACTUAL), le(OTOP_ACTUAL, OTOP_LIMIT)))
   )
 )
+/** Client, Dec 8: which actual date is late — each one needs its own reason and remark. */
+const OTOP_START_LATE = AND(ne(F('otop_status'), K('Non-OTOP')), eq(F('otop_revised_rows'), K(0)), filled(F('otop_actual_start_date')), filled(F('otop_planned_start_date')), gt(F('otop_actual_start_date'), F('otop_planned_start_date')), OR(blank(OTOP_ACTUAL), le(OTOP_ACTUAL, OTOP_LIMIT)))
+const OTOP_END_LATE = AND(ne(F('otop_status'), K('Non-OTOP')), eq(F('otop_revised_rows'), K(0)), filled(OTOP_ACTUAL), gt(OTOP_ACTUAL, OTOP_PLAN), le(OTOP_ACTUAL, OTOP_LIMIT))
+const DELAY_IN = ['Actual start', 'Actual end']
 const OTOP_ROUND = eq(F('round'), F('otop_current_round'))
 const OTOP_COUNT = (table: string, where?: ConditionNode): CalcSpec => ({ rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table }], ...(where ? { where } : {}) } })
 /** Row status: the system's (actual end beyond MRD = Non-OTOP; before an actual, a plan beyond MRD = Non-OTOP) and the PIC's (either way). */
@@ -831,9 +835,12 @@ const MPP1: PpFieldSpec[] = [
   {
     // Given whenever the delay shows up, also while the form is with the PIC (staged dates).
     k: 'otop_delay_reason', l: 'Delay reason and remark', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: O2, minRows: 1, alwaysEditable: true,
-    cols: reasonRows('delay-reasons', { reasonRequired: true }),
+    // Client, Dec 8: each row says which date it explains (actual start or actual end); reason and remark mandatory.
+    cols: [{ key: 'delay_in', label: 'Delay in', type: 'dropdown', options: DELAY_IN, required: true }, ...reasonRows('delay-reasons', { reasonRequired: true })],
     frules: [{ when: otopNeedsDelay, action: 'show' }, { when: otopNeedsDelay, action: 'makeMandatory' }]
   },
+  { k: 'otop_delay_start_rows', l: 'Delay reasons for the actual start', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_delay_reason', AND(eq(F('delay_in'), K('Actual start')), filled(F('reason')), filled(F('remark')))) },
+  { k: 'otop_delay_end_rows', l: 'Delay reasons for the actual end', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_delay_reason', AND(eq(F('delay_in'), K('Actual end')), filled(F('reason')), filled(F('remark')))) },
   {
     k: 'non_otop_reasons', l: 'Non-OTOP rounds', t: 'table', by: 'Vendor', val: true, vendor: true, section: O2, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'Non-OTOP reason', groupRowsBy: 'round',
     frules: [{ when: OR(isNonOtop, filled(F('non_otop_reasons'))), action: 'show' }, { when: isNonOtop, action: 'makeMandatory' }],
@@ -906,6 +913,11 @@ export const MPP1_CONFIG: PpActivityConfig = {
   validationRules: [
     ...otopDates.validationRules,
     { id: 'otop-actual-future', scope: 'fields', left: [], right: [], op: '<=', type: 'notFuture', field: 'otop_actual_end_date', message: 'OTOP actual end date cannot be in the future' },
+    // Client, Dec 8: a late actual start and a late actual end each need their own delay reason and remark.
+    { id: 'otop-delay-start', scope: 'fields', left: [], right: [], op: '>=', type: 'compare', field: 'otop_delay_start_rows', compareTo: K(1), when: OTOP_START_LATE,
+      message: 'OTOP actual start is after the planned start: add a delay reason and remark for the actual start (Delay in = Actual start).' },
+    { id: 'otop-delay-end', scope: 'fields', left: [], right: [], op: '>=', type: 'compare', field: 'otop_delay_end_rows', compareTo: K(1), when: OTOP_END_LATE,
+      message: 'OTOP actual end is after the planned end: add a delay reason and remark for the actual end (Delay in = Actual end).' },
     // Client, Dec 8: MSIL declaring Non-OTOP (against the vendor's status) gives its Non-OTOP reason too.
     { id: 'otop-pic-nonotop-reason', scope: 'fields', left: [], right: [], op: '>=', type: 'compare', field: 'otop_round_new_points', compareTo: K(1),
       when: OR(
