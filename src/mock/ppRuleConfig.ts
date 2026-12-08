@@ -35,7 +35,7 @@ export const SEED_MASTER_LISTS: MasterList[] = [
 
 /** Fields that hold a delay reason (Lessons → "top delay reason"). Config flag `isDelayReason` on the field, set here for the seeded sheet keys. */
 // Part inspection's inspection tables carry a delay reason per row (a missed target date): their `reason` column counts.
-export const DELAY_REASON_FIELD_KEYS = ['non_otop_reason', 'delay_reason', 'ot_delay_reason', 'otop_delay_reason', 'first_inspection', 'reinspection']
+export const DELAY_REASON_FIELD_KEYS = ['non_otop_reason', 'delay_reason', 'ot_delay_reason', 'otop_delay_reason', 'otop_start_delay_reason', 'first_inspection', 'reinspection']
 /** Fields that feed the Lessons-learnt track record (FieldDefinition.insight), by seeded sheet key. */
 export const INSIGHT_FIELDS: Record<string, import('../domain').FieldInsight> = {
   inspection_status: { kind: 'result', ngValue: 'NG' },
@@ -699,18 +699,6 @@ const isNonOtop = eq(F('otop_status'), K('Non-OTOP'))
 const OTOP_LATEST = F('otop_latest_actual')
 const otopLateActual = AND(filled(OTOP_LATEST), gt(OTOP_LATEST, OTOP_LIMIT))
 // Delay (as OT, round 1 only): plan past the system target date, or actual past the plan — both still within MRD.
-const otopNeedsDelay = AND(
-  ne(F('otop_status'), K('Non-OTOP')),
-  eq(F('otop_revised_rows'), K(0)),
-  // Client, Dec 8: only the actual dates make a delay — never the plan dates themselves: an actual end after the
-  // planned end (within the MRD), or an actual start already after the planned end (before the actual end is in).
-  OR(
-    AND(filled(OTOP_ACTUAL), gt(OTOP_ACTUAL, OTOP_PLAN), le(OTOP_ACTUAL, OTOP_LIMIT)),
-    AND(blank(OTOP_ACTUAL), filled(F('otop_actual_start_date')), gt(F('otop_actual_start_date'), OTOP_PLAN)),
-    // An actual start after the planned start is a delay too (client, Dec 8), unless the case went beyond the MRD.
-    AND(filled(F('otop_actual_start_date')), filled(F('otop_planned_start_date')), gt(F('otop_actual_start_date'), F('otop_planned_start_date')), OR(blank(OTOP_ACTUAL), le(OTOP_ACTUAL, OTOP_LIMIT)))
-  )
-)
 /** Client, Dec 8: which actual date is late — each one needs its own reason and remark. */
 const OTOP_START_LATE = AND(ne(F('otop_status'), K('Non-OTOP')), eq(F('otop_revised_rows'), K(0)), filled(F('otop_actual_start_date')), filled(F('otop_planned_start_date')), gt(F('otop_actual_start_date'), F('otop_planned_start_date')), OR(blank(OTOP_ACTUAL), le(OTOP_ACTUAL, OTOP_LIMIT)))
 const OTOP_END_LATE = AND(ne(F('otop_status'), K('Non-OTOP')), eq(F('otop_revised_rows'), K(0)), filled(OTOP_ACTUAL), gt(OTOP_ACTUAL, OTOP_PLAN), le(OTOP_ACTUAL, OTOP_LIMIT))
@@ -731,10 +719,11 @@ const OTOP_STATUS_COLS: TableColumn[] = [
       else: val('')
     }
   },
-  // The PIC may judge from the plan alone (e.g. Non-OTOP although no actual is in yet) and change the system's call either way.
-  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OTOP status', type: 'dropdown', options: ['OTOP', 'Non-OTOP'], enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: eq(F('system_status'), K('OTOP')) },
+  // The PIC changes the system's call either way — once the vendor's actual end is in (client, Dec 8: locked until then,
+  // unless the PIC had already given it).
+  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OTOP status', type: 'dropdown', options: ['OTOP', 'Non-OTOP'], enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: eq(F('system_status'), K('OTOP')), lockRule: AND(blank(F('actual_end')), blank(F('pic_status'))), lockMessage: 'Opens once the vendor gives the OTOP actual end date.' },
   // The date MSIL verified it, given with the PIC's status (client, Dec 8).
-  { key: 'pic_reverify_date', label: 'MSIL Verification Date', group: 'OTOP status', type: 'date', enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: filled(F('pic_status')) }
+  { key: 'pic_reverify_date', label: 'MSIL Verification Date', group: 'OTOP status', type: 'date', enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: filled(F('pic_status')), lockRule: AND(blank(F('actual_end')), blank(F('pic_status'))), lockMessage: 'Opens once the vendor gives the OTOP actual end date.' }
 ]
 const OTOP_REVISED_STATUS_COLS: TableColumn[] = [
   { ...OTOP_STATUS_COLS[0], calc: { ...OTOP_STATUS_COLS[0].calc!, rules: [{ when: AND(gt(F('otop_latest_round'), K(1)), gt(F('otop_latest_round_open'), K(0))), value: val('Non-OTOP') }, ...OTOP_STATUS_COLS[0].calc!.rules] } },
@@ -834,13 +823,17 @@ const MPP1: PpFieldSpec[] = [
   },
   {
     // Given whenever the delay shows up, also while the form is with the PIC (staged dates).
-    k: 'otop_delay_reason', l: 'Delay reason and remark', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: O2, minRows: 1, alwaysEditable: true,
-    // Client, Dec 8: each row says which date it explains (actual start or actual end); reason and remark mandatory.
-    cols: [{ key: 'delay_in', label: 'Delay in', type: 'dropdown', options: DELAY_IN, required: true }, ...reasonRows('delay-reasons', { reasonRequired: true })],
-    frules: [{ when: otopNeedsDelay, action: 'show' }, { when: otopNeedsDelay, action: 'makeMandatory' }]
+    k: 'otop_delay_reason', l: 'Delay reason and remark (actual end)', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: O2, minRows: 1, alwaysEditable: true,
+    // Client, Dec 8: the delay of the actual end; "Delay in" filled by the system; reason and remark mandatory.
+    cols: [{ key: 'delay_in', label: 'Delay in', type: 'text', enteredBy: 'System', calc: { rules: [], else: val(DELAY_IN[1]) } }, ...reasonRows('delay-reasons', { reasonRequired: true })],
+    frules: [{ when: OTOP_END_LATE, action: 'show' }, { when: OTOP_END_LATE, action: 'makeMandatory' }]
   },
-  { k: 'otop_delay_start_rows', l: 'Delay reasons for the actual start', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_delay_reason', AND(eq(F('delay_in'), K('Actual start')), filled(F('reason')), filled(F('remark')))) },
-  { k: 'otop_delay_end_rows', l: 'Delay reasons for the actual end', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_delay_reason', AND(eq(F('delay_in'), K('Actual end')), filled(F('reason')), filled(F('remark')))) },
+  {
+    // … and the delay of the actual start, its own rows (a late start and a late end are each explained).
+    k: 'otop_start_delay_reason', l: 'Delay reason and remark (actual start)', t: 'table', by: 'Vendor', alsoBy: ['PIC'], val: true, section: O2, minRows: 1, alwaysEditable: true,
+    cols: [{ key: 'delay_in', label: 'Delay in', type: 'text', enteredBy: 'System', calc: { rules: [], else: val(DELAY_IN[0]) } }, ...reasonRows('delay-reasons', { reasonRequired: true })],
+    frules: [{ when: OTOP_START_LATE, action: 'show' }, { when: OTOP_START_LATE, action: 'makeMandatory' }]
+  },
   {
     k: 'non_otop_reasons', l: 'Non-OTOP rounds', t: 'table', by: 'Vendor', val: true, vendor: true, section: O2, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'Non-OTOP reason', groupRowsBy: 'round',
     frules: [{ when: OR(isNonOtop, filled(F('non_otop_reasons'))), action: 'show' }, { when: isNonOtop, action: 'makeMandatory' }],
@@ -913,11 +906,6 @@ export const MPP1_CONFIG: PpActivityConfig = {
   validationRules: [
     ...otopDates.validationRules,
     { id: 'otop-actual-future', scope: 'fields', left: [], right: [], op: '<=', type: 'notFuture', field: 'otop_actual_end_date', message: 'OTOP actual end date cannot be in the future' },
-    // Client, Dec 8: a late actual start and a late actual end each need their own delay reason and remark.
-    { id: 'otop-delay-start', scope: 'fields', left: [], right: [], op: '>=', type: 'compare', field: 'otop_delay_start_rows', compareTo: K(1), when: OTOP_START_LATE,
-      message: 'OTOP actual start is after the planned start: add a delay reason and remark for the actual start (Delay in = Actual start).' },
-    { id: 'otop-delay-end', scope: 'fields', left: [], right: [], op: '>=', type: 'compare', field: 'otop_delay_end_rows', compareTo: K(1), when: OTOP_END_LATE,
-      message: 'OTOP actual end is after the planned end: add a delay reason and remark for the actual end (Delay in = Actual end).' },
     // Client, Dec 8: MSIL declaring Non-OTOP (against the vendor's status) gives its Non-OTOP reason too.
     { id: 'otop-pic-nonotop-reason', scope: 'fields', left: [], right: [], op: '>=', type: 'compare', field: 'otop_round_new_points', compareTo: K(1),
       when: OR(

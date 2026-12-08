@@ -16,7 +16,9 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 169
+export const STORE_VERSION = 171
+// v171: OTOP: delay reasons for the actual start and the actual end in their own tables, "Delay in" filled by the system
+// v170: OTOP: the PIC's OTOP status and verification date open once the vendor's actual end is in
 // v169: OTOP delay reasons say which date they explain (actual start / actual end); each late date needs its own
 // v168: PPVT: the vendor sees a round's MSIL PPVT only once MSIL has done it
 // v167: PPVT: no re-verification fields (rounds only); the C/M categories open once the vendor's action plan is in

@@ -2236,7 +2236,16 @@ function FormTab({
         const ovVal = localValues[`${field.key}__override`]
         const notifyReasonNeeded = !!field.notifyOnChange?.requireReason && !(field.notifyOnChange.reasonOnceSent && (entry?.validationState ?? 'Draft') === 'Draft') && entry?.values[field.key] !== undefined && entry?.values[field.key] !== '' && JSON.stringify(entry?.values[field.key]) !== JSON.stringify(localValues[field.key])
         const renderer = getFieldRenderer(field.type)
-        const value = localValues[field.key]
+        // A table not typed into yet shows its first row as calculated (e.g. a "Delay in" the system fills).
+        const value = (() => {
+          const local = localValues[field.key]
+          const calc = calcValues?.[field.key]
+          if (field.type !== 'table' || !Array.isArray(calc) || !(field.columns ?? []).some((c) => c.calc)) return local
+          if (!Array.isArray(local) || local.length === 0) return (field.minRows ?? 0) >= 1 ? calc : local
+          // The calculated cells as they stand now (e.g. a "Delay in" the system fills), the rest as typed.
+          const calcKeys = (field.columns ?? []).filter((c) => c.calc).map((c) => c.key)
+          return local.map((r: Record<string, any>, i: number) => (calc[i] ? { ...r, ...Object.fromEntries(calcKeys.filter((k) => calc[i][k] !== undefined).map((k) => [k, calc[i][k]])) } : r))
+        })()
         const fs = fetchState[field.key]
         const error = fieldErrors[field.key]
         const sentBackComment = sentBackFields[field.key]
