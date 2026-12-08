@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 171)
+  assert.equal(STORE_VERSION, 172)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -940,8 +940,10 @@ t('OTOP: the vendor enters the dates in stages (any time, also while with the PI
   assert.deepEqual(detectNotifyChanges(otop, { otop_planned_end_date: '2026-11-10' }, { otop_planned_end_date: '2026-11-10', otop_actual_start_date: '2026-11-12' }).map((c) => [c.field.key, c.entered]), [['otop_actual_start_date', true]], 'MSIL told of a date entered')
   assert.equal(run({ otop_planned_start_date: '2026-11-01' }, '2026-11-30', undefined, otop).states.otop_actual_start_date.readOnly, true, 'actual start waits for the plan dates')
   assert.equal(run({ otop_planned_start_date: '2026-11-01', otop_planned_end_date: '2026-11-10' }, '2026-11-30', undefined, otop).states.otop_actual_start_date.readOnly ?? false, false)
-  const tp = otop.fields.find((f) => f.key === 'non_otop_reasons')!.columns!.find((c) => c.key === 'tp_breakup')!
-  assert.ok(!tp.options!.includes('Source Selection Delay'))
+  // Client, Dec 8: two options per point; the form's Non-OTOP reason combines them.
+  assert.deepEqual(otop.fields.find((f) => f.key === 'non_otop_reasons')!.columns!.find((c) => c.key === 'breakup')!.options, ['Tool Not Ready', 'Process Not Ready'])
+  const nr = (rows: string[]) => evaluateCalculatedFields(otop, { non_otop_reasons: rows.map((b) => ({ breakup: b })) }, undefined, undefined).otop_nonotop_reason
+  assert.deepEqual([nr(['Tool Not Ready', 'Tool Not Ready']), nr(['Process Not Ready']), nr(['Tool Not Ready', 'Process Not Ready', 'Tool Not Ready'])], ['Tool Not Ready', 'Process Not Ready', 'Tool & Process Not Ready'])
   const pic = otop.fields.find((f) => f.key === 'otop_check')!.columns!.find((c) => c.key === 'pic_status')!
   assert.equal(pic.enteredBy, 'PIC')
   assert.deepEqual(pic.options, ['OTOP', 'Non-OTOP'])
@@ -970,15 +972,13 @@ t('Part inspection (client, Dec 8): the first inspection stays as submitted, als
 })
 t('OTOP: Non-OTOP reasons per round — round and "raised by" by the system, action plan and revised OTOP date by the vendor, the PIC Accept / Reject each', () => {
   const f = otop.fields.find((x) => x.key === 'non_otop_reasons')!
-  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'due_to_ecn', 'breakup', 'tp_breakup', 'detail', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'pic_judgment', 'plan_ok', 'plan_src', 'otop_overdue_row', 'decide_ok', 'overdue_reason', 'action_plan', 'revised_otop_date', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'due_to_ecn', 'breakup', 'detail', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'pic_judgment', 'plan_ok', 'plan_src', 'otop_overdue_row', 'decide_ok', 'overdue_reason', 'action_plan', 'revised_otop_date', 'pic_decision', 'pic_remark'])
   assert.equal(f.groupRowsBy, 'round')
   assert.equal(f.rowReview!.reviewerAddsRows, true)
   assert.equal(f.columns!.find((c) => c.key === 'action_plan')!.enteredBy, 'Vendor')
   assert.equal(f.columns!.find((c) => c.key === 'revised_otop_date')!.enteredBy, 'Vendor')
   const rule = rowRuleFor(otop, {}, {})
-  const tp = f.columns!.find((c) => c.key === 'tp_breakup')!
-  assert.equal(rule(tp.showRule!, { breakup: 'Tool & Process Not Ready' }), true)
-  assert.equal(rule(tp.showRule!, { breakup: 'Tool Not Ready' }), false)
+  void rule
   const rev = otop.fields.find((x) => x.key === 'otop_revised')!
   assert.equal(rev.showUnderGroupsOf, 'non_otop_reasons')
   assert.deepEqual(rev.groupTitles, { first: 'OTOP check', next: 'OTOP check' })
