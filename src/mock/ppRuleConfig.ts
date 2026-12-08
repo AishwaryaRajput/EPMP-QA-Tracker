@@ -251,6 +251,8 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     ...closureCols().filter((c) => !['pt_status', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment'].includes(c.key)),
     // Also once its date has passed (client, Dec 8): the vendor either closes it late (closed-on date and the reason it was
     // late) or gives the reason for delay with a new plan and date; "Overdue" shows until one of the two is given.
+    // The action plan the vendor is closing against (from the point's previous round, carry.sync) — client, Dec 8.
+    { key: 'pt_plan', label: 'Vendor action plan', type: 'longText', enteredBy: 'System', showRule: CARRIED_ROW },
     { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: CARRIED_ROW },
     { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
     { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
@@ -266,7 +268,7 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   /** MSIL's review: the closure waits for the plan's acceptance. */
   const stage = (): RowReview['stages'][number] => ({ ...pointStage(), waitFor: { column: 'decide_ok', equals: ['Yes'] }, waitNote: 'Decide the action plan of this point (previous round) first' })
   /** nextRow.carry settings: the copy follows its plan's decision; a rejected plan takes the copy (and any closure on it) back. */
-  const carryLive = { sync: [{ to: 'plan_ok', from: 'pic_decision' }], dropWhenSourceLeaves: { note: 'Action plan rejected: the closure given in the next round is set aside; the point stays in this round.' } }
+  const carryLive = { sync: [{ to: 'plan_ok', from: 'pic_decision' }, { to: 'pt_plan', from: o.plan }], dropWhenSourceLeaves: { note: 'Action plan rejected: the closure given in the next round is set aside; the point stays in this round.' } }
   return { VENDOR_CLOSED, OVERDUE, NEEDS, READY, CLOSURE_OWED, STATUSES, statusCalc, ROW_STATUS, closureCols: closureColsLive, stage, carryLive }
 }
 export const pointCols = (nextNoField: string): TableColumn[] => [
@@ -708,8 +710,8 @@ const OTOP_STATUS_COLS: TableColumn[] = [
   },
   // The PIC may judge from the plan alone (e.g. Non-OTOP although no actual is in yet) and change the system's call either way.
   { key: 'pic_status', label: 'PIC (MSIL)', group: 'OTOP status', type: 'dropdown', options: ['OTOP', 'Non-OTOP'], enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: eq(F('system_status'), K('OTOP')) },
-  // The date MSIL re-verified it, given with the PIC's status (client, Dec 8).
-  { key: 'pic_reverify_date', label: 'PIC Reverification Date', group: 'OTOP status', type: 'date', enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: filled(F('pic_status')) }
+  // The date MSIL verified it, given with the PIC's status (client, Dec 8).
+  { key: 'pic_reverify_date', label: 'MSIL Verification Date', group: 'OTOP status', type: 'date', enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: filled(F('pic_status')) }
 ]
 const OTOP_REVISED_STATUS_COLS: TableColumn[] = [
   { ...OTOP_STATUS_COLS[0], calc: { ...OTOP_STATUS_COLS[0].calc!, rules: [{ when: AND(gt(F('otop_latest_round'), K(1)), gt(F('otop_latest_round_open'), K(0))), value: val('Non-OTOP') }, ...OTOP_STATUS_COLS[0].calc!.rules] } },
@@ -757,6 +759,7 @@ const MPP1: PpFieldSpec[] = [
     ]
   },
   { k: 'otop_revised_rows', l: 'Revised OTOP rows', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_revised') },
+  { k: 'otop_round_new_points', l: 'Non-OTOP reasons raised in the current round', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('non_otop_reasons', AND(OTOP_ROUND, blank(F('carried')))) },
   { k: 'otop_non_otop_found', l: 'Revised OTOP rounds with Non-OTOP', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_revised', OR(AND(eq(F('system_status'), K('Non-OTOP')), blank(F('pic_status'))), eq(F('pic_status'), K('Non-OTOP')))) },
   // Round n + 1 starts with revised OTOP date n; it holds the reasons carried from round n (closure) and new ones.
   ...closureCalcs({ table: 'non_otop_reasons', host: 'otop_revised', p: 'otop_', plan: 'action_plan', date: 'revised_otop_date', round: OTOP_ROUND, actual: 'actual_end', needs: OTOP_NEEDS, ready: OTOP_READY, closureOwed: OTOP_CLOSURE_OWED, hostMissing: blank(F('round_done')) }),
@@ -880,7 +883,14 @@ export const MPP1_CONFIG: PpActivityConfig = {
   ],
   validationRules: [
     ...otopDates.validationRules,
-    { id: 'otop-actual-future', scope: 'fields', left: [], right: [], op: '<=', type: 'notFuture', field: 'otop_actual_end_date', message: 'OTOP actual end date cannot be in the future' }
+    { id: 'otop-actual-future', scope: 'fields', left: [], right: [], op: '<=', type: 'notFuture', field: 'otop_actual_end_date', message: 'OTOP actual end date cannot be in the future' },
+    // Client, Dec 8: MSIL declaring Non-OTOP (against the vendor's status) gives its Non-OTOP reason too.
+    { id: 'otop-pic-nonotop-reason', scope: 'fields', left: [], right: [], op: '>=', type: 'compare', field: 'otop_round_new_points', compareTo: K(1),
+      when: OR(
+        AND(eq(F('otop_revised_rows'), K(0)), eq(F('otop_check.pic_status'), K('Non-OTOP')), ne(F('otop_check.system_status'), K('Non-OTOP'))),
+        AND(gt(F('otop_revised_rows'), K(0)), eq(F('otop_revised.pic_status'), K('Non-OTOP')), ne(F('otop_revised.system_status'), K('Non-OTOP')))
+      ),
+      message: 'Non-OTOP declared by MSIL: add the Non-OTOP reason (breakup and details).' }
   ],
   approveWhen: AND(ne(F('otop_case_status'), K('Open')), ne(F('otop_msil_status'), K('Awaiting MSIL'))),
   approveHint: 'Approve appears once the OTOP case is closed and you have given the OTOP status (PIC) on the latest OTOP check.',

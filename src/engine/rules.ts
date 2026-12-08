@@ -795,7 +795,8 @@ export function evaluateFieldChecks(
   const out: FieldViolation[] = []
   for (const r of def.validationRules ?? []) {
     if (!r.type || r.type === 'sum' || !r.field) continue
-    if (visibility?.[r.field]?.visible === false) continue
+    // (A calculated field is never on the form, so its own visibility does not switch its check off; `when` does.)
+    if (visibility?.[r.field]?.visible === false && def.fields.find((f) => f.key === r.field)?.source !== 'calculated') continue
     if (!evalCondition(r.when, ctx)) continue
     const v = values[r.field]
     const sev = r.severity ?? 'block'

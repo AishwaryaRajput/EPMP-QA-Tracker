@@ -426,6 +426,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const errors: Record<string, string> = {}
     for (const i of issues) if (i.severity === 'block' && i.field && !errors[i.field]) errors[i.field] = i.message
     setFieldErrors(errors)
+    // A block on a field that is not on the form (e.g. a count the system works out) is said at the top instead.
+    const offForm = (k?: string) => { const f = k ? activity.fields.find((x) => x.key === k) : undefined; return !!f && (f.source === 'calculated' || !!f.hiddenFromForm) }
+    const unseen = issues.filter((i) => i.severity === 'block' && offForm(i.field)).map((i) => i.message)
+    if (unseen.length) setStoreIssues(unseen)
     return !issues.some((i) => i.severity === 'block')
   }
   /** Saves through the store's checked path; returns false (and shows why) when a rule blocks it. */

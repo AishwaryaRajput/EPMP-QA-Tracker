@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 146
+export const STORE_VERSION = 147
+// v147: OTOP: MSIL declaring Non-OTOP against the vendor's status must add its Non-OTOP reason; "MSIL Verification Date" (was PIC Reverification Date); carried points show the vendor's action plan next to the vendor's judgment (also Part inspection) — reseeded.
 // v146: OTOP: an actual start after the planned start also asks for the delay reason and remark (client, Dec 8) — reseeded.
 // v145: OTOP and Part inspection: a point past its revised date can still be closed by the vendor (closed-on date and the reason it was late), or given a reason for delay and a new plan; "Overdue" until one is given — reseeded.
 // v144: PIC decisions named as the client asked — "PIC decision for Action Plan" (Accept / Send back) and "PIC decision for Point Closure" (Closed / Open), stored as before (OTOP, OT, Part inspection, Process audit); OTOP status "System" shown as "Vendor"; PIC Reverification Date next to the PIC's OTOP status (required with it) — reseeded.
