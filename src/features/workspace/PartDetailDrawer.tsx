@@ -1731,7 +1731,15 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                     {vendorUpdateBlock && <span className="text-[10.5px] font-medium text-rose-600">{vendorUpdateBlock}</span>}
                   </span>
                 )
-                return <Button variant="secondary" size="sm" onClick={() => handleSave()}>Save changes</Button>
+                // The reviewer's send button is always in its place, greyed while there is nothing for the vendor (client, Dec 8).
+                const showsSend = currentPersona !== 'Vendor' && (entryState === 'Submitted' || entryState === 'Approved') && reviewFields(activity).some((f) => f.rowReview?.reviewerAddsRows)
+                return (
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <Button variant="secondary" size="sm" onClick={() => handleSave()}>Save changes</Button>
+                    {showsSend && <Button variant="primary" size="sm" disabled title="Nothing for the vendor yet: raise a point or send one back first">Send to vendor</Button>}
+                    {showsSend && <span className="text-[10.5px] text-[var(--color-muted)]">Send to vendor opens once a point needs the vendor.</span>}
+                  </span>
+                )
               })()}
             </div>
           )}

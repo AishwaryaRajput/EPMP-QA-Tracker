@@ -11,7 +11,7 @@ import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
 import type { FieldDefinition, RowLogEntry, TableColumn } from '../domain'
-import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, isRequired, isRowHeld, matches, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
+import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, isRequired, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
 
 export function usesTableRules(field: FieldDefinition): boolean {
   return !!field.rowReview
@@ -379,6 +379,12 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                           {ci === 0 && !locked && onSendRow && canSendRow(field, r, persona, entryState, rowRule) && (
                             // Done with this one: it goes to its reviewer now, the rest stays with the filler.
                             <button type="button" onClick={() => onSendRow([i])} className="mt-1.5 block whitespace-nowrap rounded border border-[var(--color-primary)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-primary)] hover:bg-blue-50" data-testid="send-row" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${sendTo}`}>
+                              Send to {sendTo}
+                            </button>
+                          )}
+                          {ci === 0 && !locked && onSendRow && rv?.sendEachRow && s < 0 && field.enteredBy === persona && !canSendRow(field, r, persona, entryState, rowRule) && (
+                            // Always there, greyed until the row is complete (client, Dec 8: no hunting for the button).
+                            <button type="button" disabled title={missingRequiredCells(field, [r], persona, entryState, rowRule).join('; ') || 'Fill this row first'} className="mt-1.5 block cursor-not-allowed whitespace-nowrap rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium text-slate-400" data-testid="send-row-disabled" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${sendTo} (fill it first)`}>
                               Send to {sendTo}
                             </button>
                           )}
