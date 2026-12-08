@@ -453,7 +453,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     onClose()
   }
 
-  function handleSave() {
+  function handleSave(sendRows = false) {
     if (!validateForm()) return
     // A late cell given without the others it needs (e.g. Action Status Closed without its Closure Remarks): the
     // line under its table says what is missing.
@@ -461,7 +461,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     handOverToFiller()
     // A save while the form is with the reviewer goes to them at once: what it fills counts as submitted.
     const withReviewer = !!entry && entry.validationState !== 'Draft' && entry.validationState !== 'Sent back' && !vendorTurn
-    if (!persist(withReviewer ? stampSubmittedCells(activity, localValues, currentPersona) : localValues)) return
+    // The vendor's Submit on a form already with MSIL also sends its finished rows (e.g. a point it has just closed).
+    const vals = sendRows ? startReview(activity, localValues, entry?.values) : localValues
+    if (!persist(withReviewer ? stampSubmittedCells(activity, vals, currentPersona) : vals)) return
     // Once the form itself is submitted / approved there is no Submit left, so Save sends the role's loops instead.
     if (entry && entry.validationState !== 'Draft' && entry.validationState !== 'Sent back') sendLoopsWithForm()
     const ed = activity.deviation ? String(localValues[activity.deviation.edocField] ?? '').trim() : ''
@@ -1681,7 +1683,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           {(canVendorEdit || canPicEnter) && (
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={handleSave}>Save draft</Button>
+                <Button variant="secondary" size="sm" onClick={() => handleSave()}>Save draft</Button>
                 <Button variant="primary" size="sm" onClick={handleSubmit} disabled={!!submitBlockReason}>{closesOnSubmit ? 'Close activity' : 'Submit'}</Button>
               </div>
               {submitBlockReason && (
@@ -1702,17 +1704,17 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 if (handOver.length > 0) return <Button variant="primary" size="sm" onClick={() => handleSendToFiller(handOver)}>Send to {handOver[0].fillerRole === 'Vendor' ? 'vendor' : handOver[0].fillerRole}</Button>
                 // This save returns the form to the vendor (e.g. the PIC's NG points need the vendor's plan).
                 // (With decisions to take, "Submit decisions" sends them and the new points together.)
-                if (currentPersona !== 'Vendor' && decisionInfo.awaiting.length === 0 && (entryState === 'Submitted' || entryState === 'Approved') && sendBackDue(activity, calculatedValues, extra)) return <Button variant="primary" size="sm" onClick={handleSave}>Send to vendor</Button>
-                if (resend.length > 0) return <Button variant="primary" size="sm" onClick={handleSave}>Submit to {resend[0].reviewerRole}</Button>
+                if (currentPersona !== 'Vendor' && decisionInfo.awaiting.length === 0 && (entryState === 'Submitted' || entryState === 'Approved') && sendBackDue(activity, calculatedValues, extra)) return <Button variant="primary" size="sm" onClick={() => handleSave()}>Send to vendor</Button>
+                if (resend.length > 0) return <Button variant="primary" size="sm" onClick={() => handleSave()}>Submit to {resend[0].reviewerRole}</Button>
                 // The vendor adding to a form that is already with MSIL (e.g. the next date of a staged entry): it is sent
                 // to MSIL as it is saved, so the button says Submit.
                 if (currentPersona === 'Vendor' && entryState === 'Submitted') return (
                   <span className="inline-flex items-center gap-2">
-                    <Button variant="primary" size="sm" onClick={handleSave} disabled={!!vendorUpdateBlock}>Submit</Button>
+                    <Button variant="primary" size="sm" onClick={() => handleSave(true)} disabled={!!vendorUpdateBlock}>Submit</Button>
                     {vendorUpdateBlock && <span className="text-[10.5px] font-medium text-rose-600">{vendorUpdateBlock}</span>}
                   </span>
                 )
-                return <Button variant="secondary" size="sm" onClick={handleSave}>Save changes</Button>
+                return <Button variant="secondary" size="sm" onClick={() => handleSave()}>Save changes</Button>
               })()}
             </div>
           )}

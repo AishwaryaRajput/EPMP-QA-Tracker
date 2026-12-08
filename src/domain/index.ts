@@ -631,6 +631,12 @@ export interface FieldDefinition {
        * into the item's history.
        */
       dropWhenSourceLeaves?: { note: string }
+      /**
+       * Each started row's `column` is the latest `from` of its round's items that meet `when` (e.g. the round's OTOP actual
+       * end = the latest "Closed on" of its points), filled once every item of the round meets `when` or the carry
+       * condition (closed, or moved on to the next round); `flag` is then set to "Yes" (the round is done).
+       */
+      hostLatest?: { column: string; from: string; when: ConditionNode; flag: string }
     }
   }
   /** For a `table` field: only the latest row can be edited; earlier rows are kept read-only as history. */

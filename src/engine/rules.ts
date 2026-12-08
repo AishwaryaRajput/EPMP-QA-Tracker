@@ -1135,6 +1135,22 @@ export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>,
         return latest && h[t.column] !== latest ? { ...h, [t.column]: latest } : h
       })
     }
+    if (c.hostLatest) {
+      const hl = c.hostLatest
+      hosts = hosts.map((h, i) => {
+        const round = items.filter((r) => Number(r[c.roundColumn]) === i + 2)
+        const closed = round.filter((r) => rule(hl.when, r))
+        const done = round.length > 0 && round.every((r) => rule(hl.when, r) || (!!c.when && rule(c.when, r)))
+        const dates = closed.map((r) => r[hl.from]).filter((v) => !isBlank(v)).map(String).sort()
+        const col = done ? dates[dates.length - 1] ?? '' : ''
+        const flag = done ? 'Yes' : ''
+        if ((h[hl.column] ?? '') === col && (h[hl.flag] ?? '') === flag) return h
+        const n: Record<string, any> = { ...h, [hl.column]: col, [hl.flag]: flag }
+        if (!col) delete n[hl.column]
+        if (!flag) delete n[hl.flag]
+        return n
+      })
+    }
     if (added.length || synced || hosts.some((h, i) => h !== hostRows[i])) out = { ...out, [c.table]: items, [host.key]: hosts }
   }
   return out

@@ -294,8 +294,14 @@ t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; th
   const acc = join({ ...s3, non_otop_reasons: [pic(s3.non_otop_reasons[0], 'Accept'), s3.non_otop_reasons[1]] })
   assert.equal(acc.non_otop_reasons[1].plan_ok, 'Accept')
   assert.equal(isRowHeld(rv, acc.non_otop_reasons, acc.non_otop_reasons[1]), false, 'plan accepted: the closure can be decided')
+  assert.equal(s3.non_otop_reasons[1].pt_status, 'Vendor closed · plan pending', 'the PIC sees the vendor closed it')
+  assert.equal(acc.non_otop_reasons[1].pt_status, 'Vendor closed')
+  // The round's OTOP actual end is the system's: the latest "Closed on" of its points, once each is closed or moved on.
+  assert.deepEqual([acc.otop_revised[0].actual_end, acc.otop_revised[0].round_done], ['2026-11-19', 'Yes'])
+  assert.equal(def.fields.find((f) => f.key === 'otop_revised')!.columns!.find((c) => c.key === 'actual_end')!.enteredBy, 'System')
   const closed = calc({ ...acc, non_otop_reasons: [acc.non_otop_reasons[0], pic(acc.non_otop_reasons[1], 'Accept')] })
   assert.equal(closed.non_otop_reasons[1].pic_judgment, 'Accept', 'point closed')
+  assert.equal(closed.non_otop_reasons[1].pt_status, 'Closed on time')
   // 3. Plan rejected after the vendor closed: the closure is set aside, the point stays in round 1.
   const rej = join({ ...s3, non_otop_reasons: [pic(s3.non_otop_reasons[0], 'Reject'), s3.non_otop_reasons[1]] })
   assert.deepEqual(rej.non_otop_reasons.map((r: any) => r.round), [1], 'copy (and its closure) set aside')
@@ -310,7 +316,7 @@ t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; th
   // 5. Closure rejected → new plan and date on the copy; once sent, the next round is due.
   const cr = pic(acc.non_otop_reasons[1], 'Reject')
   assert.equal(cr.pic_judgment, 'Reject')
-  const s5 = calc(startReview(def, { ...acc, otop_revised: [{ ...acc.otop_revised[0], actual_end: '2026-11-19' }], non_otop_reasons: [acc.non_otop_reasons[0], { ...cr, action_plan: 'second rework', revised_otop_date: '2026-11-30' }] }))
+  const s5 = calc(startReview(def, { ...acc, non_otop_reasons: [acc.non_otop_reasons[0], { ...cr, action_plan: 'second rework', revised_otop_date: '2026-11-30' }] }))
   assert.deepEqual(rowsToStart(def, s5, extra).map((f) => f.key), ['otop_revised'], 'round 3 opens')
   // Names: one decision column, labelled for what it decides.
   const pd = col('pic_decision')
@@ -413,7 +419,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 137)
+  assert.equal(STORE_VERSION, 138)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1892,7 +1898,9 @@ t('v76 migration: OTOP in rounds — the PIC override becomes round 1\'s PIC sta
   assert.deepEqual(b.otop_check, [{}])
   assert.equal('otop_status__override' in a, false)
   const ev = (v: any) => evaluateAll(act('mpp-1'), v, { mrd: '2026-12-15', today: '2026-11-30', part }).values
-  assert.equal(ev(a).otop_status, 'OTOP')
+  // Since Dec 8 a revised round is done (its OTOP actual end set by the system) only once its points are closed: the
+  // migrated round 2, with no closures, stays Non-OTOP.
+  assert.equal(ev(a).otop_status, 'Non-OTOP')
   assert.equal(ev(b).otop_status, 'OTOP')
 })
 
