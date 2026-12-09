@@ -376,6 +376,11 @@ const fields: FieldDefinition[] = [
     ...base, key: 'all_ok', label: 'Latest round OK', type: 'dropdown', options: ['Yes', 'No'], enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'operand', operand: F('msil_requirement.round_ok') } }
   },
+  // The latest round's overall status (the MSIL PPVT's when MSIL has judged it, else the vendor's): the page's headline.
+  {
+    ...base, key: 'latest_overall', label: 'PPVT status', type: 'dropdown', options: ['Both NG', 'Quality NG', 'Capacity NG', 'OK'], enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [{ when: filled(F('msil_ppvt.overall_status')), value: { kind: 'operand', operand: F('msil_ppvt.overall_status') } }], else: { kind: 'operand', operand: F('vendor_ppvt.overall_status') } }
+  },
   // The number a new round gets (the MSIL PPVT row of that round records it).
   {
     ...base, key: 'next_round_no', label: 'Next round number', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
@@ -414,6 +419,8 @@ export const PPVT_DEMO: ActivityDefinition = {
   ownerPersona: 'PIC',
   description: 'PPVT in rounds: the Vendor\'s PPVT, then the PIC\'s MSIL PPVT. Both OK: the PIC closes it. Else the PIC\'s requirement: Re-PPVT (both again), Counter Measure Verification (the vendor again) or OK As It Is (closed, to the SIC).',
   allowNotApplicable: true,
+  // Client #251: the overall PPVT status of the latest round at the top.
+  headline: { field: 'latest_overall', label: 'PPVT', bad: ['Both NG', 'Quality NG', 'Capacity NG'], good: ['OK'] },
   outsideView: { roles: ['Vendor'], reviewersAs: 'MSIL' },
   deviationFlow: ['PIC', 'SIC', 'DPM'],
   published: true,

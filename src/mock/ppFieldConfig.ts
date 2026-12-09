@@ -102,6 +102,8 @@ export interface PpActivityConfig {
   validationRules?: ValidationRule[]
   /** Cascading delay steps and downstream activities (ActivityDefinition.cascade). */
   cascade?: ActivityDefinition['cascade']
+  /** The status shown at the top of the page (ActivityDefinition.headline). */
+  headline?: ActivityDefinition['headline']
   /** Allow the vendor to give a planned timeline for the activity. */
   vendorTimeline?: boolean
   /** PIC can mark a submission NG; resubmission rounds are tracked. */
@@ -1055,6 +1057,7 @@ export const PP_FIELD_CONFIG: Record<string, PpActivityConfig> = {
   'mpp-11': { fields: asDataOnly(sheetFields('mpp-11')) },
   'mpp-5': {
     fields: MPP5, showApplicability: true,
+    headline: { field: 'audit_status', label: 'Process audit', bad: ['NG'], good: ['OK'] },
     // The PIC fills the audit and closes the activity; the vendor works on the observations on the same screen.
     flow: { steps: [{ stepIndex: 0, role: 'PIC', label: 'PIC: audit and closure', allowedOutcomes: ['Approve', 'Edit'] }] },
     // OK, or NG with every observation's plan and closure approved.
@@ -1072,6 +1075,8 @@ export const PP_FIELD_CONFIG: Record<string, PpActivityConfig> = {
   'pp-10': { fields: vendorSees(PP10, 'all'), validationRules: [{ id: 'pp10-ok', scope: 'fields', left: ['ok_parameters'], op: '<=', right: ['total_parameters'] }] },
   'pp-11': {
     fields: vendorSees(PP11, ['first_inspection', 'ng_rows', 'reinspection']),
+    // Client #251: the current status at the top ("Part inspection NG"), Red / Green.
+    headline: { field: 'inspection_status', label: 'Part inspection', bad: ['NG'], good: ['OK'] },
     // Its own delay reason: the generic pop-up is off.
     delayPopup: false,
     sendBackWhen: { when: VENDOR_NEEDED, comment: 'Correction round: give the correction timeline and action plan for each NG point (add your own NG points too), then submit.' },

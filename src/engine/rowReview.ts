@@ -489,7 +489,7 @@ export function objectToRow(field: FieldDefinition, stored: Row, persona: string
   return decideRow(field, reopened, persona, { ...edits, [st.decisionColumn]: st.rejectValue }, at)
 }
 
-export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, prev?: Record<string, any>, at: string = nowIso(), only?: { field: string; rows: number[] }): Record<string, any> {
+export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, prev?: Record<string, any>, at: string = nowIso(), only?: { field: string; rows: number[] }, rule?: RowRule): Record<string, any> {
   const fields = reviewFields(def)
   if (fields.length === 0) return values
   const next = { ...values }
@@ -514,7 +514,8 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
       if (rv.reviewerAddsRows && fillerCols.length && fillerCols.every((c) => isBlank(r[c.key]))) return r
       // Rows sent one by one (RowReview.sendEachRow, e.g. Process audit): a row not complete yet stays with its filler
       // (client, Dec 8: the PIC is never asked to decide a plan without its target date); it goes once it is filled.
-      if (rv.sendEachRow && fillerCols.some((c) => isRequired(c, r) && isBlank(r[c.key]))) return r
+      // (Client, Dec 9: with the row rules too — e.g. Revise date pressed without the new timeline never goes.)
+      if (rv.sendEachRow && fillerCols.some((c) => isRequired(c, r, rule) && (!c.showRule || !rule || rule(c.showRule, r)) && isBlank(r[c.key]))) return r
       // Sent back and not changed (RowReview.mustChangeOnResend): it stays with the filler.
       if (unchangedSinceSendBack(rv, r)) return r
       const o: Row = submitLate(f, { ...r, _stage: 0 }, at)
@@ -523,10 +524,14 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
       const again = rowLog(r).length > 0 || !!r._note
       // Changes against what was last sent (client, Dec 9: a date changed then saved as a draft before sending was missed
       // when compared with the last save); rows sent before this snapshot existed fall back to the last save.
-      const old = r._sentVals ?? before[i]
-      const changes = old ? entryCols.filter((c) => show(old[c.key]) !== show(r[c.key])).map((c) => ({ column: c.label, from: show(old[c.key]), to: show(r[c.key]) })) : []
+      // (a first send lists every cell filled — an earlier draft save must not hide one, client Dec 9 #244)
+      const old = again ? r._sentVals ?? before[i] : undefined
+      // Client, Dec 9 (#244): every change the vendor sends is in the history — on a first send, every cell it filled.
+      const changes = old
+        ? entryCols.filter((c) => show(old[c.key]) !== show(r[c.key])).map((c) => ({ column: c.label, from: show(old[c.key]), to: show(r[c.key]) }))
+        : entryCols.filter((c) => !isBlank(r[c.key])).map((c) => ({ column: c.label, from: '', to: show(r[c.key]) }))
       o._sentVals = Object.fromEntries(entryCols.map((c) => [c.key, r[c.key] ?? null]))
-      pushLog(o, { at, by: f.enteredBy, action: only ? (again ? 'Sent again' : 'Sent') : again ? 'Resubmitted' : 'Submitted', ...(changes.length && again ? { changes } : {}) })
+      pushLog(o, { at, by: f.enteredBy, action: only ? (again ? 'Sent again' : 'Sent') : again ? 'Resubmitted' : 'Submitted', ...(changes.length ? { changes } : {}) })
       delete o._note
       // Accepted on submit: closed at once; the reviewer may still object (objectable).
       if (rv.acceptOnSubmit) {

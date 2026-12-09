@@ -163,6 +163,7 @@ export const PP_ACTIVITIES: ActivityDefinition[] = EPMP_ACTIVITIES.map((spec) =>
     fields,
     validationRules: cfg?.validationRules,
     cascade: cfg?.cascade,
+    headline: cfg?.headline,
     parameters: cfg?.parameters ?? act?.parameters,
     groupReviews: cfg?.groupReviews ?? act?.groupReviews,
     deviation: cfg?.deviation ?? act?.deviation ?? beyondMrdDeviation(fields),

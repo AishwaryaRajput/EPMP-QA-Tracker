@@ -81,7 +81,8 @@ import { fmtDate, fieldVisibleToPersona, DEMO_TODAY, canMarkNotApplicable, canRe
 import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRenderer'
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
 import { SapRecordsLink } from '../../components/SapRecordsLink'
-import { NeedsYouGuide } from '../../components/NeedsYouGuide'
+import { NeedsYouGuide, jumpToNeedsYou } from '../../components/NeedsYouGuide'
+import { APP_TODAY } from '../../domain/today'
 import { NEEDS_YOU_CLS, OutsideViewContext } from '../../components/FieldExtras'
 import { PersonaSwitcher } from '../../components/PersonaSwitcher'
 import type { TabItem } from '../../components/Tabs'
@@ -505,7 +506,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     // A save while the form is with the reviewer goes to them at once: what it fills counts as submitted.
     const withReviewer = !!entry && entry.validationState !== 'Draft' && entry.validationState !== 'Sent back' && !vendorTurn
     // The vendor's Submit on a form already with MSIL also sends its finished rows (e.g. a point it has just closed).
-    const vals = sendRows ? startReview(activity, localValues, entry?.values) : localValues
+    const vals = sendRows ? startReview(activity, localValues, entry?.values, undefined, undefined, rowRuleFor(activity, calculatedValues, extra)) : localValues
     if (!persist(withReviewer ? stampSubmittedCells(activity, vals, currentPersona) : vals)) return false
     // Once the form itself is submitted / approved there is no Submit left, so Save sends the role's loops instead.
     if (entry && entry.validationState !== 'Draft' && entry.validationState !== 'Sent back') sendLoopsWithForm()
@@ -539,7 +540,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   /** RowReview.sendEachRow: the filler sends one finished row to its reviewer now (the form's other edits are saved with it). */
   function sendRowsNow(fieldKey: string, rowIndexes: number[]) {
     handOverToFiller()
-    const values = startReview(activity, localValues, entry?.values, undefined, { field: fieldKey, rows: rowIndexes })
+    const values = startReview(activity, localValues, entry?.values, undefined, { field: fieldKey, rows: rowIndexes }, rowRuleFor(activity, calculatedValues, extra))
     if (persist(values)) setLocalValues(values)
   }
   /**
@@ -559,10 +560,15 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     return { count, noun: per[0].f.rowNoun ?? 'row', to, onSend: () => {
       handOverToFiller()
       let v = localValues
-      for (const x of per) v = startReview(activity, v, entry?.values, undefined, { field: x.f.key, rows: x.idx })
+      for (const x of per) v = startReview(activity, v, entry?.values, undefined, { field: x.f.key, rows: x.idx }, rowRuleFor(activity, calculatedValues, extra))
       if (persist(v)) setLocalValues(v)
     } }
   })()
+  /** Client #245: the summaries at the top take the person to the first place their input or decision is needed. */
+  const goToFirstNeedsYou = () => {
+    const el = document.querySelector<HTMLElement>('[data-needs-you]')
+    if (el) jumpToNeedsYou(el)
+  }
   /** Saves the form without the submit checks (used by the group-review panel). */
   function saveValuesOnly(values: Record<string, any>): boolean {
     return persist(values)
@@ -571,6 +577,17 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   // Delay with the vendor: the activity is past its planned end and the vendor has not given an accepted-or-pending reason.
   const plannedEnd = dates.status === 'resolved' ? dates.end : ''
   const rygNow = calculateRYG(dates, entry?.validationState ?? 'Draft', DEMO_TODAY)
+  /**
+   * Client #250: the activity has not started (nothing saved or submitted yet) and its planned start has passed: the
+   * days it is late to start, shown as "At risk" at the top.
+   */
+  const startDelay = (() => {
+    if (dates.status !== 'resolved' || !dates.start || entry?.notApplicable || entry?.validationState === 'Approved') return 0
+    const started = (entry?.history ?? []).length > 0 || Object.values(entry?.values ?? {}).some((v) => !(v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)))
+    if (started) return 0
+    const d = Math.round((Date.parse(APP_TODAY) - Date.parse(dates.start)) / 86400000)
+    return d > 0 ? d : 0
+  })()
   const naNow = isNotApplicable(entry)
   // Generic: any blocking rule (sum rules, field checks) or a required cell the current persona owns in a row-review table.
   // Open review loops (in review, rejected, or opened but not submitted) hold up Submit and Approve.
@@ -658,7 +675,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     // The history of each row going (back) to review names what the filler changed since the stored values.
     handOverToFiller()
     // What this role fills is submitted now: those cells stay as submitted (FieldDefinition.lockSubmittedCells).
-    const finalValues = stampSubmittedCells(activity, startReview(activity, localValues, entry?.values), currentPersona)
+    const finalValues = stampSubmittedCells(activity, startReview(activity, localValues, entry?.values, undefined, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona)
     if (!persist(finalValues)) return
     sendLoopsWithForm()
     transitionEntryState(entryId, 'Submit', undefined, currentPersona)
@@ -1486,6 +1503,22 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                   </span>
                 ) : null
               })()}
+              {/* Client #251: the activity's current status, Red / Yellow / Green (ActivityDefinition.headline). */}
+              {activity.headline && !isNa && (() => {
+                const h = activity.headline
+                const v = String(calculatedValues[h.field] ?? '')
+                if (!v) return null
+                const tone = h.bad?.includes(v) ? 'Red' : h.good?.includes(v) ? 'Green' : String(rygNow) === 'Red' ? 'Red' : String(rygNow) === 'Yellow' ? 'Yellow' : 'Green'
+                const cls = tone === 'Red' ? 'border-rose-200 bg-rose-50 text-rose-700' : tone === 'Yellow' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                return (
+                  <span className={`inline-flex flex-none items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold ${cls}`} data-testid="headline-status" title={`Current status (${tone})`}>
+                    <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${tone === 'Red' ? 'bg-rose-500' : tone === 'Yellow' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                    {h.label ? `${h.label} ${v}` : v}
+                  </span>
+                )
+              })()}
+              {/* Client #250: at risk — the activity has not started by its planned start. */}
+              {startDelay > 0 && <span className="inline-flex flex-none items-center rounded-md border border-[#fdba74] bg-[#fff7ed] px-2 py-0.5 text-[10.5px] font-semibold text-[#9a3412]" data-testid="at-risk-chip">At risk</span>}
             </h2>
             <div className="flex flex-shrink-0 items-center gap-2">
               <PersonaSwitcher />
@@ -1666,6 +1699,11 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               return r ? { r, name: a.name } : undefined
             }).find(Boolean)
             const risk = mine ? { r: mine, name: '' } : up
+            if (!risk && startDelay > 0) return (
+              <div className="mb-3 rounded-lg border border-[#fdba74] bg-[#fff7ed] px-3 py-2 text-xs font-semibold text-[#9a3412]" data-testid="start-delay-banner">
+                At risk: activity start delayed by {startDelay} day{startDelay === 1 ? '' : 's'} (planned start {showDate(dates.status === 'resolved' ? dates.start : '')}).
+              </div>
+            )
             if (!risk) return null
             return (
               <div className="mb-3 rounded-lg border border-[#fdba74] bg-[#fff7ed] px-3 py-2 text-xs text-[#9a3412]" data-testid="at-risk-banner">
@@ -1696,6 +1734,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               <div className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900" data-testid="vendor-summary">
                 <span className="font-semibold">Where your {reviewField.rowNoun ?? 'item'}s stand:</span>{' '}
                 {[withYou ? `${noun(withYou)} with you` : '', withMsil ? `${noun(withMsil)} with ${to} for decision` : '', closed ? `${noun(closed)} done` : ''].filter(Boolean).join(' · ') || 'nothing open'}.
+                {/* Client #245: one click to where the vendor's input is needed. */}
+                {withYou > 0 && <button type="button" data-testid="summary-go" onClick={goToFirstNeedsYou} className="ml-2 rounded-md bg-[var(--color-primary)] px-2 py-0.5 text-[11px] font-semibold text-white hover:opacity-90">Go to first ›</button>}
               </div>
             )
           })()}
@@ -1703,6 +1743,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
             // What waits for this reviewer now, in the words of the task in the header (client, Dec 8), not an older send-back.
             <div className="mb-3 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-xs text-[#1e3a8a]" data-testid="awaiting-you-banner">
               <span className="font-semibold">Submitted by the vendor, awaiting your decision:</span> {decisionInfo.awaiting.length} {reviewField.rowNoun ?? 'item'}{decisionInfo.awaiting.length === 1 ? '' : 's'} (highlighted below).
+              {/* Client #245: one click to the first of them. */}
+              <button type="button" data-testid="summary-go" onClick={goToFirstNeedsYou} className="ml-2 rounded-md bg-[var(--color-primary)] px-2 py-0.5 text-[11px] font-semibold text-white hover:opacity-90">Go to first ›</button>
             </div>
           )}
           {activeTab === 'form' && entryState === 'Sent back' && !isNa && !(currentPersona !== 'Vendor' && reviewField && decisionInfo.awaiting.length > 0) && (() => {

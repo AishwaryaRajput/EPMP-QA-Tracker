@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 192)
+  assert.equal(STORE_VERSION, 193)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1952,7 +1952,8 @@ t('the vendor sees MSIL, never an acceptance: its history holds its own entries 
   assert.deepEqual(f.rowReview!.outsideView, { roles: ['Vendor'], reviewersAs: 'MSIL' })
   const at = '2026-07-01T10:00:00.000Z'
   const start = startReview(sor, { disagreed_points: [{ requirement: 'a', reason: 'old reason' }] }, undefined, at).disagreed_points[0]
-  assert.deepEqual(start._log, [{ at, by: 'Vendor', action: 'Submitted' }])
+  // Client, Dec 9 (#244): the first send lists what was filled.
+  assert.deepEqual(start._log.map((e: any) => [e.by, e.action, (e.changes ?? []).map((c: any) => c.to)]), [['Vendor', 'Submitted', ['a', 'old reason']]])
   const back = decideRow(f, start, 'PIC', { pic_decision: 'Send back', pic_remark: 'Give the test data' }, '2026-07-02T11:00:00.000Z').row!
   assert.equal(back._stage, -1)
   const again = startReview(sor, { disagreed_points: [{ ...back, reason: 'new reason' }] }, { disagreed_points: [back] }, '2026-07-03T09:00:00.000Z').disagreed_points[0]
@@ -2708,4 +2709,17 @@ t('Part inspection (client, Dec 9): the vendor\'s re-inspection date follows eac
   const edited: any = clearChangedDependents(re, v.reinspection, [{ ...v.reinspection[0], vendor_date: '2026-12-06' }])
   const again = joinRows(pi, { ...v, reinspection: edited }, extra)
   assert.equal(again.reinspection[0].vendor_date, '2026-12-06')
+})
+t('Client #244 / half-done (Dec 9): a point with Revise date pressed but no new timeline never leaves the vendor; a first send lists every cell filled', async () => {
+  const { startReview } = await import('../src/engine')
+  const pi = PP_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const car = { round: 2, point_no: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'P1', carried: 1, pt_first_due: '2026-12-20', pt_due: '2026-12-20', plan_ok: 'Accept', revise: 'Revise timeline' }
+  const v = { inspection_applicability: 'Y', ng_rows: [car] }
+  const rule = rowRuleFor(pi, v, { today: '2026-12-09' })
+  assert.equal(startReview(pi, v, undefined, '2026-12-09T10:00:00Z', { field: 'ng_rows', rows: [0] }, rule).ng_rows[0]._stage ?? -1, -1, 'stays with the vendor')
+  const full = { ...car, date: '2027-01-05', plan: 'New fixture' }
+  const sent = startReview(pi, { ...v, ng_rows: [full] }, { ...v, ng_rows: [full] }, '2026-12-09T10:00:00Z', { field: 'ng_rows', rows: [0] }, rule).ng_rows[0]
+  assert.equal(sent._stage, 0)
+  const cols = (sent._log.at(-1).changes ?? []).map((c: any) => c.column)
+  assert.ok(cols.includes('Correction timeline') && cols.includes('Action plan'), 'date and comment both in the history, though saved before')
 })

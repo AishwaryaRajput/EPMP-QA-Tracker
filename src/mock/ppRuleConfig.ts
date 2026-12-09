@@ -593,6 +593,8 @@ const PP9: PpFieldSpec[] = [
 ]
 
 export const PP9_CONFIG: PpActivityConfig = {
+  // Client #251: the current status at the top ("Non-OT"), Red / Green.
+  headline: { field: 'ot_status', bad: ['Non-OT'], good: ['OT'] },
   fields: PP9,
   // A late tool step pushes the later ones, the OT date and the part's inspection (client points 182, 183).
   cascade: {
@@ -967,6 +969,7 @@ const MPP1: PpFieldSpec[] = [
 ]
 
 export const MPP1_CONFIG: PpActivityConfig = {
+  headline: { field: 'otop_status', bad: ['Non-OTOP'], good: ['OTOP'] },
   name: 'OTOP status',
   fields: MPP1,
   // Client, Dec 9: a late OTOP start puts its end at risk (as OT's tool steps); OT's late steps show here too (OT downstream).

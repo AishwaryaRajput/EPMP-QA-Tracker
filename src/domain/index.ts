@@ -941,6 +941,12 @@ export interface ActivityDefinition {
   scope: Scope // Applicability scope: NewPart, ECN, Both
   fields: FieldDefinition[]
   /**
+   * Client #251: the activity's current status shown at the top of its page (e.g. "Non-OTOP", "Part inspection NG"),
+   * coloured Red / Yellow / Green: `field` holds it; `label` is put before it; `bad` / `good` list its values for Red /
+   * Green (others, or none yet, follow the schedule's colour).
+   */
+  headline?: { field: string; label?: string; bad?: string[]; good?: string[] }
+  /**
    * Cascading delay (client points 182, 183): the activity's dated steps in order (e.g. tool cutting start → cutting end
    * → assembly … → OT). An actual later than its plan pushes every later step not yet done by the same number of days:
    * a risk pop-up lists them when the date is entered, and the activity — and the `downstream` activities of the same
