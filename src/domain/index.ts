@@ -31,6 +31,14 @@ export interface TableColumn {
    * then on; cleared again if the condition stops holding (e.g. the closure undone before it was submitted).
    */
   stampDateWhen?: ConditionNode
+  /** With stampDateWhen: the value written is this column's value at that moment (e.g. the target date before a revision), not today. */
+  stampFrom?: string
+  /** Cleared (and open again) when any of these columns of its row changes, e.g. the PIC's decision on a plan the vendor changes. */
+  clearWhenChanged?: string[]
+  /** Cleared (and open again) as soon as this row condition holds, e.g. a revision request once MSIL accepts the new date. */
+  clearWhen?: ConditionNode
+  /** FieldDefinition.lockSubmittedCells: a submitted cell is editable again while this row condition holds (e.g. a plan sent back). */
+  reopenWhen?: ConditionNode
   /**
    * Filled after the row was submitted (open until it holds a value and that is submitted): with
    * FieldDefinition.lockSubmittedCells, and on a reviewed row (RowReview) even while it awaits or after its decision,

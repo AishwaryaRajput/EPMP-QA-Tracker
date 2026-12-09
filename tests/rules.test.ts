@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 182)
+  assert.equal(STORE_VERSION, 183)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1159,13 +1159,17 @@ t('PPVT Confirmation (client, Dec 2): Total / Capacity / Overall per row; scope 
   assert.equal(def.fields.find((f) => f.key === 'scope')!.mandatory, true, 'the PIC marks the scope')
   const ok = { current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }
   const ng = { ...ok, capacity_observed: 400 }
+  // Client, Dec 9: the next round opens once the round's action is closed (plan accepted with the requirement).
+  const ngAcc = { ...ng, capacity_issue: 'x', capacity_action_plan: 'Second shift', capacity_target_date: '2026-11-10', capacity_plan_decision: 'Accept' }
+  const ngC = { ...ngAcc, capacity_action_status: 'Closed', capacity_closure_remarks: 'Done' }
   const run = (v: any, m: any, req?: string) => save({ scope: 'MSIL scope', vendor_ppvt: [v], msil_ppvt: [m], msil_requirement: [req ? { requirement: req } : {}] })
   const vrun = (v: any, req?: string) => save({ scope: 'Vendor scope', vendor_ppvt: [v], msil_requirement: [req ? { requirement: req } : {}] })
   // Vendor scope: no MSIL PPVT; the vendor's PPVT alone decides.
   assert.equal(evaluateAll(def, vrun(ok).x).states.msil_ppvt.visible, false, 'Vendor scope: no MSIL PPVT')
   assert.equal(evaluateAll(def, run(ok, ok).x).states.msil_ppvt.visible, true, 'MSIL scope: MSIL PPVT')
   assert.deepEqual([vrun(ok).x.all_ok, vrun(ok).x.cycle_status, vrun(ng).x.all_ok, vrun(ng).x.cycle_status], ['Yes', 'Closed', 'No', 'Open'])
-  assert.deepEqual(vrun(ng, 'Re-PPVT').st, ['msil_requirement', 'vendor_ppvt'], 'Vendor scope Re-PPVT: the vendor repeats (no MSIL round)')
+  assert.deepEqual(vrun(ngAcc, 'Re-PPVT').st, [], 'the action not closed yet: no new round')
+  assert.deepEqual(vrun(ngC, 'Re-PPVT').st, ['msil_requirement', 'vendor_ppvt'], 'Vendor scope Re-PPVT: the vendor repeats (no MSIL round)')
   // Either one not OK asks for the requirement, even before the other is judged; no scope yet: never "all OK".
   assert.equal(save({ scope: 'MSIL scope', vendor_ppvt: [ng] }).x.all_ok, 'No')
   assert.equal(save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [ng] }).x.all_ok, 'No')
@@ -1181,13 +1185,13 @@ t('PPVT Confirmation (client, Dec 2): Total / Capacity / Overall per row; scope 
     assert.equal(run(v, m).x.cycle_status, 'Open')
     assert.equal(run(v, m).x.all_ok, 'No')
   }
-  assert.deepEqual(run(ng, ng, 'Re-PPVT').st, ['msil_ppvt', 'msil_requirement', 'vendor_ppvt'], 'Re-PPVT: both repeat')
-  assert.deepEqual(run(ng, ok, 'Counter Measure Verification').st, ['msil_requirement', 'vendor_ppvt'], 'CMV: the vendor only')
+  assert.deepEqual(run(ngC, ng, 'Re-PPVT').st, ['msil_ppvt', 'msil_requirement', 'vendor_ppvt'], 'Re-PPVT: both repeat')
+  assert.deepEqual(run(ngC, ok, 'Counter Measure Verification').st, ['msil_requirement', 'vendor_ppvt'], 'CMV: the vendor only')
   assert.deepEqual(run(ng, ng, 'OK As It Is').st, [], 'OK As It Is: no new round')
   assert.equal(run(ng, ng, 'OK As It Is').x.cycle_status, 'Closed')
-  assert.deepEqual(save(run(ng, ng, 'Re-PPVT').x).st, [], 'one new round per requirement')
+  assert.deepEqual(save(run(ngC, ng, 'Re-PPVT').x).st, [], 'one new round per requirement')
   // The scope does not change the rounds (MSIL scope the same).
-  assert.deepEqual(save({ scope: 'MSIL scope', vendor_ppvt: [ng], msil_ppvt: [ok], msil_requirement: [{ requirement: 'Counter Measure Verification' }] }).st, ['msil_requirement', 'vendor_ppvt'])
+  assert.deepEqual(save({ scope: 'MSIL scope', vendor_ppvt: [ngC], msil_ppvt: [ok], msil_requirement: [{ requirement: 'Counter Measure Verification' }] }).st, ['msil_requirement', 'vendor_ppvt'])
   // CMV round 2: the vendor OK and the MSIL PPVT (round 1) OK → all OK, closed.
   const cmv = save({ scope: 'MSIL scope', vendor_ppvt: [ng, ok], msil_ppvt: [ok], msil_requirement: [{ requirement: 'Counter Measure Verification' }, {}] })
   assert.deepEqual([cmv.st, cmv.x.cycle_status], [[], 'Closed'])
@@ -2293,7 +2297,7 @@ t('PPVT (Dec 7): only the PIC starts a new round (scope + Re-PPVT / Counter Meas
   const ok = { current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }
   const capNg = { ...ok, capacity_observed: 400 }
   const planned = { ...capNg, capacity_action_plan: 'Second shift', capacity_target_date: '2026-11-10' }
-  const closed = { ...planned, capacity_action_status: 'Closed', capacity_closure_remarks: 'Done', capacity_closed_on: '2026-11-05' }
+  const closed = { ...planned, capacity_plan_decision: 'Accept', capacity_action_status: 'Closed', capacity_closure_remarks: 'Done', capacity_closed_on: '2026-11-05' }
   // 1. The vendor closing every action starts nothing; the PIC's requirement does.
   assert.deepEqual(save({ scope: 'Vendor scope', vendor_ppvt: [closed], msil_requirement: [{}] }).st, [], 'closed actions: no new round')
   assert.deepEqual(save({ vendor_ppvt: [closed], msil_requirement: [{ requirement: 'Re-PPVT' }] }).st, [], 'no scope yet: no new round')
@@ -2305,7 +2309,10 @@ t('PPVT (Dec 7): only the PIC starts a new round (scope + Re-PPVT / Counter Meas
   assert.equal(approveAllowed(def, save({ scope: 'Vendor scope', vendor_ppvt: [ok] }).x), true, 'all OK: closes as before')
   const reqCol = def.fields.find((f) => f.key === 'msil_requirement')!.columns!.find((c) => c.key === 'requirement')!
   const rule = (x: any) => rowRuleFor(def, x, {})
-  assert.equal(rule(ngOpen)(reqCol.requiredRule!, ngOpen.msil_requirement[0]), true, 'requirement mandatory for an NG round')
+  assert.equal(rule(ngOpen)(reqCol.requiredRule!, ngOpen.msil_requirement[0]), false, 'plan not decided yet: no requirement yet')
+  // Client, Dec 9: chosen by the PIC with the acceptance of the plan.
+  const ngAcc = save({ scope: 'Vendor scope', vendor_ppvt: [{ ...planned, capacity_plan_decision: 'Accept' }], msil_requirement: [{}] }).x
+  assert.equal(rule(ngAcc)(reqCol.requiredRule!, ngAcc.msil_requirement[0]), true, 'requirement mandatory with the accepted plan')
   // 3. MSIL scope, vendor OK, MSIL capacity NG: back to the vendor for the plan; the requirement waits for it.
   const msilNg = save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [capNg], msil_requirement: [{}] }).x
   assert.deepEqual([msilNg.msil_ppvt[0].capacity_status, msilNg.plans_owed, msilNg.all_ok], ['NG', 1, 'No'])
@@ -2315,10 +2322,10 @@ t('PPVT (Dec 7): only the PIC starts a new round (scope + Re-PPVT / Counter Meas
   const planCol = mpf.columns!.find((c) => c.key === 'capacity_action_plan')!
   assert.equal(planCol.enteredBy, 'Vendor')
   assert.equal(columnVisible(mpf, planCol, msilNg.msil_ppvt[0], 'Vendor', rule(msilNg)), true, 'the vendor gives the capacity action plan')
-  assert.equal(rule(msilNg)(reqCol.requiredRule!, msilNg.msil_requirement[0]), false, 'requirement not yet due: the plan comes first')
+  assert.equal(rule(msilNg)(reqCol.requiredRule!, msilNg.msil_requirement[0]), true, 'an NG MSIL found: the PIC declares the requirement at once (client, Dec 9)')
   const answered = save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [{ ...capNg, capacity_action_plan: 'Second shift', capacity_target_date: '2099-01-10' }], msil_requirement: [{}] }).x
   assert.deepEqual([answered.plans_owed, sendBackDue(def, answered, {})], [0, false])
-  assert.equal(rule(answered)(reqCol.requiredRule!, answered.msil_requirement[0]), true, 'now the PIC must choose the requirement')
+  assert.equal(rule(answered)(reqCol.requiredRule!, answered.msil_requirement[0]), true, 'still asked')
   // The vendor sees the MSIL PPVT, not its C/M category.
   const mp = def.fields.find((f) => f.key === 'msil_ppvt')!
   assert.equal(mp.visibleToVendor, true)
@@ -2356,23 +2363,26 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
   const { sendBackDue, earlierRowOpen, validateSave } = await import('../src/engine')
   const vp = def.fields.find((f) => f.key === 'vendor_ppvt')!
-  const base = { current_volume: 500, capacity_observed: 440, ppvt_actual_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10' }
+  const base = { current_volume: 500, capacity_observed: 440, ppvt_actual_date: '2026-10-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'y', capacity_target_date: '2026-11-10', capacity_plan_decision: 'Accept' }
   const calc = (r: any, today: string) => evaluateCalculatedFields(def, { scope: 'Vendor scope', vendor_ppvt: [r] }, part, undefined, today, { today })
   const state = (r: any, today: string) => calc(r, today).vendor_ppvt[0].capacity_action_state
   assert.equal(state(base, '2026-11-05'), 'Open', 'before the target date')
   assert.equal(state(base, '2026-11-11'), 'Delayed', 'target date passed, not closed')
   assert.equal(state({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-09' }, '2026-11-20'), 'Closed on time')
   assert.equal(state({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-12' }, '2026-11-20'), 'Closed late')
-  // A delay asks for the reason (and remark) and sends the form back to the vendor until it is given.
+  // Client, Dec 9: closed after its target date asks for the reason (and remark), and the form goes back to the vendor
+  // until it is given; still open past its date, the vendor closes it or revises the date (no reason owed before).
   const extra = (today: string) => ({ today })
   const v1 = calc(base, '2026-11-11')
-  assert.equal(v1.delay_reasons_owed, 1)
-  assert.equal(sendBackDue(def, v1, extra('2026-11-11')), true)
-  const issues = validateSave(def, { validationState: 'Draft' } as any, v1, part, extra('2026-11-11'), { persona: 'Vendor', mandatory: true }).issues.map((i) => i.message).join(' | ')
+  assert.equal(v1.delay_reasons_owed, 0)
+  const late = calc({ ...base, capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-11-12' }, '2026-11-20')
+  assert.equal(late.delay_reasons_owed, 1)
+  assert.equal(sendBackDue(def, late, extra('2026-11-20')), true)
+  const issues = validateSave(def, { validationState: 'Draft' } as any, late, part, extra('2026-11-20'), { persona: 'Vendor', mandatory: true }).issues.map((i) => i.message).join(' | ')
   assert.match(issues, /Capacity Reason for Delay/)
-  const v2 = calc({ ...base, capacity_delay_reason: 'Others', capacity_delay_remark: 'z' }, '2026-11-11')
+  const v2 = calc({ ...base, capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-11-12', capacity_delay_reason: 'Others', capacity_delay_remark: 'z' }, '2026-11-20')
   assert.equal(v2.delay_reasons_owed, 0)
-  assert.equal(sendBackDue(def, v2, extra('2026-11-11')), false)
+  assert.equal(sendBackDue(def, v2, extra('2026-11-20')), false)
   // On time: no reason asked.
   assert.equal(calc({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-09' }, '2026-11-20').delay_reasons_owed, 0)
   // An earlier cycle stays editable while its action is open, and locks once it is closed.
@@ -2429,7 +2439,9 @@ t('PPVT: C/M categories are the PIC\'s (hidden from the vendor); the MSIL PPVT a
   const cmv = save({ scope: 'MSIL scope', vendor_ppvt: [cng, ok], msil_ppvt: [cng], msil_requirement: [{ requirement: 'Counter Measure Verification' }, {}] }).x
   assert.deepEqual([cmv.all_ok, cmv.cycle_status], ['Yes', 'Closed'])
   // A Re-PPVT after a CMV round: the new MSIL PPVT row is round 3 (not row 2's round).
-  const third = save({ scope: 'MSIL scope', vendor_ppvt: [cng, cng], msil_ppvt: [cng], msil_requirement: [{ requirement: 'Counter Measure Verification' }, { requirement: 'Re-PPVT' }] })
+  // (round 2's capacity action closed: client, Dec 9, the next round waits for it)
+  const cngC = { ...cng, capacity_issue: 'x', capacity_action_plan: 'p', capacity_target_date: '2026-11-10', capacity_plan_decision: 'Accept', capacity_action_status: 'Closed', capacity_closure_remarks: 'r' }
+  const third = save({ scope: 'MSIL scope', vendor_ppvt: [cng, cngC], msil_ppvt: [cng], msil_requirement: [{ requirement: 'Counter Measure Verification' }, { requirement: 'Re-PPVT' }] })
   assert.deepEqual([third.st, third.x.msil_ppvt[1].round_no], [['msil_ppvt', 'msil_requirement', 'vendor_ppvt'], 3])
 })
 t('PPVT: once submitted, the vendor\'s entries stay as submitted; only cells not filled yet stay open; the latest row opens again when the form is back with the vendor', async () => {
@@ -2625,4 +2637,52 @@ t('PPVT (client, Dec 9): the closure date is written by the system once the cycl
   assert.match(String(closed.closure_date), /^\d{4}-\d{2}-\d{2}$/)
   const kept = calc({ scope: 'Vendor scope', vendor_ppvt: [okRow], msil_requirement: [{}], closure_comments: 'All OK.', closure_date: '2026-10-11' })
   assert.equal(kept.closure_date, '2026-10-11')
+})
+t('PPVT actions (client, Dec 9): MSIL accepts / sends back the plan; Revise date asks a new date, comment and tagged reason, decided again; the original date kept; each NG of the next round opens when its action closes', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const { clearChangedDependents, rowsToStart, newRowFor } = await import('../src/engine')
+  const vp = def.fields.find((f) => f.key === 'vendor_ppvt')!
+  const calc = (v: any, today = '2026-12-09') => evaluateCalculatedFields(def, { scope: 'Vendor scope', ...v }, part, undefined, today, { today })
+  const row = { current_volume: 500, capacity_observed: 440, ppvt_actual_date: '2026-12-01', quality_status: 'OK', capacity_issue: 'x', capacity_action_plan: 'Second shift', capacity_target_date: '2026-12-20' }
+  const rule = (x: any) => rowRuleFor(def, x, { today: '2026-12-09' })
+  const col = (k: string) => vp.columns!.find((c) => c.key === k)!
+  // The original target date is kept by the system.
+  const r0 = calc({ vendor_ppvt: [row] }).vendor_ppvt[0]
+  assert.equal(r0.capacity_first_target, '2026-12-20')
+  // The PIC decides; the action (Closed / Revise date) opens only on an accepted plan.
+  assert.equal(rule({})(col('capacity_plan_decision').requiredRule!, r0), true)
+  assert.equal(rule({})(col('capacity_action_status').showRule!, r0), false)
+  const acc = { ...r0, capacity_plan_decision: 'Accept' }
+  assert.deepEqual([rule({})(col('capacity_action_status').showRule!, acc), rule({})(col('capacity_revise').showRule!, acc)], [true, true])
+  // Sent back: changing the plan clears the decision (open again for MSIL).
+  const back = { ...r0, capacity_plan_decision: 'Send back', capacity_plan_remark: 'too vague', _sent: ['capacity_plan_decision'] }
+  const edited: any = clearChangedDependents(vp, [back], [{ ...back, capacity_action_plan: 'Second shift from 15 Dec' }])
+  assert.deepEqual([edited[0].capacity_plan_decision, edited[0].capacity_plan_remark, edited[0]._sent], [undefined, undefined, []])
+  assert.equal(rule({})(col('capacity_action_plan').reopenWhen!, back), true, 'a plan sent back can be changed after it was submitted')
+  // Revise date: the decision is cleared; the new date, comment and reason are asked; the reason is tagged.
+  const pressed: any = (clearChangedDependents(vp, [acc], [{ ...acc, capacity_revise: 'Revise date' }]) as any[])[0]
+  assert.equal(pressed.capacity_plan_decision, undefined)
+  const rv = calc({ vendor_ppvt: [pressed] }).vendor_ppvt[0]
+  assert.equal(rv.capacity_revise_from, '2026-12-20', 'the date before the revision')
+  assert.deepEqual([rule({})(col('capacity_change_reason').requiredRule!, rv), rule({})(col('capacity_change_comment').requiredRule!, rv), rule({})(col('capacity_target_date').reopenWhen!, rv)], [true, true, true])
+  assert.deepEqual(col('capacity_change_reason').tags!.filter((tg) => rule({})(tg.when, rv)).map((tg) => tg.label), ['Timeline revised'])
+  const passed = calc({ vendor_ppvt: [pressed] }, '2026-12-22').vendor_ppvt[0]
+  assert.deepEqual(col('capacity_change_reason').tags!.filter((tg) => rowRuleFor(def, {}, { today: '2026-12-22' })(tg.when, passed)).map((tg) => tg.label), ['Timeline passed'])
+  // The decision waits for the reason and comment; MSIL accepts the new date → the revision request is cleared, the original kept.
+  const given = { ...rv, capacity_target_date: '2027-01-10', capacity_change_reason: 'Others', capacity_change_comment: 'Shift approval late' }
+  assert.equal(rule({})(col('capacity_plan_decision').showRule!, rv), false)
+  assert.equal(rule({})(col('capacity_plan_decision').showRule!, given), true)
+  const done = calc({ vendor_ppvt: [{ ...given, capacity_plan_decision: 'Accept' }] }).vendor_ppvt[0]
+  assert.deepEqual([done.capacity_revise, done.capacity_change_reason, done.capacity_target_date, done.capacity_first_target], [undefined, undefined, '2027-01-10', '2026-12-20'])
+  // Next round (both NG, Re-PPVT): opens when one action closes; its capacity check opens, quality waits for its action.
+  const both = { ...row, quality_status: 'NG', quality_issue: 'q', rejection_pct: 2, quality_action_plan: 'fixture', quality_target_date: '2026-12-22', capacity_plan_decision: 'Accept', quality_plan_decision: 'Accept' }
+  const start = (v: any) => { let x = calc(v); const st = rowsToStart(def, x, { today: '2026-12-09' }); for (const f of st) x[f.key] = [...(x[f.key] ?? []), newRowFor(f, 'System', x)]; return { x: calc(x), st: st.map((f) => f.key).sort() } }
+  assert.deepEqual(start({ vendor_ppvt: [both], msil_requirement: [{ requirement: 'Re-PPVT' }] }).st, [], 'no action closed yet')
+  const one = start({ vendor_ppvt: [{ ...both, capacity_action_status: 'Closed', capacity_closure_remarks: 'r' }], msil_requirement: [{ requirement: 'Re-PPVT' }] })
+  assert.deepEqual(one.st, ['msil_requirement', 'vendor_ppvt'])
+  const r2 = one.x.vendor_ppvt[1]
+  assert.deepEqual([r2.prev_cap_open ?? '', r2.prev_qual_open], ['', 'Yes'])
+  assert.deepEqual([rule(one.x)(col('capacity_observed').lockRule!, r2), rule(one.x)(col('quality_status').lockRule!, r2)], [false, true])
+  const twoClosed = calc({ vendor_ppvt: [{ ...one.x.vendor_ppvt[0], quality_action_status: 'Closed', quality_closure_remarks: 'r' }, r2], msil_requirement: one.x.msil_requirement })
+  assert.equal(twoClosed.vendor_ppvt[1].prev_qual_open ?? '', '', 'quality opens once its action closes')
 })

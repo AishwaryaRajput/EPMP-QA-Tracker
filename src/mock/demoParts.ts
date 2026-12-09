@@ -948,8 +948,9 @@ type Meas = { cur: number; other?: number; obs: number; date: string; quality: '
 /** One PPVT row: the measurements, and the NG details the row's statuses ask for (capacity NG = observed < total). */
 const ppvtRow = (m: Meas, ng: { capIssue?: string; capCm?: string; capPlan?: string; capDate?: string; qIssue?: string; qCm?: string; qPlan?: string; rej?: number; qDate?: string } = {}) => ({
   current_volume: m.cur, ...(m.other ? { other_volume: m.other } : {}), capacity_observed: m.obs, ppvt_actual_date: m.date, quality_status: m.quality,
-  ...(m.obs < m.cur + (m.other ?? 0) ? { capacity_issue: ng.capIssue, capacity_cm_category: ng.capCm, capacity_action_plan: ng.capPlan, capacity_target_date: ng.capDate } : {}),
-  ...(m.quality === 'NG' ? { quality_issue: ng.qIssue, quality_cm_category: ng.qCm, quality_action_plan: ng.qPlan, rejection_pct: ng.rej, quality_target_date: ng.qDate } : {})
+  // MSIL has accepted each plan (client, Dec 9: the PIC decides the plan and date, choosing the requirement with it).
+  ...(m.obs < m.cur + (m.other ?? 0) ? { capacity_issue: ng.capIssue, capacity_cm_category: ng.capCm, capacity_action_plan: ng.capPlan, capacity_target_date: ng.capDate, capacity_first_target: ng.capDate, capacity_plan_decision: 'Accept' } : {}),
+  ...(m.quality === 'NG' ? { quality_issue: ng.qIssue, quality_cm_category: ng.qCm, quality_action_plan: ng.qPlan, rejection_pct: ng.rej, quality_target_date: ng.qDate, quality_first_target: ng.qDate, quality_plan_decision: 'Accept' } : {})
 })
 const CAP = { capIssue: 'Line short of the daily volume on the bottleneck station.', capCm: '2.Additional Working Hours but not three shift', capPlan: 'Second shift on the bottleneck station.', capDate: '2026-11-10' }
 const QUAL = { qIssue: 'Dimensional variation on 6 of 200 parts.', qCm: 'Process Correction', qPlan: 'Fixture re-set; hourly check for 3 lots.', rej: 3, qDate: '2026-11-12' }
@@ -966,9 +967,10 @@ const PPVT_DEMO_SAMPLES: PpvtSample[] = [
   { partNo: '17400-M55R30', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 950, obs: 1000, date: '2026-10-10', quality: 'OK' })] }, state: 'Submitted', step: 1,
     history: () => [{ timestamp: '2026-10-11T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
   // Vendor scope, Vendor PPVT Both NG (600 vs 775; quality NG): the PIC's requirement is asked (no MSIL PPVT). The
-  // vendor's actions are past their target dates: capacity explained, quality not yet (back to the vendor for the reason).
+  // Vendor scope, Vendor PPVT Both NG (600 vs 775; quality NG), plans and target dates sent: the PIC accepts or sends
+  // back each plan, choosing the round's requirement with the acceptance (client, Dec 9).
   { partNo: '31100-M74LD0', values: { scope: 'Vendor scope',
-    vendor_ppvt: [{ ...ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL }), capacity_delay_reason: 'Others', capacity_delay_remark: 'Second shift operator training took a week longer.' }],
+    vendor_ppvt: [{ ...ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL, capDate: '2026-12-20', qDate: '2026-12-22' }), capacity_plan_decision: undefined, quality_plan_decision: undefined }],
   }, state: 'Submitted', step: 1,
     history: () => [{ timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
   // MSIL scope, the vendor declares capacity NG (no MSIL PPVT that round, client Dec 9) → PIC: Re-PPVT → a new round;

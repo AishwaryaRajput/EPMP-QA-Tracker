@@ -60,6 +60,7 @@ import {
   rowStage,
   unchangedSinceSendBack,
   newRowFor,
+  clearChangedDependents,
   rowRuleFor,
   approveAllowed,
   fillAfterAcceptOpen,
@@ -353,8 +354,11 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const alertRoles = activity.mrdAlertRoles ?? ['Vendor']
   // Cascading delay (activity.cascade): a step date that makes the later ones late raises a risk call-out.
   const [cascadeAlert, setCascadeAlert] = useState<CascadeRisk | null>(null)
-  const handleFieldChangeChecked = (key: string, value: any) => {
+  const handleFieldChangeChecked = (key: string, rawValue: any) => {
     const prev = localValues[key]
+    // TableColumn.clearWhenChanged: e.g. the PIC's decision on a plan the vendor has just changed is cleared.
+    const tf = activity.fields.find((x) => x.key === key && x.type === 'table')
+    const value = tf ? clearChangedDependents(tf, prev, rawValue) : rawValue
     handleFieldChange(key, value)
     if (activity.cascade?.steps.some((s) => s.actual === key || s.planned === key)) {
       const before = cascadeRisk(activity, applyCalcFields(activity, localValues, extra))
@@ -2081,7 +2085,8 @@ function FormTab({
       <div className="space-y-3">
         {Array.from({ length: last }, (_, i) => i + 1).map((g) => {
           const n = g - 1
-          const closed = g < last || entryState === 'Approved'
+          // An earlier round whose actions are still open (FieldDefinition.earlierRowsOpenWhile) reads Open, not Closed.
+          const closed = (g < last && !(host.earlierRowsOpenWhile && rowRule(host.earlierRowsOpenWhile, rowsOf(host)[g - 1] ?? {}))) || entryState === 'Approved'
           const inside = kids.map((k) => ({ k, m: rowOf(k, g) })).filter(({ k, m }) => m >= 0 && has(k, m))
             // FieldDefinition.vendorSeesRowWhen: e.g. the MSIL PPVT of a round only once MSIL has done it.
             .filter(({ k, m }) => currentPersona !== 'Vendor' || !k.vendorSeesRowWhen || rowRule(k.vendorSeesRowWhen, rowsOf(k)[m] ?? {}))

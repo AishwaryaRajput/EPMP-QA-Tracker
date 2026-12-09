@@ -152,8 +152,12 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
                 const needsYou = editable && !!required && (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))
                 return (
                   <div key={c.key} className={`${c.type === 'longText' && !c.halfWidth ? 'sm:col-span-2' : ''} ${c.startRow ? 'sm:col-start-1' : ''} ${needsYou ? `${NEEDS_YOU_CLS} p-1.5` : ''}`} data-needs-you={needsYou || undefined} data-needs-you-label={needsYou ? `${field.label} · ${c.label}` : undefined}>
-                    <div className="mb-1 text-xs font-medium text-[var(--color-muted)]">
-                      {c.label}{required && editable ? <span className="text-rose-600"> *</span> : null}
+                    <div className="mb-1 flex flex-wrap items-center gap-1 text-xs font-medium text-[var(--color-muted)]">
+                      <span>{c.label}{required && editable ? <span className="text-rose-600"> *</span> : null}</span>
+                      {/* Why the cell is asked (TableColumn.tags), e.g. "Timeline revised" / "Timeline passed". */}
+                      {(c.tags ?? []).filter((tg) => rowRule?.(tg.when, r)).map((tg) => (
+                        <span key={tg.label} data-testid="cell-tags" className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${tg.tone === 'danger' ? 'bg-rose-50 text-rose-700' : tg.tone === 'warning' ? 'bg-amber-50 text-amber-800' : tg.tone === 'accent' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'}`}>{tg.label}</span>
+                      ))}
                     </div>
                     {system || !editable ? (
                       <div className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-sm ${system ? 'bg-[var(--color-surface)] font-medium' : 'bg-[var(--color-surface)]'} text-[var(--color-text)]`} aria-label={label}>
@@ -161,10 +165,16 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
                       </div>
                     ) : c.type === 'multiSelect' ? (
                       <MultiSelectCell value={v} options={c.options ?? []} label={label} onChange={(x) => setCell!(i, c.key, x)} />
+                    ) : c.type === 'dropdown' && c.options?.length === 1 ? (
+                      // A single choice (e.g. "Closed", "Revise date") is one button; pressed again before it is submitted, it is undone.
+                      <button type="button" aria-label={label} aria-pressed={v === c.options[0]} data-testid="single-choice" onClick={() => setCell!(i, c.key, v === c.options![0] ? '' : c.options![0])}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${v === c.options[0] ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>
+                        {v === c.options[0] ? `✓ ${c.optionLabels?.[c.options[0]] ?? c.options[0]}` : c.optionLabels?.[c.options[0]] ?? `Mark ${c.options[0].toLowerCase()}`}
+                      </button>
                     ) : c.type === 'dropdown' ? (
                       <select value={v ?? ''} aria-label={label} onChange={(e) => setCell!(i, c.key, e.target.value)} className={inputCls}>
                         <option value="">Select…</option>
-                        {(c.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+                        {(c.options ?? []).map((o) => <option key={o} value={o}>{c.optionLabels?.[o] ?? o}</option>)}
                       </select>
                     ) : c.type === 'file' ? (
                       <FileCell value={v} label={label} editable onPick={(n) => setCell!(i, c.key, n)} />

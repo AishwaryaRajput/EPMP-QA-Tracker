@@ -453,7 +453,7 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
       if (field.layout === 'form') {
         return (
           <FieldWrapper label={field.label} hideLabel={hideLabel}>
-            <FormRows field={field} rows={rows} rowRule={rowRule} persona={currentPersona ?? ''} colEditable={colEditable} cellSubmitted={(c, r, i) => cellSubmitted(field, c.key, r, i, rows.length, entryState)} setCell={setCell} removeRow={canAddRows && rows.length > Math.max(field.minRows ?? 0, 1) ? removeRow : undefined} onlyRow={onlyRow} />
+            <FormRows field={field} rows={rows} rowRule={rowRule} persona={currentPersona ?? ''} colEditable={colEditable} cellSubmitted={(c, r, i) => cellSubmitted(field, c.key, r, i, rows.length, entryState) && !(c.reopenWhen && rowRule?.(c.reopenWhen, r))} setCell={setCell} removeRow={canAddRows && rows.length > Math.max(field.minRows ?? 0, 1) ? removeRow : undefined} onlyRow={onlyRow} />
             {addButton}
           </FieldWrapper>
         )
@@ -475,7 +475,7 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                       if (c.showRule && rowRule && !rowRule(c.showRule, r)) return <td key={c.key} className="px-2 py-1 text-[var(--color-muted)]">—</td>
                       // A cell's row lock (TableColumn.lockRule, e.g. the earlier dates are not in yet): read-only, its owner told why.
                       const cellLocked = !!c.lockRule && !!rowRule?.(c.lockRule, r)
-                      const editable = colEditable(c) && !(field.lockEarlierRows && i < rows.length - 1 && !earlierRowOpen(field, r, rowRule) && !c.openInEarlierRows) && !cellLocked && !cellSubmitted(field, c.key, r, i, rows.length, entryState)
+                      const editable = colEditable(c) && !(field.lockEarlierRows && i < rows.length - 1 && !earlierRowOpen(field, r, rowRule) && !c.openInEarlierRows) && !cellLocked && !(cellSubmitted(field, c.key, r, i, rows.length, entryState) && !(c.reopenWhen && rowRule?.(c.reopenWhen, r)))
                       const blankCell = r[c.key] === undefined || r[c.key] === null || r[c.key] === ''
                       if (cellLocked && c.lockMessage && blankCell && colEditable(c)) {
                         return <td key={c.key} className="px-2 py-1"><span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{c.lockMessage}</span></td>

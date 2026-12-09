@@ -671,8 +671,25 @@ export function applyCalcFields(def: Pick<ActivityDefinition, 'fields' | 'parame
       let r = row
       for (const c of sc) {
         const holds = evalCondition(c.stampDateWhen, buildRuleCtx(def, { ...values, ...r }, extra))
-        if (holds && isBlank(r[c.key])) { r = { ...r, [c.key]: today }; stamped = true }
+        const val = c.stampFrom ? r[c.stampFrom] : today
+        if (holds && isBlank(r[c.key]) && !isBlank(val)) { r = { ...r, [c.key]: val }; stamped = true }
         else if (!holds && !isBlank(r[c.key])) { r = { ...r }; delete r[c.key]; stamped = true }
+      }
+      return r
+    })
+  }
+  // Cells cleared by their row condition (TableColumn.clearWhen), e.g. a revision request once its new date is accepted:
+  // the cell is open again (no longer among the row's submitted cells).
+  for (const f of def.fields) {
+    const cc = (f.columns ?? []).filter((c) => c.clearWhen)
+    if (!cc.length || !Array.isArray(values[f.key])) continue
+    values[f.key] = (values[f.key] as Record<string, any>[]).map((row) => {
+      let r = row
+      for (const c of cc) {
+        if (isBlank(r[c.key]) || !evalCondition(c.clearWhen, buildRuleCtx(def, { ...values, ...r }, extra))) continue
+        r = { ...r }; delete r[c.key]
+        if (Array.isArray(r._sent)) r._sent = r._sent.filter((k: string) => k !== c.key)
+        stamped = true
       }
       return r
     })
@@ -1070,6 +1087,30 @@ export function stampSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, val
  */
 export function cellSubmitted(field: FieldDefinition, key: string, row: Record<string, any> | undefined, _index?: number, _rowCount?: number, _entryState?: string): boolean {
   return !!field.lockSubmittedCells && Array.isArray(row?._sent) && row!._sent.includes(key)
+}
+/**
+ * TableColumn.clearWhenChanged: after an edit of a table (before → after), the cells whose row changed one of their listed
+ * columns are cleared and open again (e.g. the PIC's decision on a plan the vendor has just changed).
+ */
+export function clearChangedDependents(field: FieldDefinition, before: unknown, after: unknown): unknown {
+  const deps = (field.columns ?? []).filter((c) => c.clearWhenChanged?.length)
+  if (!deps.length || !Array.isArray(after)) return after
+  const old: Record<string, any>[] = Array.isArray(before) ? before : []
+  let changed = false
+  const rows = (after as Record<string, any>[]).map((r, i) => {
+    const o = old[i]
+    if (!o || !r) return r
+    let out = r
+    for (const c of deps) {
+      if (isBlank(out[c.key]) || out[c.key] !== o[c.key]) continue
+      if (!c.clearWhenChanged!.some((k) => String(r[k] ?? '') !== String(o[k] ?? ''))) continue
+      out = { ...out }; delete out[c.key]
+      if (Array.isArray(out._sent)) out._sent = out._sent.filter((k: string) => k !== c.key)
+      changed = true
+    }
+    return out
+  })
+  return changed ? rows : after
 }
 /** A reviewer sent the form back for correction: the latest row of each lockSubmittedCells table can be changed again. */
 export function reopenSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>): Record<string, any> {
