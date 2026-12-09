@@ -199,13 +199,15 @@ export const closureCols = (): TableColumn[] => [
   { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED) },
   { key: 'late_reason', label: 'Reason closed after timeline', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, CLOSED_LATE), requiredRule: AND(CARRIED_ROW, CLOSED_LATE) },
   // Written by MSIL's ✓ / ✕ on a point the vendor reports closed (RowReviewStage.recordTo).
-  { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: CARRIED_ROW }
+  { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: CARRIED_ROW },
+  // The day MSIL checked the closure (accepted or not), client Dec 9: the re-inspection's MSIL date.
+  { key: 'pic_judged_on', label: 'MSIL checked on', type: 'date', enteredBy: 'System', visibleTo: ['System'] }
 ]
 /** MSIL's review of a point: its plan and target date, or (carried, vendor says closed) its closure. */
 export const pointStage = (): RowReview['stages'][number] => ({
   role: 'PIC', decisionColumn: 'pic_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_remark'], commentColumn: 'pic_remark',
   rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }],
-  recordTo: { column: 'pic_judgment', when: { column: 'vendor_judgment', equals: ['Closed'] } }
+  recordTo: { column: 'pic_judgment', when: { column: 'vendor_judgment', equals: ['Closed'] }, dateColumn: 'pic_judged_on' }
 })
 /**
  * Live point rounds (client, Dec 8 — OTOP, then Part inspection), for a point table whose plan columns are `plan` / `date`:
@@ -258,7 +260,7 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   /** The carried point's closure: only "Closed" (no "Not closed"), with its comment and date. */
   const closureColsLive = (): TableColumn[] => [
     { key: 'pt_status', label: 'Point status', type: 'dropdown', options: STATUSES, enteredBy: 'System', showRule: CARRIED_ROW, calc: statusCalc },
-    ...closureCols().filter((c) => !['pt_status', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment'].includes(c.key)),
+    ...closureCols().filter((c) => !['pt_status', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment', 'pic_judged_on'].includes(c.key)),
     // Also once its date has passed (client, Dec 8): the vendor either closes it late (closed-on date and the reason it was
     // late) or gives the reason for delay with a new plan and date; "Overdue" shows until one of the two is given.
     // The action plan the vendor is closing against (from the point's previous round, carry.sync) — client, Dec 8.
@@ -270,6 +272,8 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     ...closureCols().filter((c) => c.key === 'late_reason').map((c) => ({ ...c, lockRule: CLOSURE_DECIDED })),
     // The closure MSIL left open (the decision column then decides the new plan); a closed point shows it there.
     { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))) },
+    // The day MSIL checked the closure (accepted or not), client Dec 9: the re-inspection's MSIL date.
+    { key: 'pic_judged_on', label: 'MSIL checked on', type: 'date', enteredBy: 'System', visibleTo: ['System'] },
     // From the point's previous round (carry.sync): MSIL's decision on the plan this point carries.
     { key: 'plan_ok', label: 'Action plan accepted (previous round)', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
     // The action plan a point carries on: its own plan where it was raised; on a carried point, the one it brought (a

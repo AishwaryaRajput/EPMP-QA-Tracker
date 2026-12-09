@@ -10,6 +10,7 @@ import { MultiSelectCell, NEEDS_YOU_CLS } from './FieldExtras'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
+import { jumpToNeedsYou } from './NeedsYouGuide'
 import type { FieldDefinition, RowLogEntry, TableColumn } from '../domain'
 import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, decisionOpen, earlyDecision, isRequired, unchangedSinceSendBack, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
 
@@ -377,7 +378,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                     <tr key={i} className="hover:bg-slate-50/70 transition-colors align-top">
                       <td className="px-2.5 py-2 text-center font-mono font-medium text-slate-600">{r._sl || i + 1}</td>
                       {shown.map((c, ci) => (
-                        <td key={c.key} className="px-3 py-2 text-slate-800" data-needs-you={needsMe(c, r) || undefined}>
+                        <td key={c.key} className="px-3 py-2 text-slate-800" data-needs-you={needsMe(c, r) || undefined} data-needs-you-label={needsMe(c, r) ? `${noun.charAt(0).toUpperCase()}${noun.slice(1)} ${r.point_no ?? r._sl ?? i + 1} · ${labelOf(c, r)}` : undefined}>
                           {/* Always the same wrapper (only its class changes): swapping it would re-create the input and lose the cursor while typing. */}
                           <div className={needsMe(c, r) ? `${NEEDS_YOU_CLS} -m-1 p-1` : ''}>{renderCell(c, r, i)}</div>
                           {ci === 0 && noteForReviewer && (
@@ -395,6 +396,17 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                               Send to {sendTo}
                             </button>
                           )}
+                          {/* The row's next step for this person, a click away (client, Dec 9): the cells still waiting for them. */}
+                          {ci === sendCol && (() => {
+                            const todo = shown.filter((x) => needsMe(x, r)).map((x) => labelOf(x, r))
+                            if (!todo.length || (rv && unchangedSinceSendBack(rv, r))) return null
+                            return (
+                              <button type="button" data-testid="row-next-step" className="mt-1 block max-w-[180px] text-left text-[10.5px] font-medium leading-snug text-amber-700 hover:underline"
+                                onClick={(e) => { const cell = (e.currentTarget.closest('tr') as HTMLElement | null)?.querySelector<HTMLElement>('[data-needs-you]'); if (cell) jumpToNeedsYou(cell) }}>
+                                Next: {todo.join(', ')} ›
+                              </button>
+                            )
+                          })()}
                           {ci === sendCol && persona === field.enteredBy && rv && unchangedSinceSendBack(rv, r) && (
                             <div className="mt-1 text-[10.5px] font-medium text-amber-700" data-testid="change-to-resend">Update the {(rv.mustChangeOnResend ?? []).map((k) => (colOf(k) ? labelOf(colOf(k)!, r) : k)).join(' / ').toLowerCase()} to send it again</div>
                           )}

@@ -382,3 +382,10 @@ body.epmp-max-open [data-ai-panel] { display: none !important; }
 
 /* Activity form: a required field carries its star on the label (the "Manual" source row is not shown). */
 .req-field .field-label::after { content: ' *'; color: var(--color-destructive, #dc2626); }
+
+/* NeedsYouGuide: the place jumped to flashes briefly (client, Dec 9). */
+@keyframes needs-you-flash {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+  30%, 70% { box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.55); }
+}
+.needs-you-flash { animation: needs-you-flash 0.6s ease-in-out 3; border-radius: 0.5rem; }

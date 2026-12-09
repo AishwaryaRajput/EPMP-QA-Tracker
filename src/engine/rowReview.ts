@@ -317,7 +317,10 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
     if (c?.showWhen && !matches(c.showWhen, row)) delete row[k]
   }
 
-  if (st.recordTo && isBlank(row[st.recordTo.column]) && (!st.recordTo.when || matches(st.recordTo.when, row))) row[st.recordTo.column] = decision
+  if (st.recordTo && isBlank(row[st.recordTo.column]) && (!st.recordTo.when || matches(st.recordTo.when, row))) {
+    row[st.recordTo.column] = decision
+    if (st.recordTo.dateColumn) row[st.recordTo.dateColumn] = at.slice(0, 10)
+  }
 
   const noteText = st.commentColumn && !isBlank(row[st.commentColumn]) ? String(row[st.commentColumn]) : ''
   const entry: RowLogEntry = { at, by: st.role, action: decision, ...(noteText ? { text: noteText } : {}) }
@@ -514,8 +517,11 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
       delete o._returned
       for (const st of rv.stages) for (const k of stageColumnKeys(st)) delete o[k]
       const again = rowLog(r).length > 0 || !!r._note
-      const old = before[i]
+      // Changes against what was last sent (client, Dec 9: a date changed then saved as a draft before sending was missed
+      // when compared with the last save); rows sent before this snapshot existed fall back to the last save.
+      const old = r._sentVals ?? before[i]
       const changes = old ? entryCols.filter((c) => show(old[c.key]) !== show(r[c.key])).map((c) => ({ column: c.label, from: show(old[c.key]), to: show(r[c.key]) })) : []
+      o._sentVals = Object.fromEntries(entryCols.map((c) => [c.key, r[c.key] ?? null]))
       pushLog(o, { at, by: f.enteredBy, action: only ? (again ? 'Sent again' : 'Sent') : again ? 'Resubmitted' : 'Submitted', ...(changes.length && again ? { changes } : {}) })
       delete o._note
       // Accepted on submit: closed at once; the reviewer may still object (objectable).

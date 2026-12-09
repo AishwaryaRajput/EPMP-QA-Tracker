@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
  * A history list, latest first: the newest `show` entries are visible, the rest open with "+ n more" (and close again).
  * `items` come oldest first, as they are stored.
  */
-export function LatestFirst<T>({ items, show = 1, render, className, testId }: { items: T[]; show?: number; render: (item: T, i: number) => ReactNode; className?: string; testId?: string }) {
+export function LatestFirst<T>({ items, show = 4, render, className, testId }: { items: T[]; show?: number; render: (item: T, i: number) => ReactNode; className?: string; testId?: string }) {
   const [open, setOpen] = useState(false)
   const latest = [...items].reverse()
   const visible = open ? latest : latest.slice(0, show)

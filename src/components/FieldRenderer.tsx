@@ -483,7 +483,7 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                       // Waiting for the person viewing: a required cell still blank (client, Dec 8).
                       const needsYou = editable && blankCell && (!!c.required || !!(c.requiredRule && rowRule?.(c.requiredRule, r)))
                       return (
-                        <td key={c.key} className={`px-1 py-1 max-md:min-w-[128px] ${c.type === 'text' || c.type === 'longText' ? 'min-w-[140px]' : ''} ${needsYou ? 'bg-clip-padding' : ''}`} data-needs-you={needsYou || undefined}>
+                        <td key={c.key} className={`px-1 py-1 max-md:min-w-[128px] ${c.type === 'text' || c.type === 'longText' ? 'min-w-[140px]' : ''} ${needsYou ? 'bg-clip-padding' : ''}`} data-needs-you={needsYou || undefined} data-needs-you-label={needsYou ? `${field.label} · ${c.group ? `${c.group} ` : ''}${c.label}${rows.length > 1 ? ` (row ${i + 1})` : ''}` : undefined}>
                           <div className={needsYou ? `${NEEDS_YOU_CLS} p-0.5` : ''}>
                           {c.type === 'file' ? (
                             <FileCell value={r[c.key]} label={`${field.label} · ${c.group ? `${c.group} ` : ''}${c.label} ${i + 1}`} editable={editable} onPick={(n) => setCell(i, c.key, n)} />

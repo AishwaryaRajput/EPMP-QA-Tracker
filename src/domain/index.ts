@@ -149,7 +149,8 @@ export interface RowReviewStage {
    * The decision is also written into `column` on a row where that column is still empty (and `when` holds): e.g. MSIL's
    * Accept / Reject of a point the vendor reports closed is kept as the point's closure decision.
    */
-  recordTo?: { column: string; when?: ColumnCondition }
+  /** dateColumn: also writes the day of that decision (e.g. when MSIL checked the vendor's closure). */
+  recordTo?: { column: string; when?: ColumnCondition; dateColumn?: string }
   /**
    * The row reaches this stage but waits for the filler until this holds on it (e.g. the PIC's closure approval waits
    * for the vendor's Action Status "Closed"): only then is the decision offered.
@@ -655,6 +656,8 @@ export interface FieldDefinition {
        * condition (closed, or moved on to the next round); `flag` is then set to "Yes" (the round is done).
        */
       hostLatest?: { column: string; from: string; when: ConditionNode; flag: string }
+      /** More host cells: each the latest of that column over the round's carried rows (e.g. the day MSIL last checked a closure). */
+      hostLatestOf?: { column: string; from: string }[]
     }
   }
   /** For a `table` field: only the latest row can be edited; earlier rows are kept read-only as history. */

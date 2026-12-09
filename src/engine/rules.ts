@@ -1184,6 +1184,17 @@ export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>,
         return n
       })
     }
+    // carry.hostLatestOf: e.g. the re-inspection's MSIL date, the last day the PIC checked a closure of that round.
+    for (const m of c.hostLatestOf ?? []) {
+      hosts = hosts.map((h, i) => {
+        const dates = items.filter((r) => Number(r[c.roundColumn]) === i + 2 && !isBlank(r[m.from])).map((r) => String(r[m.from])).sort()
+        const latest = dates[dates.length - 1] ?? ''
+        if ((h[m.column] ?? '') === latest) return h
+        const n: Record<string, any> = { ...h, [m.column]: latest }
+        if (!latest) delete n[m.column]
+        return n
+      })
+    }
     if (added.length || synced || hosts.some((h, i) => h !== hostRows[i])) out = { ...out, [c.table]: items, [host.key]: hosts }
   }
   return out

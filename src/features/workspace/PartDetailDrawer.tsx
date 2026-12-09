@@ -79,6 +79,7 @@ import { fmtDate, fieldVisibleToPersona, DEMO_TODAY, canMarkNotApplicable, canRe
 import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRenderer'
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
 import { SapRecordsLink } from '../../components/SapRecordsLink'
+import { NeedsYouGuide } from '../../components/NeedsYouGuide'
 import { NEEDS_YOU_CLS, OutsideViewContext } from '../../components/FieldExtras'
 import { PersonaSwitcher } from '../../components/PersonaSwitcher'
 import type { TabItem } from '../../components/Tabs'
@@ -1099,6 +1100,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
             </div>
           )}
           {activeTab === 'form' && excelReport && <UploadReport summary={excelReport} onClose={() => setExcelReport(null)} />}
+          {/* Where this person's input is needed, with a jump to each place (client, Dec 9: many points over many rounds). */}
+          {activeTab === 'form' && !isNa && <NeedsYouGuide />}
           {activeTab === 'form' && activity.deviation && actualBeyondMrd && currentPersona === devEnteredBy && !isNa && (
             <div className="mb-3 flex items-center gap-2 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-xs text-[#92400e]">
               <span className="mr-auto" data-testid="deviation-banner">
@@ -2304,7 +2307,7 @@ function FormTab({
               </div>
             )}
 
-            <div className={error ? 'ring-1 ring-ryg-red rounded p-1' : needsYouField(field, isEditable, isMandatory, value) ? `${NEEDS_YOU_CLS} p-1.5` : ''} data-needs-you={(!error && needsYouField(field, isEditable, isMandatory, value)) || undefined}>
+            <div className={error ? 'ring-1 ring-ryg-red rounded p-1' : needsYouField(field, isEditable, isMandatory, value) ? `${NEEDS_YOU_CLS} p-1.5` : ''} data-needs-you={(!error && needsYouField(field, isEditable, isMandatory, value)) || undefined} data-needs-you-label={field.label}>
               {isTable || field.type === 'pivotSummary' || field.pivotSummary
                 ? renderer.editor({
                     field: { ...field, mandatory: isMandatory },

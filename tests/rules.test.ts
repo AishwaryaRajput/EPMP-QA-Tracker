@@ -181,7 +181,7 @@ t('delay reason (round 1): shown + mandatory for a slip within MRD (actual > pla
 t('Non-OT reasons: reason, remark, action plan and target date per row; round and "raised by" by the system; PIC ✓ / ✕ per row', async () => {
   const { newRowFor } = await import('../src/engine')
   const f = fieldOf('non_ot_rows')
-  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'reason', 'remark', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment', 'action_plan', 'target_date', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'reason', 'remark', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment', 'pic_judged_on', 'action_plan', 'target_date', 'pic_decision', 'pic_remark'])
   assert.deepEqual(f.columns!.find((c) => c.key === 'pic_decision')!.options, ['Accept', 'Reject'])
   assert.equal(f.groupRowsBy, 'round')
   assert.equal(f.rowReview!.reviewerAddsRows, true)
@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 175)
+  assert.equal(STORE_VERSION, 176)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -974,7 +974,7 @@ t('Part inspection (client, Dec 8): the first inspection stays as submitted, als
 })
 t('OTOP: Non-OTOP reasons per round — round and "raised by" by the system, action plan and revised OTOP date by the vendor, the PIC Accept / Reject each', () => {
   const f = otop.fields.find((x) => x.key === 'non_otop_reasons')!
-  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'due_to_ecn', 'breakup', 'nonotop_reason', 'detail', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'pic_judgment', 'plan_ok', 'plan_src', 'otop_overdue_row', 'decide_ok', 'overdue_reason', 'action_plan', 'revised_otop_date', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'due_to_ecn', 'breakup', 'nonotop_reason', 'detail', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'pic_judgment', 'pic_judged_on', 'plan_ok', 'plan_src', 'otop_overdue_row', 'decide_ok', 'overdue_reason', 'action_plan', 'revised_otop_date', 'pic_decision', 'pic_remark'])
   assert.equal(f.groupRowsBy, 'round')
   assert.equal(f.rowReview!.reviewerAddsRows, true)
   assert.equal(f.columns!.find((c) => c.key === 'action_plan')!.enteredBy, 'Vendor')
@@ -1488,12 +1488,13 @@ t('Part inspection: every judged value is split Vendor | PIC under one header; t
   // Re-inspection (client, Dec 8, hybrid): one actual date, the system's (the latest "Closed on"); the vendor's evidence.
   const reCols = pi.fields.find((x) => x.key === 'reinspection')!.columns!
   assert.equal(reCols.find((c) => c.key === 'vendor_date')!.enteredBy, 'System')
-  assert.equal(reCols.some((c) => c.key === 'msil_date'), false)
+  // Client, Dec 9: MSIL's date beside it, the system's too: the day the PIC last checked a closure of the round.
+  assert.deepEqual(['vendor_date', 'msil_date'].map((k) => [reCols.find((c) => c.key === k)!.enteredBy, reCols.find((c) => c.key === k)!.group]), [['System', 'Actual re-inspection date'], ['System', 'Actual re-inspection date']])
   assert.equal(pi.fields.find((x) => x.key === 'first_inspection')!.columns!.find((c) => c.key === 'match')!.hiddenFromVendor, true)
   assert.equal(pi.fields.find((x) => x.key === 'reinspection')!.columns!.find((c) => c.key === 'evidence')!.type, 'file')
   const ng = pi.fields.find((x) => x.key === 'ng_rows')!.columns!
   // Dec 8 (as OTOP): no Action Status on the plan's row; the closure is given on the point's row in the next round.
-  assert.deepEqual(ng.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'cat', 'obs', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'pic_judgment', 'plan_ok', 'plan_src', 'overdue_row', 'decide_ok', 'overdue_reason', 'date', 'plan', 'mrd_reason', 'mrd_remark', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(ng.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'cat', 'obs', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'pic_judgment', 'pic_judged_on', 'plan_ok', 'plan_src', 'overdue_row', 'decide_ok', 'overdue_reason', 'date', 'plan', 'mrd_reason', 'mrd_remark', 'pic_decision', 'pic_remark'])
   assert.equal(ng.find((c) => c.key === 'plan')!.enteredBy, 'Vendor')
   assert.deepEqual(ng.find((c) => c.key === 'raised_by')!.autoFill, { from: 'author' })
   assert.equal(pi.groupReviews, undefined)
@@ -2554,4 +2555,23 @@ t('Part inspection (client, Dec 8, as OTOP): the PIC\'s inspection date and stat
     assert.equal(rule(c.lockRule!, {}), true, `${k}: locked without the vendor's date`)
     assert.equal(rule(c.lockRule!, { vendor_date: '2026-11-01' }), false, `${k}: open once the vendor's date is in`)
   }
+})
+
+t('Client, Dec 9: the re-inspection\'s MSIL date is the day the PIC checked a closure; a resubmit logs every change made since the row was last sent', async () => {
+  const { decideRow, startReview } = await import('../src/engine/rowReview')
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const f = def.fields.find((x) => x.key === 'ng_rows')!
+  const carried = { round: 2, point_no: 1, carried: 1, plan_ok: 'Accept', vendor_judgment: 'Closed', vendor_closure: 'done', closed_on: '2026-12-01', _stage: 0 }
+  const judged = decideRow(f, carried, 'PIC', { pic_decision: 'Accept' }, '2026-12-03T10:00:00Z').row!
+  assert.deepEqual([judged.pic_judgment, judged.pic_judged_on], ['Accept', '2026-12-03'])
+  const { joinRows } = await import('../src/engine')
+  const v = joinRows(def, { inspection_applicability: 'Y', first_inspection: [{ vendor_status: 'NG' }], reinspection: [{}], ng_rows: [{ round: 1, point_no: 1, plan: 'p', date: '2026-11-30', _stage: 1, _outcome: 'Accepted' }, judged] }, {})
+  assert.equal(v.reinspection[0].msil_date, '2026-12-03')
+  // History: the vendor changed the comment and the date; a draft save in between does not hide the date change.
+  const sent = startReview(def, { ng_rows: [{ round: 1, point_no: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'x', plan: 'old plan', date: '2026-11-20' }] }, undefined, '2026-11-10T00:00:00Z').ng_rows[0]
+  const back = decideRow(f, sent, 'PIC', { pic_decision: 'Reject', pic_remark: 'redo' }).row!
+  const edited = { ...back, plan: 'new plan', date: '2026-11-25' }
+  const again = startReview(def, { ng_rows: [edited] }, { ng_rows: [edited] }, '2026-11-12T00:00:00Z').ng_rows[0]
+  const last = again._log[again._log.length - 1]
+  assert.deepEqual((last.changes ?? []).map((c: any) => c.column).sort(), ['Action plan', 'Correction timeline'].sort())
 })
