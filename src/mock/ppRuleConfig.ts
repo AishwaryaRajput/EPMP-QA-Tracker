@@ -229,7 +229,9 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
    */
   const REVISING = AND(CARRIED_ROW, eq(F('revise'), K('Revise timeline')))
   /** The point needs (a new) plan and date. */
-  const NEEDS = OR(blank(F('carried')), eq(F('pic_judgment'), K('Reject')), OVERDUE, REVISING)
+  // Client, Dec 9: one way to move a date — Revise date, also once the timeline has passed (tagged "Timeline passed");
+  // an overdue point no longer asks for a new plan and date by itself.
+  const NEEDS = OR(blank(F('carried')), eq(F('pic_judgment'), K('Reject')), REVISING)
   /** Sent to MSIL (awaiting or accepted), with its plan and date: ready for the next round. */
   // Client, Dec 8: one step after another — the next round opens as soon as the plan (or, after a closure left Open, the
   // vendor comment) and its date are in, not only once sent. A plan the PIC sent back counts only once it has changed.
@@ -282,11 +284,11 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
     { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
     ...closureCols().filter((c) => c.key === 'late_reason').map((c) => ({ ...c, lockRule: CLOSURE_DECIDED })),
-    // Revise the timeline before its date (client, Dec 9): offered on an open point not closed, not overdue, not decided;
+    // Revise the timeline (client, Dec 9): offered on an open point not closed, not decided — before or after its date;
     // then the new date, the vendor comment (why) and the reason (tagged "Timeline revised") for MSIL's decision.
     { key: 'revise', label: 'Timeline revision', type: 'dropdown', options: ['Revise timeline'], optionLabels: { 'Revise timeline': 'Revise date' }, enteredBy: 'Vendor', optionalAction: true, shareCellWith: 'vendor_judgment',
       // Client, Dec 9: only on a plan MSIL has accepted (a timeline to revise); Mark closed does not wait for it.
-      showRule: AND(CARRIED_ROW, OR(filled(F('revise')), AND(eq(F('plan_ok'), K('Accept')), blank(F('vendor_judgment')), blank(F('pic_judgment')), ne(F(o.overdueKey), K('Yes'))))),
+      showRule: AND(CARRIED_ROW, OR(filled(F('revise')), AND(eq(F('plan_ok'), K('Accept')), blank(F('vendor_judgment')), blank(F('pic_judgment'))))),
       lockRule: OR(CLOSURE_DECIDED, filled(F('vendor_judgment')), AND(filled(F('revise')), ge(F('_stage'), K(0)))) },
     // The closure MSIL left open (the decision column then decides the new plan); a closed point shows it there.
     { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))) },
@@ -316,15 +318,15 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
    * (overdue or revised). A beyond-MRD remark, where there is one, stays separate.
    */
   const changeCols = (also?: { when: ConditionNode; tag: string }): TableColumn[] => {
-    const moved = OR(OVERDUE, REVISING)
+    const moved = REVISING
     const asked = also ? OR(moved, also.when) : moved
     // Client, Dec 9: one "Reason" column after the plan, tagged with why it is asked; the vendor comment says the rest
     // (no separate delay / revision remark).
     return [{
       key: 'overdue_reason', label: 'Reason', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: asked, requiredRule: asked,
       tags: [
-        { when: AND(OVERDUE, ne(F('revise'), K('Revise timeline'))), label: 'Timeline passed', tone: 'warning' },
-        { when: REVISING, label: 'Timeline revised', tone: 'accent' },
+        { when: AND(REVISING, OVERDUE), label: 'Timeline passed', tone: 'warning' },
+        { when: AND(REVISING, OR(blank(F('pt_due')), le(TODAY, F('pt_due')))), label: 'Timeline revised', tone: 'accent' },
         ...(also ? [{ when: also.when, label: also.tag, tone: 'danger' as const }] : [])
       ]
     }]

@@ -320,7 +320,11 @@ t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; th
   const rule = rowRule2(def, late, { mrd: MRD, today: '2026-11-28', part })
   const col = (k: string) => tbl.columns!.find((c) => c.key === k)!
   assert.equal(row.otop_overdue_row, 'Yes')
-  assert.deepEqual([rule(col('action_plan').requiredRule!, row), rule(col('overdue_reason').requiredRule!, row), rule(col('vendor_judgment').showRule!, row)], [true, true, true])
+  // Client, Dec 9: overdue asks nothing by itself — the vendor marks it closed or uses Revise date (tagged Timeline passed).
+  assert.deepEqual([rule(col('action_plan').requiredRule!, row), rule(col('overdue_reason').requiredRule!, row), rule(col('vendor_judgment').showRule!, row)], [false, false, true])
+  const rev = { ...row, revise: 'Revise timeline' }
+  assert.deepEqual([rule(col('action_plan').requiredRule!, rev), rule(col('overdue_reason').requiredRule!, rev)], [true, true])
+  assert.deepEqual(col('overdue_reason').tags!.filter((tg) => rule(tg.when, rev)).map((tg) => tg.label), ['Timeline passed'])
   // Client, Dec 8: or the vendor closes it late — no new plan then, the reason it was closed late instead; status still Overdue until then.
   assert.equal(row.pt_status, 'Overdue')
   const lateClosed = calc({ ...late, non_otop_reasons: [late.non_otop_reasons[0], { ...row, vendor_judgment: 'Closed', vendor_closure: 'done', closed_on: '2026-11-27' }] }, '2026-11-28')
@@ -467,7 +471,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 187)
+  assert.equal(STORE_VERSION, 188)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2225,7 +2229,7 @@ t('Rounds by timeline (client, Nov 28): a new timeline accepted opens the next r
   const car = (no: number, more = {}) => ({ round: 2, point_no: no, raised_by: 'PIC', cat: 'Dimension', obs: `P${no}`, carried: 1, _carry: 'reinspection:1', _kept: ['point_no', 'raised_by', 'cat', 'obs'], pt_first_due: '2026-11-25', pt_due: '2026-11-25', ...more })
   const base = { inspection_applicability: 'Y', first_inspection: [{ vendor_status: 'NG', msil_status: 'NG' }], reinspection: [{ target_date: '2026-11-25' }] }
   // Round 2: point 1 not closed, new timeline 7 Dec accepted; point 2 still with the vendor.
-  const notClosed = (no: number, date: string) => car(no, { vendor_closure: 'not yet', vendor_judgment: 'Not closed', plan: 'redo', date, pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' })
+  const notClosed = (no: number, date: string) => car(no, { vendor_closure: 'not yet', revise: 'Revise timeline', plan: 'redo', date, pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' })
   const v1 = calc({ ...base, ng_rows: [orig(1), orig(2), notClosed(1, '2026-12-07'), car(2)] })
   assert.deepEqual(rowsToStart(pi, v1, extra).map((f) => f.key), ['reinspection'], 'round 3 opens at once')
   const v2 = calc(joinRows(pi, carryRows(pi, re, { ...v1, reinspection: [...v1.reinspection, newRowFor(re, 'System', v1)] }, extra), extra))
@@ -2535,7 +2539,10 @@ t('Part inspection (client, Dec 8, as OTOP): no Action Status on the plan\'s row
   assert.deepEqual(rej.ng_rows.map((r: any) => r.round), [1], 'plan rejected: the closure is set aside, the point stays in round 1')
   const late = calc(v2, '2026-11-28')
   const rule = rowRule2(def, late, { mrd, today: '2026-11-28', part })
-  assert.deepEqual([late.ng_rows[1].pt_status, rule(col('plan').requiredRule!, late.ng_rows[1]), rule(col('overdue_reason').requiredRule!, late.ng_rows[1])], ['Overdue', true, true])
+  // Client, Dec 9: overdue → Mark closed or Revise date (the same revise as before the date), nothing asked by itself.
+  assert.deepEqual([late.ng_rows[1].pt_status, rule(col('plan').requiredRule!, late.ng_rows[1]), rule(col('overdue_reason').requiredRule!, late.ng_rows[1])], ['Overdue', false, false])
+  const rv2 = { ...late.ng_rows[1], revise: 'Revise timeline' }
+  assert.deepEqual([rule(col('plan').requiredRule!, rv2), rule(col('overdue_reason').requiredRule!, rv2)], [true, true])
 })
 
 t('Process Audit: link to the SAP defect report — latest 10 defects of the same part name, newest first, lessons-learnt columns only', async () => {

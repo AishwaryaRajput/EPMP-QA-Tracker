@@ -58,7 +58,8 @@ export function otopShowcaseCases(def: ActivityDefinition, part: PartRecord | un
   const closureAccepted = pic(planAccepted, 1, 'Accept')
   const closureRejected = pic(planAccepted, 1, 'Reject', 'CMM report shows one dimension still at the limit: re-check.')
   const planRejected = pic(sent, 0, 'Reject', 'Plan too general: give the die correction steps and the trial date.')
-  const overdue = send({ ...beyond, non_otop_reasons: [point({ revised_otop_date: d(-3) })] })
+  // Its plan accepted by MSIL, then the date passed: Mark closed or Revise date (client, Dec 9).
+  const overdue = pic(send({ ...beyond, non_otop_reasons: [point({ revised_otop_date: d(-3) })] }), 0, 'Accept')
 
   return [
     { title: '1 · New: plan to give', values: {}, state: 'None', next: 'Vendor enters the OTOP planned start and end dates.' },
@@ -72,7 +73,7 @@ export function otopShowcaseCases(def: ActivityDefinition, part: PartRecord | un
     { title: '9 · Closed: round 2 actual end set by the system', values: closureAccepted, state: 'Submitted', next: 'PIC sees the OTOP actual end filled from "Closed on" and closes the case.' },
     { title: '10 · Action plan sent back by MSIL', values: planRejected, state: 'Sent back', sentBack: 'Plan too general: give the die correction steps and the trial date.', next: 'Vendor revises the plan and date and sends it again (the point stays in round 1).' },
     { title: '11 · Closure rejected: new plan owed', values: closureRejected, state: 'Sent back', sentBack: 'CMM report shows one dimension still at the limit: re-check.', next: 'Vendor gives a new action plan and revised date; round 3 opens.' },
-    { title: '12 · Overdue: revised date passed, not closed', values: overdue, state: 'Sent back', sentBack: 'The revised OTOP date has passed: close the point (with the reason it was late) or give the reason for delay and a new plan.', next: 'Vendor either marks it closed (closed-on date and late reason) or gives the reason for delay, a new plan and date (the next round opens).' },
+    { title: '12 · Overdue: revised date passed, not closed', values: overdue, state: 'Sent back', sentBack: 'The revised OTOP date has passed: mark the point closed (with the reason it was late) or revise the date.', next: 'Vendor either marks it closed (closed-on date and late reason) or uses Revise date: new date, vendor comment and the reason (tagged Timeline passed); the next round opens.' },
     // Parts to try things on (three of each starting point), so each path can be played without resetting the data.
     ...[1, 2, 3].map((n) => ({ title: `Try ${n} · New: plan to give`, values: {}, state: 'None' as const, next: 'Vendor: any path (on plan, late, or plan beyond MRD with reasons).' })),
     ...[1, 2, 3].map((n) => ({ title: `Try ${n} · Non-OTOP reason ready to send`, values: { ...beyond, otop_check: [{}], non_otop_reasons: [point()] }, state: 'Draft' as const, next: 'Vendor submits (or changes the plan and revised date first); round 2 opens.' })),
@@ -124,7 +125,8 @@ export function inspectionShowcaseCases(def: ActivityDefinition, part: PartRecor
   const withEvidence = calc({ ...closureAccepted, reinspection: (closureAccepted.reinspection ?? []).map((r: Record<string, any>) => ({ ...r, evidence: 'reinspection-1-report.pdf' })) })
   const closureRejected = pic(planAccepted, 1, 'Reject', 'CMM report shows hole 3 still at the limit: re-check.')
   const planRejected = pic(sent, 0, 'Reject', 'Give the punch correction steps and the CMM check date.')
-  const overdue = send({ ...ng, ng_rows: [point({ date: d(-3) })] })
+  // Its plan accepted by MSIL, then the timeline passed: Mark closed or Revise date (client, Dec 9).
+  const overdue = pic(send({ ...ng, ng_rows: [point({ date: d(-3) })] }), 0, 'Accept')
   const picPoint = { ...ng, ng_rows: [{ round: 1, point_no: 1, raised_by: 'PIC', cat: 'Appearance', obs: 'Flow mark on the visible face near gate 2.' }] }
 
   return [
@@ -138,7 +140,7 @@ export function inspectionShowcaseCases(def: ActivityDefinition, part: PartRecor
     { title: '8 · Closed with evidence uploaded (optional)', values: withEvidence, state: 'Submitted', next: 'PIC sees OK and approves.' },
     { title: '9 · Action plan sent back by MSIL', values: planRejected, state: 'Sent back', sentBack: 'Give the punch correction steps and the CMM check date.', next: 'Vendor revises the plan and timeline and sends it again (the point stays in round 1).' },
     { title: '10 · Closure rejected: new plan owed', values: closureRejected, state: 'Sent back', sentBack: 'CMM report shows hole 3 still at the limit: re-check.', next: 'Vendor gives a new plan and timeline; round 3 opens.' },
-    { title: '11 · Overdue: timeline passed, not closed', values: overdue, state: 'Sent back', sentBack: 'The correction timeline has passed: close the point (with the reason it was late) or give the reason for delay and a new plan.', next: 'Vendor either marks it closed (late) or gives the reason for delay, a new plan and timeline.' },
+    { title: '11 · Overdue: timeline passed, not closed', values: overdue, state: 'Sent back', sentBack: 'The correction timeline has passed: mark the point closed (with the reason it was late) or revise the timeline.', next: 'Vendor either marks it closed (late) or uses Revise date: new timeline, vendor comment and the reason (tagged Timeline passed).' },
     { title: '12 · Point raised by MSIL: plan owed', values: picPoint, state: 'Sent back', sentBack: 'NG point raised by MSIL: give its action plan and correction timeline.', next: 'Vendor gives the plan and timeline for the PIC\'s point.' },
     ...[1, 2].map((n) => ({ title: `Try ${n} · New: inspection to give`, values: {}, state: 'None' as const, next: 'Vendor: any path.' })),
     ...[1, 2].map((n) => ({ title: `Try ${n} · Re-inspection 1 open`, values: sent, state: 'Submitted' as const, next: 'Vendor: close the point, or wait. PIC: accept or send back the plan.' })),
