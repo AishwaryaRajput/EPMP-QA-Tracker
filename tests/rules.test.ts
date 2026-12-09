@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 184)
+  assert.equal(STORE_VERSION, 185)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2678,6 +2678,12 @@ t('PPVT actions (client, Dec 9): MSIL accepts / sends back the plan; Revise date
   assert.equal(rule({})(col('capacity_plan_decision').showRule!, given), true)
   const done = calc({ vendor_ppvt: [{ ...given, capacity_plan_decision: 'Accept' }] }).vendor_ppvt[0]
   assert.deepEqual([done.capacity_revise, done.capacity_change_reason, done.capacity_target_date, done.capacity_first_target], [undefined, undefined, '2027-01-10', '2026-12-20'])
+  // Client, Dec 9: "Revise date" sits in the action status cell; once MSIL has decided every plan, accepted actions still
+  // open send the form to the vendor.
+  assert.equal(col('capacity_revise').shareCellWith, 'capacity_action_status')
+  const { sendBackDue } = await import('../src/engine')
+  assert.equal(sendBackDue(def, calc({ vendor_ppvt: [acc] }), { today: '2026-12-09' }), true, 'accepted, open: to the vendor')
+  assert.equal(sendBackDue(def, calc({ vendor_ppvt: [{ ...row, quality_status: 'NG', quality_issue: 'q', rejection_pct: 1, quality_action_plan: 'f', quality_target_date: '2026-12-22', capacity_plan_decision: 'Accept' }] }), { today: '2026-12-09' }), false, 'a plan still undecided: the PIC first')
   // Next round (both NG, Re-PPVT): opens when one action closes; its capacity check opens, quality waits for its action.
   const both = { ...row, quality_status: 'NG', quality_issue: 'q', rejection_pct: 2, quality_action_plan: 'fixture', quality_target_date: '2026-12-22', capacity_plan_decision: 'Accept', quality_plan_decision: 'Accept' }
   const start = (v: any) => { let x = calc(v); const st = rowsToStart(def, x, { today: '2026-12-09' }); for (const f of st) x[f.key] = [...(x[f.key] ?? []), newRowFor(f, 'System', x)]; return { x: calc(x), st: st.map((f) => f.key).sort() } }

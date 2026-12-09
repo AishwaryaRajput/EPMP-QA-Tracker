@@ -79,7 +79,8 @@ const actionFlow = (p: 'capacity' | 'quality', label: string, ng: ConditionNode,
       clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`, `${p}_revise`] },
     // The vendor's action on an accepted plan: Closed, or Revise date.
     { key: `${p}_action_status`, fillAfterSubmit: true, label: `${label} Action Status`, type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: AND(ng, OR(closed, AND(accepted, ne(revise, K('Revise date'))))) },
-    { key: `${p}_revise`, fillAfterSubmit: true, label: `${label} Revise Target Date`, type: 'dropdown', options: ['Revise date'], enteredBy: 'Vendor', optionalAction: true,
+    // Shown in the action status cell, beside Mark closed (client, Dec 9).
+    { key: `${p}_revise`, fillAfterSubmit: true, label: `${label} Revise Target Date`, type: 'dropdown', options: ['Revise date'], optionLabels: { 'Revise date': 'Revise date' }, shareCellWith: `${p}_action_status`, enteredBy: 'Vendor', optionalAction: true,
       showRule: AND(ng, ne(status, K('Closed')), OR(accepted, eq(revise, K('Revise date')))), clearWhen: accepted },
     // What was done to close it: given with the Closed status (required), fixed once submitted.
     { key: `${p}_closure_remarks`, fillAfterSubmit: true, label: `${label} Closure Remarks`, type: 'longText', enteredBy: 'Vendor', showRule: AND(ng, closed), requiredRule: AND(ng, closed) },
@@ -126,6 +127,16 @@ const PLAN_OWED = OR(
 const DELAY_REASON_OWED = OR(
   AND(eq(F('capacity_action_state'), K('Closed late')), blank(F('capacity_delay_reason'))),
   AND(eq(F('quality_action_state'), K('Closed late')), blank(F('quality_delay_reason')))
+)
+/** A plan (or a revised date) waiting for MSIL's decision. */
+const PLAN_UNDECIDED = OR(
+  AND(CAP_NG, filled(F('capacity_action_plan')), filled(F('capacity_target_date')), blank(F('capacity_plan_decision'))),
+  AND(QUAL_NG, filled(F('quality_action_plan')), filled(F('quality_target_date')), blank(F('quality_plan_decision')))
+)
+/** An accepted action the vendor still has to close (or revise): their turn. */
+const ACTION_WITH_VENDOR = OR(
+  AND(CAP_NG, eq(F('capacity_plan_decision'), K('Accept')), ne(F('capacity_action_status'), K('Closed'))),
+  AND(QUAL_NG, eq(F('quality_plan_decision'), K('Accept')), ne(F('quality_action_status'), K('Closed')))
 )
 /** A plan (or revised date) MSIL sent back: the form goes back to the vendor for it. */
 const PLAN_SENT_BACK = OR(eq(F('capacity_plan_decision'), K('Send back')), eq(F('quality_plan_decision'), K('Send back')))
@@ -332,6 +343,12 @@ const fields: FieldDefinition[] = [
     }
   },
   // Action plans / target dates the vendor still owes (an NG the MSIL PPVT found): the form goes back to the vendor for them.
+  // Plans waiting for MSIL's decision, and accepted actions the vendor still has to close: once MSIL has decided every plan,
+  // the form goes to the vendor for those actions ("Send to vendor", client Dec 9).
+  { ...base, key: 'plans_undecided', label: 'Action plans awaiting MSIL', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }, { table: 'msil_ppvt' }], where: PLAN_UNDECIDED } } },
+  { ...base, key: 'actions_with_vendor', label: 'Accepted actions to close', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }, { table: 'msil_ppvt' }], where: ACTION_WITH_VENDOR } } },
   // Plans (or revised dates) MSIL sent back: the form goes back to the vendor for them.
   {
     ...base, key: 'plans_sent_back', label: 'Action plans sent back', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
@@ -395,7 +412,7 @@ export const PPVT_DEMO: ActivityDefinition = {
   showSectionTitles: true,
   fields,
   // Back to the vendor (notified): an action plan owed for an NG the MSIL PPVT found, or a reason for a delayed action.
-  sendBackWhen: { when: OR(gt(F('plans_owed'), K(0)), gt(F('delay_reasons_owed'), K(0)), gt(F('plans_sent_back'), K(0))), comment: 'Action needed: give the action plan and target date (or change the one MSIL sent back), or the reason for delay of an action closed after its target date.' },
+  sendBackWhen: { when: OR(gt(F('plans_owed'), K(0)), gt(F('delay_reasons_owed'), K(0)), gt(F('plans_sent_back'), K(0)), AND(gt(F('actions_with_vendor'), K(0)), eq(F('plans_undecided'), K(0)))), comment: 'Action needed: close each accepted action (or revise its date), give the action plan and target date (or change the one MSIL sent back), or the reason for delay of an action closed after its target date.' },
   // The PIC closes the activity only once the cycles have ended: every PPVT OK, or OK As It Is (an NG round needs its requirement).
   approveWhen: ne(F('cycle_status'), K('Open')),
   approveHint: 'For a round that is not OK, choose the Requirement (Re-PPVT, Counter Measure Verification or OK As It Is) first.',

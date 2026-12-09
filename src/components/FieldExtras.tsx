@@ -139,50 +139,63 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
               </div>
             )}
             <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
-              {shown.map((c) => {
-                const label = `${field.label} · ${c.label} ${i + 1}`
-                const owner = c.enteredBy ?? field.enteredBy
-                const system = owner === 'System' || !!c.calc
-                // A cell's row lock (TableColumn.lockRule, e.g. the earlier dates are not in yet) keeps it read-only.
-                const cellLocked = !!c.lockRule && !!rowRule?.(c.lockRule, r)
-                const editable = !system && !!colEditable?.(c) && !!setCell && !(rowLocked(field, i, rows.length, r, rowRule) && !c.openInEarlierRows) && !cellLocked && !cellSubmitted?.(c, r, i)
-                const required = c.required || (c.requiredRule && rowRule?.(c.requiredRule, r))
-                const v = r[c.key]
-                const lockNote = cellLocked && !system && !!colEditable?.(c) && (v === undefined || v === null || v === '') ? c.lockMessage : undefined
-                const needsYou = editable && !!required && (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))
+              {/* Columns shown inside another column's cell (TableColumn.shareCellWith), e.g. "Revise date" beside "Mark closed". */}
+              {cols.filter((c) => !c.shareCellWith && (shown.includes(c) || cols.some((x) => x.shareCellWith === c.key && shown.includes(x)))).map((host) => {
+                const sharers = cols.filter((x) => x.shareCellWith === host.key && shown.includes(x))
+                const parts = [...(shown.includes(host) ? [host] : []), ...sharers].map((c) => {
+                  const label = `${field.label} · ${c.label} ${i + 1}`
+                  const owner = c.enteredBy ?? field.enteredBy
+                  const system = owner === 'System' || !!c.calc
+                  // A cell's row lock (TableColumn.lockRule, e.g. the earlier dates are not in yet) keeps it read-only.
+                  const cellLocked = !!c.lockRule && !!rowRule?.(c.lockRule, r)
+                  const editable = !system && !!colEditable?.(c) && !!setCell && !(rowLocked(field, i, rows.length, r, rowRule) && !c.openInEarlierRows) && !cellLocked && !cellSubmitted?.(c, r, i)
+                  const required = c.required || (c.requiredRule && rowRule?.(c.requiredRule, r))
+                  const v = r[c.key]
+                  const lockNote = cellLocked && !system && !!colEditable?.(c) && (v === undefined || v === null || v === '') ? c.lockMessage : undefined
+                  const needsYou = editable && !!required && (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))
+                  // A one-choice action owed (e.g. Mark closed), as in the grids: marked unless it is optional (TableColumn.optionalAction).
+                  const owedChoice = editable && c.type === 'dropdown' && c.options?.length === 1 && !c.optionalAction && (v === undefined || v === null || v === '')
+                  return { c, label, editable, required, needsYou: needsYou || owedChoice, el: (
+                    system || !editable ? (
+                        <div className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-sm ${system ? 'bg-[var(--color-surface)] font-medium' : 'bg-[var(--color-surface)]'} text-[var(--color-text)]`} aria-label={label}>
+                          {lockNote ? <span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{lockNote}</span> : v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) ? <span className="text-[var(--color-muted)]">—</span> : c.type === 'date' ? showDate(v) : cellText(v)}
+                        </div>
+                      ) : c.type === 'multiSelect' ? (
+                        <MultiSelectCell value={v} options={c.options ?? []} label={label} onChange={(x) => setCell!(i, c.key, x)} />
+                      ) : c.type === 'dropdown' && c.options?.length === 1 ? (
+                        // A single choice (e.g. "Closed", "Revise date") is one button; pressed again before it is submitted, it is undone.
+                        <button type="button" aria-label={label} aria-pressed={v === c.options[0]} data-testid="single-choice" onClick={() => setCell!(i, c.key, v === c.options![0] ? '' : c.options![0])}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${v === c.options[0] ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>
+                          {v === c.options[0] ? `✓ ${c.optionLabels?.[c.options[0]] ?? c.options[0]}` : c.optionLabels?.[c.options[0]] ?? `Mark ${c.options[0].toLowerCase()}`}
+                        </button>
+                      ) : c.type === 'dropdown' ? (
+                        <select value={v ?? ''} aria-label={label} onChange={(e) => setCell!(i, c.key, e.target.value)} className={inputCls}>
+                          <option value="">Select…</option>
+                          {(c.options ?? []).map((o) => <option key={o} value={o}>{c.optionLabels?.[o] ?? o}</option>)}
+                        </select>
+                      ) : c.type === 'file' ? (
+                        <FileCell value={v} label={label} editable onPick={(n) => setCell!(i, c.key, n)} />
+                      ) : c.type === 'longText' ? (
+                        <textarea value={v ?? ''} aria-label={label} rows={2} onChange={(e) => setCell!(i, c.key, e.target.value)} className={inputCls} />
+                      ) : (
+                        <input type={c.type === 'number' ? 'number' : c.type === 'date' ? 'date' : 'text'} value={v ?? ''} aria-label={label} onChange={(e) => setCell!(i, c.key, e.target.value)} className={inputCls} />
+                      )
+                  ) }
+                })
+                const c = host
+                const needsYou = parts.some((x) => x.needsYou)
+                const required = parts.some((x) => x.required && x.editable)
+                const anyChoiceSet = sharers.some((x) => { const v = r[x.key]; return !(v === undefined || v === null || v === '') })
                 return (
-                  <div key={c.key} className={`${c.type === 'longText' && !c.halfWidth ? 'sm:col-span-2' : ''} ${c.startRow ? 'sm:col-start-1' : ''} ${needsYou ? `${NEEDS_YOU_CLS} p-1.5` : ''}`} data-needs-you={needsYou || undefined} data-needs-you-label={needsYou ? `${field.label} · ${c.label}` : undefined}>
+                  <div key={c.key} className={`${c.type === 'longText' && !c.halfWidth ? 'sm:col-span-2' : ''} ${c.startRow ? 'sm:col-start-1' : ''} ${needsYou && !anyChoiceSet ? `${NEEDS_YOU_CLS} p-1.5` : ''}`} data-needs-you={(needsYou && !anyChoiceSet) || undefined} data-needs-you-label={needsYou && !anyChoiceSet ? `${field.label} · ${c.label}` : undefined}>
                     <div className="mb-1 flex flex-wrap items-center gap-1 text-xs font-medium text-[var(--color-muted)]">
-                      <span>{c.label}{required && editable ? <span className="text-rose-600"> *</span> : null}</span>
+                      <span>{c.label}{required ? <span className="text-rose-600"> *</span> : null}</span>
                       {/* Why the cell is asked (TableColumn.tags), e.g. "Timeline revised" / "Timeline passed". */}
                       {(c.tags ?? []).filter((tg) => rowRule?.(tg.when, r)).map((tg) => (
                         <span key={tg.label} data-testid="cell-tags" className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${tg.tone === 'danger' ? 'bg-rose-50 text-rose-700' : tg.tone === 'warning' ? 'bg-amber-50 text-amber-800' : tg.tone === 'accent' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'}`}>{tg.label}</span>
                       ))}
                     </div>
-                    {system || !editable ? (
-                      <div className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-sm ${system ? 'bg-[var(--color-surface)] font-medium' : 'bg-[var(--color-surface)]'} text-[var(--color-text)]`} aria-label={label}>
-                        {lockNote ? <span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{lockNote}</span> : v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) ? <span className="text-[var(--color-muted)]">—</span> : c.type === 'date' ? showDate(v) : cellText(v)}
-                      </div>
-                    ) : c.type === 'multiSelect' ? (
-                      <MultiSelectCell value={v} options={c.options ?? []} label={label} onChange={(x) => setCell!(i, c.key, x)} />
-                    ) : c.type === 'dropdown' && c.options?.length === 1 ? (
-                      // A single choice (e.g. "Closed", "Revise date") is one button; pressed again before it is submitted, it is undone.
-                      <button type="button" aria-label={label} aria-pressed={v === c.options[0]} data-testid="single-choice" onClick={() => setCell!(i, c.key, v === c.options![0] ? '' : c.options![0])}
-                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${v === c.options[0] ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>
-                        {v === c.options[0] ? `✓ ${c.optionLabels?.[c.options[0]] ?? c.options[0]}` : c.optionLabels?.[c.options[0]] ?? `Mark ${c.options[0].toLowerCase()}`}
-                      </button>
-                    ) : c.type === 'dropdown' ? (
-                      <select value={v ?? ''} aria-label={label} onChange={(e) => setCell!(i, c.key, e.target.value)} className={inputCls}>
-                        <option value="">Select…</option>
-                        {(c.options ?? []).map((o) => <option key={o} value={o}>{c.optionLabels?.[o] ?? o}</option>)}
-                      </select>
-                    ) : c.type === 'file' ? (
-                      <FileCell value={v} label={label} editable onPick={(n) => setCell!(i, c.key, n)} />
-                    ) : c.type === 'longText' ? (
-                      <textarea value={v ?? ''} aria-label={label} rows={2} onChange={(e) => setCell!(i, c.key, e.target.value)} className={inputCls} />
-                    ) : (
-                      <input type={c.type === 'number' ? 'number' : c.type === 'date' ? 'date' : 'text'} value={v ?? ''} aria-label={label} onChange={(e) => setCell!(i, c.key, e.target.value)} className={inputCls} />
-                    )}
+                    {parts.length === 1 ? parts[0].el : <div className="flex flex-wrap items-center gap-2">{parts.map((x) => <div key={x.c.key}>{x.el}</div>)}</div>}
                   </div>
                 )
               })}
