@@ -266,7 +266,9 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     // The action plan the vendor is closing against (from the point's previous round, carry.sync) — client, Dec 8.
     { key: 'pt_plan', label: 'Vendor action plan', type: 'longText', enteredBy: 'System', showRule: CARRIED_ROW },
     // Locked once submitted (client, Dec 8): a closure MSIL has decided (even left Open) is never edited again.
-    { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: CARRIED_ROW, lockRule: CLOSURE_DECIDED },
+    // … and not offered once the point has moved on (client, Dec 9): past its date the vendor gave the reason for delay with
+    // a new plan (vendor comment) and date, so its closure is given in the next round, not here.
+    { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: CARRIED_ROW, lockRule: OR(CLOSURE_DECIDED, AND(blank(F('vendor_judgment')), OVERDUE, filled(F(o.plan)), filled(F(o.date)))), lockMessage: 'Moved on: closed in the next round.' },
     { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
     { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
     ...closureCols().filter((c) => c.key === 'late_reason').map((c) => ({ ...c, lockRule: CLOSURE_DECIDED })),
