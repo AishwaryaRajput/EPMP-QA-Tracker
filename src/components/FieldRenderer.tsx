@@ -483,7 +483,7 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                       // Waiting for the person viewing: a required cell still blank (client, Dec 8).
                       const needsYou = editable && blankCell && (!!c.required || !!(c.requiredRule && rowRule?.(c.requiredRule, r)))
                       return (
-                        <td key={c.key} className={`px-1 py-1 max-md:min-w-[128px] ${needsYou ? 'bg-clip-padding' : ''}`} data-needs-you={needsYou || undefined}>
+                        <td key={c.key} className={`px-1 py-1 max-md:min-w-[128px] ${c.type === 'text' || c.type === 'longText' ? 'min-w-[140px]' : ''} ${needsYou ? 'bg-clip-padding' : ''}`} data-needs-you={needsYou || undefined}>
                           <div className={needsYou ? `${NEEDS_YOU_CLS} p-0.5` : ''}>
                           {c.type === 'file' ? (
                             <FileCell value={r[c.key]} label={`${field.label} · ${c.group ? `${c.group} ` : ''}${c.label} ${i + 1}`} editable={editable} onPick={(n) => setCell(i, c.key, n)} />
@@ -495,9 +495,10 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                               aria-label={`${field.label} · ${c.group ? `${c.group} ` : ''}${c.label} ${i + 1}`}
                               disabled={!editable}
                               onChange={(e) => setCell(i, c.key, e.target.value)}
-                              className="w-full rounded border border-[var(--color-border)] bg-white px-1.5 py-1 text-xs disabled:bg-[var(--color-surface)] disabled:opacity-70"
+                              // Wide enough to read the choice; OK / NG in colour, also when read-only (client, Dec 9: inspection status hard to see).
+                              className={`w-full min-w-[104px] rounded border bg-white px-2 py-1.5 text-[13px] disabled:bg-[var(--color-surface)] ${r[c.key] === 'OK' ? 'border-emerald-300 font-semibold text-emerald-700' : r[c.key] === 'NG' ? 'border-rose-300 font-semibold text-rose-700' : 'border-[var(--color-border)] text-slate-800'}`}
                             >
-                              <option value="">—</option>
+                              <option value="">Select…</option>
                               {(c.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
                             </select>
                           ) : (
