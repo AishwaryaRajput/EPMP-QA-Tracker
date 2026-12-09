@@ -97,6 +97,15 @@ const DELAY_REASON_OWED = OR(
 
 /** An MSIL PPVT cell (the PIC's): locked while the vendor's PPVT / Re-PPVT of the same round is still open (not submitted). */
 const VENDOR_OPEN = ne(F('vendor_done'), K('Yes'))
+/**
+ * Client, Dec 9: MSIL judges only what the vendor declares OK. A round whose Vendor PPVT is NG has no MSIL PPVT (the PIC
+ * asks for Re-PPVT / Counter Measure Verification straight away); MSIL checks a round the vendor declares OK.
+ */
+const VENDOR_NOT_NG = OR(blank(F('vendor_overall')), eq(F('vendor_overall'), K('OK')))
+const ifVendorOk = (c: TableColumn): TableColumn => (c.enteredBy === 'System' && c.visibleTo ? c : {
+  ...c, showRule: c.showRule ? AND(c.showRule, VENDOR_NOT_NG) : VENDOR_NOT_NG,
+  ...(c.required || c.requiredRule ? { required: false, requiredRule: c.requiredRule ? AND(c.requiredRule, VENDOR_NOT_NG) : VENDOR_NOT_NG } : {})
+})
 const waitForVendor = (c: TableColumn): TableColumn =>
   (c.calc || c.enteredBy === 'System' ? c : { ...c, lockRule: c.lockRule ? OR(c.lockRule, VENDOR_OPEN) : VENDOR_OPEN, lockMessage: 'Waiting for the vendor: the MSIL PPVT opens once the vendor has submitted this round\'s PPVT / Re-PPVT.' })
 
@@ -111,7 +120,7 @@ const volumeCols = (): TableColumn[] => [
 const capacityCols = (): TableColumn[] => [
   // Blank until the capacity observed is in (not NG before anything is measured).
   { key: 'capacity_status', label: 'Capacity Status', type: 'dropdown', options: ['NG', 'OK'], enteredBy: 'System', calc: formula('IFS({capacity_observed} = "", "", {capacity_observed} < {total_volume}, "NG", "OK")') },
-  { key: 'capacity_issue', label: 'Capacity NG Issue', type: 'longText', showRule: CAP_NG },
+  { key: 'capacity_issue', label: 'Capacity NG Issue', type: 'longText', showRule: CAP_NG, requiredRule: CAP_NG },
   { key: 'shortage', label: 'Shortage / Day', type: 'number', enteredBy: 'System', showRule: CAP_NG, calc: formula('{total_volume} - {capacity_observed}') }
 ]
 const qualityStatusCol = (): TableColumn => ({ key: 'quality_status', label: 'Quality Status', type: 'dropdown', options: OK_NG, required: true })
@@ -132,18 +141,18 @@ const fields: FieldDefinition[] = [
       // Capacity, all together (client, Dec 8): status, issue, shortage, the PIC's C/M category, the vendor's plan and date, its closure.
       ...capacityCols(),
       // The PIC classifies the countermeasures (the vendor does not see the categories); open on every round, fixed once submitted.
-      { key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: CAP_PLAN, openInEarlierRows: true, fillAfterSubmit: true, lockRule: blank(F('capacity_action_plan')), lockMessage: 'Opens once the vendor gives the capacity action plan.' },
       { key: 'capacity_action_plan', label: 'Capacity Action Plan', type: 'longText', halfWidth: true, startRow: true, showRule: CAP_PLAN, requiredRule: CAP_PLAN },
       { key: 'capacity_target_date', label: 'Capacity Action Target Date', type: 'date', showRule: CAP_PLAN, requiredRule: CAP_PLAN },
+      { key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: CAP_PLAN, openInEarlierRows: true, fillAfterSubmit: true, lockRule: OR(blank(F('capacity_action_plan')), blank(F('capacity_target_date'))), lockMessage: 'Opens once the vendor gives the capacity action plan and target date.' },
       ...actionCols('capacity', 'Capacity', CAP_PLAN),
       // Then quality, all together.
       qualityStatusCol(),
       // As capacity (client, Dec 8): issue, then its measure (rejection %), the C/M category, the plan beside its target date.
       { key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG, requiredRule: QUAL_NG },
       { key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG, requiredRule: QUAL_NG },
-      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: QUAL_NG, openInEarlierRows: true, fillAfterSubmit: true, lockRule: blank(F('quality_action_plan')), lockMessage: 'Opens once the vendor gives the quality action plan.' },
       { key: 'quality_action_plan', label: 'Quality Action Plan', type: 'longText', halfWidth: true, startRow: true, showRule: QUAL_PLAN, requiredRule: QUAL_PLAN },
       { key: 'quality_target_date', label: 'Quality Action Target Date', type: 'date', showRule: QUAL_PLAN, requiredRule: QUAL_PLAN },
+      { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: QUAL_NG, openInEarlierRows: true, fillAfterSubmit: true, lockRule: OR(blank(F('quality_action_plan')), blank(F('quality_target_date'))), lockMessage: 'Opens once the vendor gives the quality action plan and target date.' },
       ...actionCols('quality', 'Quality', QUAL_PLAN),
       overallCol()
     ],
@@ -162,7 +171,7 @@ const fields: FieldDefinition[] = [
   // knows what an MSIL NG asks it to plan for; not the C/M category.
   {
     ...base, key: 'msil_ppvt', label: 'MSIL PPVT', type: 'table', enteredBy: 'PIC', visibleToVendor: true, section: 'Verification cycles',
-    columns: [
+    columns: ([
       // Its round (a Counter Measure Verification round has no MSIL PPVT, so rows and rounds can differ).
       { key: 'round_no', label: 'Round', type: 'number', enteredBy: 'System', visibleTo: ['System'], autoFill: { from: 'field', key: 'next_round_no' } },
       // The vendor's PPVT of the same round is done: measured and submitted (not shown). Until then the MSIL PPVT is locked.
@@ -171,27 +180,31 @@ const fields: FieldDefinition[] = [
       // Client, Dec 8 (sheet "PPVT 30 Nov", MSIL scope row): the PIC measures and writes the issues, the C/M categories
       // and the rejection %; the vendor gives the action plan and target date of each NG here, in the same form —
       // for an NG the vendor's own PPVT of the round did not declare (MSIL_CAP / MSIL_QUAL).
+      { key: 'vendor_overall', label: 'Vendor overall PPVT status (same round)', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [], else: { kind: 'operand', operand: F('@vendor_ppvt.overall_status') } } },
       { key: 'vendor_capacity', label: 'Vendor capacity status (same round)', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [], else: { kind: 'operand', operand: F('@vendor_ppvt.capacity_status') } } },
       { key: 'vendor_quality', label: 'Vendor quality status (same round)', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [], else: { kind: 'operand', operand: F('@vendor_ppvt.quality_status') } } },
       ...volumeCols().map(waitForVendor),
       // Capacity, all together: the PIC's status, issue, C/M category; the vendor's plan and date (an NG MSIL alone found).
       ...capacityCols().map(waitForVendor),
-      { ...waitForVendor({ key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: MSIL_CAP, openInEarlierRows: true, lockRule: blank(F('capacity_action_plan')) }), lockMessage: 'Opens once the vendor gives the capacity action plan.' },
       { key: 'capacity_action_plan', label: 'Capacity Action Plan', type: 'longText', halfWidth: true, startRow: true, enteredBy: 'Vendor', showRule: MSIL_CAP, requiredRule: MSIL_CAP },
       { key: 'capacity_target_date', label: 'Capacity Action Target Date', type: 'date', enteredBy: 'Vendor', showRule: MSIL_CAP, requiredRule: MSIL_CAP },
+      { ...waitForVendor({ key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: MSIL_CAP, openInEarlierRows: true, lockRule: OR(blank(F('capacity_action_plan')), blank(F('capacity_target_date'))) }), lockMessage: 'Opens once the vendor gives the capacity action plan and target date.' },
       // Then quality: the PIC's status, issue, C/M category and rejection %; the vendor's plan and date.
       waitForVendor(qualityStatusCol()),
       waitForVendor({ key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG }),
       waitForVendor({ key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG }),
-      { ...waitForVendor({ key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: MSIL_QUAL, openInEarlierRows: true, lockRule: blank(F('quality_action_plan')) }), lockMessage: 'Opens once the vendor gives the quality action plan.' },
       { key: 'quality_action_plan', label: 'Quality Action Plan', type: 'longText', halfWidth: true, startRow: true, enteredBy: 'Vendor', showRule: MSIL_QUAL, requiredRule: MSIL_QUAL },
       { key: 'quality_target_date', label: 'Quality Action Target Date', type: 'date', enteredBy: 'Vendor', showRule: MSIL_QUAL, requiredRule: MSIL_QUAL },
+      { ...waitForVendor({ key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: MSIL_QUAL, openInEarlierRows: true, lockRule: OR(blank(F('quality_action_plan')), blank(F('quality_target_date'))) }), lockMessage: 'Opens once the vendor gives the quality action plan and target date.' },
       overallCol()
-    ],
+    ] as TableColumn[]).map(ifVendorOk),
     // Each round's MSIL PPVT sits in that round's card, under the Vendor PPVT (client, Dec 8).
     showUnderGroupsOf: 'vendor_ppvt',
     // … shown to the vendor only once MSIL has done it (both statuses in), client Dec 8.
     vendorSeesRowWhen: filled(F('overall_status')),
+    // … and none at all in a round the vendor declared NG (client, Dec 9): MSIL checks only what the vendor says is OK.
+    rowAppliesWhen: VENDOR_NOT_NG,
+    rowSkippedNote: 'No MSIL PPVT in this round: the vendor declared it NG. MSIL checks the PPVT once the vendor declares it OK.',
     // The vendor's plan and target date stay open on an earlier round until given.
     earlierRowsOpenWhile: OR(AND(MSIL_CAP, OR(blank(F('capacity_action_plan')), blank(F('capacity_target_date')))), AND(MSIL_QUAL, OR(blank(F('quality_action_plan')), blank(F('quality_target_date'))))),
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
@@ -234,6 +247,12 @@ const fields: FieldDefinition[] = [
   {
     ...base, key: 'closure_comments', label: 'Closure comments', type: 'longText', enteredBy: 'PIC', section: 'Closure',
     rules: [{ action: 'show', when: eq(F('cycle_status'), K('Closed')) }, { action: 'makeMandatory', when: eq(F('cycle_status'), K('Closed')) }]
+  },
+  // The day the PIC closed it (client, Dec 9): dated by the system once the cycle is closed and the closure comments given.
+  {
+    ...base, key: 'closure_date', label: 'Closure date', type: 'date', enteredBy: 'System', section: 'Closure',
+    stampDateWhen: AND(eq(F('cycle_status'), K('Closed')), filled(F('closure_comments'))),
+    rules: [{ action: 'show', when: filled(F('closure_date')) }]
   },
   // The vendor's actions across the cycles, for the PIC's part list, dashboards and notifications (not on the form).
   { ...base, key: 'capacity_actions_open', label: 'Capacity actions open', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,

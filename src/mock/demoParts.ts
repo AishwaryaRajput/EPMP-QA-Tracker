@@ -971,36 +971,38 @@ const PPVT_DEMO_SAMPLES: PpvtSample[] = [
     vendor_ppvt: [{ ...ppvtRow({ cur: 675, other: 100, obs: 600, date: '2026-10-08', quality: 'NG' }, { ...CAP, ...QUAL }), capacity_delay_reason: 'Others', capacity_delay_remark: 'Second shift operator training took a week longer.' }],
   }, state: 'Submitted', step: 1,
     history: () => [{ timestamp: '2026-10-09T10:00:00Z', persona: 'Vendor', action: 'Submitted' }] },
-  // MSIL scope, capacity NG on both → PIC: Re-PPVT → a new round for the vendor and MSIL; back with the vendor.
+  // MSIL scope, the vendor declares capacity NG (no MSIL PPVT that round, client Dec 9) → PIC: Re-PPVT → a new round;
+  // back with the vendor (MSIL checks round 2 once the vendor declares it OK).
   { partNo: '35520-M68P00', values: { scope: 'MSIL scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 500, obs: 440, date: '2026-10-01', quality: 'OK' }, CAP), ...CAP_DONE('2026-11-08') }, {}],
-    msil_ppvt: [msilRow(500, 450, '2026-10-03', 'OK'), {}],
+    msil_ppvt: [{}, {}],
     msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }, state: 'Sent back',
     history: (pic) => [{ timestamp: '2026-10-02T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-05T11:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Re-PPVT.' }, { timestamp: '2026-10-05T11:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
-  // Vendor quality NG, MSIL OK → PIC: Counter Measure Verification → the vendor's round 2 OK → all OK: the PIC closed
-  // it with comments (no SIC).
+  // Vendor quality NG (no MSIL PPVT) → PIC: Counter Measure Verification → the vendor's round 2 OK → the PIC closed it
+  // with comments and its closure date (no SIC).
   { partNo: '39100-M74F01', values: { scope: 'MSIL scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 600, obs: 650, date: '2026-09-26', quality: 'NG' }, QUAL), ...QUAL_DONE('2026-10-02') }, ppvtRow({ cur: 600, obs: 660, date: '2026-10-09', quality: 'OK' })],
-    msil_ppvt: [msilRow(600, 655, '2026-09-28', 'OK')],
+    msil_ppvt: [{}],
     msil_requirement: [{ requirement: 'Counter Measure Verification', quality_cm_actual_date: '2026-10-02' }, {}],
-    closure_comments: 'Countermeasure verified; capacity and quality OK on both PPVTs.' }, state: 'Approved', step: 1,
+    closure_comments: 'Countermeasure verified; capacity and quality OK.', closure_date: '2026-10-11' }, state: 'Approved', step: 1,
     history: (pic) => [{ timestamp: '2026-09-27T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-10T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'All PPVTs OK.' }] },
   // Vendor PPVT OK, MSIL PPVT capacity NG: back to the vendor for the capacity action plan and target date; the
   // PIC's requirement follows once they are in.
   { partNo: '82810-M82P30', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 640, obs: 700, date: '2026-10-12', quality: 'OK' })], msil_ppvt: [msilRow(640, 580, '2026-10-13', 'OK')], msil_requirement: [{}] }, state: 'Sent back',
     history: (pic) => [{ timestamp: '2026-10-12T15:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-13T16:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'MSIL PPVT: capacity NG (580 vs 640 / day).' }, { timestamp: '2026-10-13T16:00:01Z', persona: 'System' as any, action: 'Sent back', comment: 'Action needed: give the action plan and target date for the NG found in the MSIL PPVT, or the reason for delay of an action not closed by its target date.' }] },
-  // Vendor capacity NG, MSIL OK → PIC: Counter Measure Verification → only the vendor's PPVT repeats (no new MSIL round).
+  // Vendor capacity NG (no MSIL PPVT) → PIC: Counter Measure Verification → only the vendor's PPVT repeats.
   { partNo: '71811-M82P00', values: { scope: 'MSIL scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 520, obs: 430, date: '2026-10-06', quality: 'OK' }, CAP), ...CAP_DONE('2026-11-06') }, {}],
-    msil_ppvt: [msilRow(520, 540, '2026-10-08', 'OK')],
+    msil_ppvt: [{}],
     msil_requirement: [{ requirement: 'Counter Measure Verification' }, {}] }, state: 'Sent back',
     history: (pic) => [{ timestamp: '2026-10-07T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-09T15:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Counter Measure Verification.' }, { timestamp: '2026-10-09T15:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
-  // MSIL scope, quality NG on both → PIC: OK As It Is → closed by the PIC with comments; now with the SIC for approval.
+  // MSIL scope, the vendor declares quality NG (no MSIL PPVT) → PIC: OK As It Is → closed by the PIC with comments; now
+  // with the SIC for approval.
   { partNo: '84701-M55R10', values: { scope: 'MSIL scope',
     vendor_ppvt: [{ ...ppvtRow({ cur: 1200, obs: 1300, date: '2026-10-02', quality: 'NG' }, QUAL), ...QUAL_DONE('2026-11-18', 'Others') }],
-    msil_ppvt: [msilRow(1200, 1280, '2026-10-03', 'NG')],
+    msil_ppvt: [{}],
     msil_requirement: [{ requirement: 'OK As It Is' }],
-    closure_comments: 'Accepted as it is: 3% rejection within limit; SIC to approve.' }, state: 'Submitted', step: 2,
+    closure_comments: 'Accepted as it is: 3% rejection within limit; SIC to approve.', closure_date: '2026-11-20' }, state: 'Submitted', step: 2,
     history: (pic) => [{ timestamp: '2026-10-04T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-11-20T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'OK As It Is.' }] }
 ]
 

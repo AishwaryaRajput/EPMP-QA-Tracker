@@ -2085,6 +2085,12 @@ function FormTab({
           const inside = kids.map((k) => ({ k, m: rowOf(k, g) })).filter(({ k, m }) => m >= 0 && has(k, m))
             // FieldDefinition.vendorSeesRowWhen: e.g. the MSIL PPVT of a round only once MSIL has done it.
             .filter(({ k, m }) => currentPersona !== 'Vendor' || !k.vendorSeesRowWhen || rowRule(k.vendorSeesRowWhen, rowsOf(k)[m] ?? {}))
+          // FieldDefinition.rowAppliesWhen: e.g. no MSIL PPVT in a round the vendor declared NG (its note shown instead).
+          const skipped = inside.filter(({ k, m }) => k.rowAppliesWhen && !rowRule(k.rowAppliesWhen, rowsOf(k)[m] ?? {})).map(({ k }) => k)
+          if (skipped.length) inside.splice(0, inside.length, ...inside.filter(({ k }) => !skipped.includes(k)))
+          // A table whose row in this round has no column to show yet (e.g. the requirement before the round is judged): no empty box.
+          const colShown = (k: FieldDefinition, row: Record<string, any>) => (k.columns ?? []).some((c) => !(c.visibleTo && !c.visibleTo.includes(currentPersona as never)) && !(c.hiddenFromVendor && currentPersona === 'Vendor') && (!c.showRule || rowRule(c.showRule, row)))
+          inside.splice(0, inside.length, ...inside.filter(({ k, m }) => colShown(k, rowsOf(k)[m] ?? {})))
           // A round with nothing to show (no table inside, every column of its row hidden by its rule, e.g. a round all OK
           // asks no requirement): no card.
           const hostRowShown = (host.columns ?? []).some((c) => !(c.visibleTo && !c.visibleTo.includes(currentPersona as never)) && (!c.showRule || rowRule(c.showRule, rowsOf(host)[n] ?? {})))
@@ -2131,6 +2137,9 @@ function FormTab({
                   </div>
                 )}
                 {has(host, n) && !cmp && <div data-testid={`nested-${host.key}-${g}`}>{editor(host, n, titleOf(g), true)}</div>}
+                {skipped.filter((k) => k.rowSkippedNote).map((k) => (
+                  <p key={k.key} className="rounded border border-dashed border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-muted)]" data-testid={`skipped-${k.key}-${g}`}>{k.rowSkippedNote}</p>
+                ))}
                 {inside.map(({ k, m }) => (
                   <div key={k.key} data-testid={`nested-${k.key}-${m + 1}`}>
                     {editor(k, m, k.label, false)}

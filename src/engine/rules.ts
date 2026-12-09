@@ -677,6 +677,13 @@ export function applyCalcFields(def: Pick<ActivityDefinition, 'fields' | 'parame
       return r
     })
   }
+  // The same for a date field of the form (FieldDefinition.stampDateWhen), e.g. the closure date.
+  for (const f of def.fields) {
+    if (!f.stampDateWhen) continue
+    const holds = evalCondition(f.stampDateWhen, buildRuleCtx(def, values, extra))
+    if (holds && isBlank(values[f.key])) { values[f.key] = extra.today ?? RULE_TODAY; stamped = true }
+    else if (!holds && !isBlank(values[f.key])) { delete values[f.key]; stamped = true }
+  }
   if (stamped) calcColumns()
   return values
 }

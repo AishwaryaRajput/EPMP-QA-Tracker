@@ -595,6 +595,8 @@ export type DerivedRows =
     }
 
 export interface FieldDefinition {
+  /** A date field the system writes: today's date as soon as this condition holds (e.g. the activity closed), then kept. */
+  stampDateWhen?: ConditionNode
   key: string
   label: string
   type: FieldType
@@ -720,6 +722,12 @@ export interface FieldDefinition {
   showUnderGroupsOfElse?: string
   /** Rows shown inside round cards: the Vendor sees a row only once this holds for it (e.g. the MSIL PPVT once MSIL has done it). */
   vendorSeesRowWhen?: ConditionNode
+  /**
+   * Rows shown inside round cards: a row this does not hold for is not part of its round, for everyone (e.g. no MSIL PPVT
+   * in a round the vendor declared NG); `rowSkippedNote` says so in the round's card. Its columns hide by their own rules.
+   */
+  rowAppliesWhen?: ConditionNode
+  rowSkippedNote?: string
   groupOffset?: number
   /**
    * For a `table` field whose rows are rounds (other tables shown inside it, no groupRowsBy): card titles — `first` for

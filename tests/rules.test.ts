@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 180)
+  assert.equal(STORE_VERSION, 181)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2325,7 +2325,16 @@ t('PPVT (Dec 7): only the PIC starts a new round (scope + Re-PPVT / Counter Meas
   const capCm = vpf.columns!.find((c) => c.key === 'capacity_cm_category')!
   const capNgRow = save({ scope: 'Vendor scope', vendor_ppvt: [{ ...ok, capacity_observed: 400 }] }).x
   assert.equal(rule(capNgRow)(capCm.lockRule!, capNgRow.vendor_ppvt[0]), true, 'no plan yet: locked')
-  assert.equal(rule(capNgRow)(capCm.lockRule!, { ...capNgRow.vendor_ppvt[0], capacity_action_plan: 'x' }), false, 'plan given: open')
+  assert.equal(rule(capNgRow)(capCm.lockRule!, { ...capNgRow.vendor_ppvt[0], capacity_action_plan: 'x' }), true, 'plan without its target date: still locked (client, Dec 9)')
+  assert.equal(rule(capNgRow)(capCm.lockRule!, { ...capNgRow.vendor_ppvt[0], capacity_action_plan: 'x', capacity_target_date: '2026-12-20' }), false, 'plan and date given: open')
+  // Client, Dec 9: the C/M category comes after the plan and its target date; the capacity NG issue is required.
+  const vk = vpf.columns!.map((c) => c.key)
+  assert.ok(vk.indexOf('capacity_cm_category') > vk.indexOf('capacity_target_date') && vk.indexOf('quality_cm_category') > vk.indexOf('quality_target_date'))
+  assert.equal(rule(capNgRow)(vpf.columns!.find((c) => c.key === 'capacity_issue')!.requiredRule!, capNgRow.vendor_ppvt[0]), true)
+  // Client, Dec 9: a round the vendor declares NG has no MSIL PPVT; one it declares OK has.
+  assert.equal(rule(capNgRow)(mp.rowAppliesWhen!, { vendor_overall: 'Capacity NG' }), false)
+  assert.equal(rule(capNgRow)(mp.rowAppliesWhen!, { vendor_overall: 'OK' }), true)
+  assert.equal(rule(capNgRow)(mp.columns!.find((c) => c.key === 'quality_status')!.requiredRule!, { vendor_overall: 'Both NG' }), false, 'nothing asked of MSIL')
   // 5. The MSIL PPVT stays locked while the vendor's PPVT of the same round is open (not submitted).
   const lockCol = mp.columns!.find((c) => c.key === 'capacity_observed')!
   const open1 = save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [{}] }).x
@@ -2597,4 +2606,16 @@ t('Client, Dec 9: points listed at the first inspection join the open next round
   const fixed = joinRows(def, { ...base, ng_rows: [{ ...p1, obs: 'hole pitch' }, copy1] }, {}).ng_rows
   assert.equal(fixed.filter((r: any) => r.round === 2).length, 1, 'no second copy after correcting the observation')
   assert.equal(fixed.find((r: any) => r.round === 2).obs, 'hole pitch', 'the copy follows the correction')
+})
+t('PPVT (client, Dec 9): the closure date is written by the system once the cycle is closed with its comments, then kept', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const calc = (v: Record<string, any>, _id?: string) => evaluateCalculatedFields(def, v, part, undefined)
+  const okRow = { current_volume: 500, capacity_observed: 520, ppvt_actual_date: '2026-12-01', quality_status: 'OK' }
+  const open = calc({ scope: 'Vendor scope', vendor_ppvt: [okRow], msil_requirement: [{}] })
+  assert.equal(open.cycle_status, 'Closed')
+  assert.equal(open.closure_date ?? '', '', 'no comments yet: no date')
+  const closed = calc({ scope: 'Vendor scope', vendor_ppvt: [okRow], msil_requirement: [{}], closure_comments: 'All OK.' })
+  assert.match(String(closed.closure_date), /^\d{4}-\d{2}-\d{2}$/)
+  const kept = calc({ scope: 'Vendor scope', vendor_ppvt: [okRow], msil_requirement: [{}], closure_comments: 'All OK.', closure_date: '2026-10-11' })
+  assert.equal(kept.closure_date, '2026-10-11')
 })
