@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 186)
+  assert.equal(STORE_VERSION, 187)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1902,6 +1902,13 @@ t('Part inspection: a missed target within MRD asks a delay reason; past the MRD
   const tags = (r: any) => ngc('overdue_reason').tags!.filter((tg) => rule(tg.when, r)).map((tg) => tg.label)
   assert.deepEqual(tags({ date: '2026-11-05' }), ['Beyond MRD'])
   assert.deepEqual(tags(revising), ['Timeline revised'])
+  // Client, Dec 9: a carried point the vendor has not acted on (not closed, no new plan and timeline) waits for them —
+  // even past its timeline — instead of asking the PIC for a decision.
+  const dc = ngc('decide_ok')
+  const dok = (r: any) => rule(dc.calc!.rules[1].when, r) ? 'No' : rule(dc.calc!.rules[0].when, r) ? 'No' : 'Yes'
+  assert.equal(dok({ carried: 1, pt_due: '2026-11-01', plan_ok: 'Accept' }), 'No', 'overdue, nothing from the vendor')
+  assert.equal(dok({ carried: 1, pt_due: '2026-11-01', plan_ok: 'Accept', plan: 'New fixture', date: '2026-12-20' }), 'Yes', 'new plan and timeline given')
+  assert.equal(dok({ carried: 1, pt_due: '2027-01-10', plan_ok: 'Accept', vendor_judgment: 'Closed' }), 'Yes', 'closed, plan accepted')
   // Client, Dec 9: Revise date only once MSIL has accepted the point's plan; Mark closed does not wait for it.
   const pend = { carried: 1, pt_due: '2099-01-10' }
   const rc = ngc('revise'), vj = ngc('vendor_judgment')

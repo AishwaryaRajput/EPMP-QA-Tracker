@@ -71,7 +71,6 @@ import {
   submitLateCells,
   lateCellsMissing,
   deviationMissing,
-  rowsAwaiting,
   raisedAnswers,
   cascadeRisk,
   applyCalcFields,
@@ -663,7 +662,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const rowReviewActive = hasReviewRows(activity, localValues)
   const decisionInfo = reviewField && rowReviewActive
     ? decisionStatus(reviewField, localValues[reviewField.key] ?? [], currentPersona)
-    : { awaiting: [] as number[], missing: '' }
+    : { awaiting: [] as number[], missing: '', decided: [] as number[], undecided: [] as number[] }
   // Rows accepted on submit that the reviewer has now objected to (RowReview.acceptOnSubmit): they go back to the vendor.
   const objections = (() => {
     const rv = reviewField?.rowReview
@@ -702,12 +701,14 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const stOf = (r: Record<string, any> | undefined) => rv.stages[r ? rowStage(r, rv) : -1]
     const rejected = decisionInfo.awaiting.filter((i) => { const st = stOf(rows[i]); return !!st && rows[i]?.[st.decisionColumn] === st.rejectValue }).length + objections.rows.length
     if (rejected > 0) return `Send back ${plural(rejected)}`
-    const next = rows.map((r, i) => (decisionInfo.awaiting.includes(i) ? decideRow(reviewField, r, currentPersona, r).row ?? r : r))
+    const next = rows.map((r, i) => (decisionInfo.decided.includes(i) ? decideRow(reviewField, r, currentPersona, r).row ?? r : r))
     const values = { ...calculatedValues, [reviewField.key]: next }
     if (reviewEntryState(activity, values) === 'Approved' && approveAllowed(activity, values, extra)) return 'Approve'
     if (sendBackDue(activity, values, extra)) return 'Send to vendor'
+    // The decided points go on to the vendor now (e.g. their closure in the next round), the rest wait (client, Dec 9).
+    if (reviewEntryState(activity, values) === 'Sent back') return `Send ${plural(decisionInfo.decided.length)} to vendor`
     // Neutral words: a decision may be an acceptance, a closure ("Closed") or a plan accepted (client, Dec 8).
-    return `Submit ${decisionInfo.awaiting.length === 1 ? 'decision' : `${decisionInfo.awaiting.length} decisions`}`
+    return `Submit ${decisionInfo.decided.length === 1 ? 'decision' : decisionInfo.decided.length === 0 ? 'decisions' : `${decisionInfo.decided.length} decisions`}`
   })()
 
   function handleSubmitDecisions() {
@@ -715,8 +716,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const rv = reviewField.rowReview!
     if (!rv.stages.some((s) => s.role === currentPersona)) return
     const rows: Array<Record<string, any>> = localValues[reviewField.key] ?? []
-    // Only the rows awaiting this role (with "whole set", rows held for an earlier stage wait).
-    const awaiting = new Set(rowsAwaiting(reviewField, rows, currentPersona))
+    // Only the rows awaiting this role (with "whole set", rows held for an earlier stage wait) that it has decided; the
+    // others stay with it for later (client, Dec 9).
+    const awaiting = new Set(decisionInfo.decided)
     const objected = new Set(objections.rows)
     const next = rows.map((r, i) => (objected.has(i) ? objectToRow(reviewField, r, currentPersona, r).row ?? r : awaiting.has(i) ? decideRow(reviewField, r, currentPersona, r).row ?? r : r))
     const values = { ...localValues, [reviewField.key]: next }
@@ -1705,6 +1707,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 </Button>
               )}
               {(decisionInfo.missing || objections.missing) && <p className="text-[10.5px] text-rose-600 font-medium">{decisionInfo.missing || objections.missing}</p>}
+              {!decisionInfo.missing && decisionInfo.decided.length > 0 && decisionInfo.undecided.length > 0 && <p className="text-[10.5px] text-[var(--color-muted)]" data-testid="left-for-later">{decisionInfo.undecided.length} {reviewField?.rowNoun ?? 'item'}{decisionInfo.undecided.length === 1 ? '' : 's'} left to decide later</p>}
               {decisionInfo.awaiting.length === 0 && objections.rows.length === 0 && !reviewField?.rowReview?.acceptOnSubmit && (
                 <p className="text-[10.5px] text-[var(--color-muted)]">No points are waiting for your decision.</p>
               )}

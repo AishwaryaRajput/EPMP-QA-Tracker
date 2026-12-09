@@ -410,30 +410,34 @@ function stageIndexList(rv: RowReview, from: number): number[] {
  * What `persona` still has to fill before submitting decisions on the rows awaiting them: a decision per row and that
  * decision's mandatory cells. Returns the rows awaiting and a one-line description of what is missing ('' when complete).
  */
-export function decisionStatus(field: FieldDefinition, rows: Row[], persona: string): { awaiting: number[]; missing: string } {
+export function decisionStatus(field: FieldDefinition, rows: Row[], persona: string): { awaiting: number[]; missing: string; decided: number[]; undecided: number[] } {
   // rowsAwaiting leaves out rows held by "whole set" (an earlier stage still has rows).
   const rv = field.rowReview
   const awaiting = rowsAwaiting(field, rows, persona)
-  if (!rv || awaiting.length === 0) return { awaiting, missing: '' }
+  if (!rv || awaiting.length === 0) return { awaiting, missing: '', decided: [], undecided: [] }
   const cols = field.columns ?? []
   const colOf = (k: string) => cols.find((c) => c.key === k)
   const noDecision: string[] = []
   const incomplete: string[] = []
+  const decided: number[] = [], undecided: number[] = []
   for (const i of awaiting) {
     const r = rows[i]
     // The row's own stage (a role may hold several, e.g. the plan, then the closure).
     const st = rv.stages[rowStage(r, rv)]
     const sl = String(r._sl ?? i + 1)
-    if (isBlank(r[st.decisionColumn])) { noDecision.push(sl); continue }
+    if (isBlank(r[st.decisionColumn])) { noDecision.push(sl); undecided.push(i); continue }
+    decided.push(i)
     const bad = stageColumnKeys(st)
       .map(colOf)
       .filter((c): c is TableColumn => !!c && c.key !== st.decisionColumn && (!c.showWhen || matches(c.showWhen, r)) && isRequired(c, r) && isBlank(r[c.key]))
     if (bad.length) incomplete.push(sl)
   }
+  // Client, Dec 9: the reviewer may submit the rows decided so far and leave the others for later; only a decided row
+  // without its required cells (or no decision at all) holds the submit back.
   const parts: string[] = []
-  if (noDecision.length) parts.push(`no decision on ${noDecision.join(', ')}`)
+  if (!decided.length) parts.push(`no decision on ${noDecision.join(', ')}`)
   if (incomplete.length) parts.push(`required cells missing on ${incomplete.join(', ')}`)
-  return { awaiting, missing: parts.length ? `Missing: ${parts.join('; ')}.` : '' }
+  return { awaiting, missing: parts.length ? `Missing: ${parts.join('; ')}.` : '', decided, undecided }
 }
 
 /**

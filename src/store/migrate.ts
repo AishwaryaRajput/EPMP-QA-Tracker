@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 186
+export const STORE_VERSION = 187
+// v187: a carried point waits for the vendor (no PIC decision) until it is closed or given a new plan and timeline
 // v186: PPVT — a closed action stays open for its closure remarks; "MSIL Review of … Plan & Target Date" wording
 // v185: PPVT — Revise date beside Mark closed (marked as owed); accepted open actions send the form to the vendor
 // v184: Revise date only on a plan MSIL accepted (inspection, OTOP)

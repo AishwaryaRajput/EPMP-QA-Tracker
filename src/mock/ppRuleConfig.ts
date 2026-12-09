@@ -299,10 +299,15 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     { key: 'plan_src', label: 'Action plan carried on', type: 'longText', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: CARRIED_ROW, value: { kind: 'operand', operand: F('pt_plan') } }], else: { kind: 'operand', operand: F(o.plan) } } },
     { key: o.overdueKey, label: 'Overdue', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: OVERDUE, value: val('Yes') }], else: val('') } },
     // The PIC may decide now: a closure only after the plan it carries is accepted.
-    { key: 'decide_ok', label: 'PIC may decide', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: AND(CARRIED_ROW, VENDOR_CLOSED, blank(F('pic_judgment')), ne(F('plan_ok'), K('Accept'))), value: val('No') }], else: val('Yes') } }
+    { key: 'decide_ok', label: 'PIC may decide', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [
+      { when: AND(CARRIED_ROW, VENDOR_CLOSED, blank(F('pic_judgment')), ne(F('plan_ok'), K('Accept'))), value: val('No') },
+      // Client, Dec 9: nothing to decide on a carried point the vendor has not acted on yet (not closed, no new plan and
+      // timeline), e.g. one whose timeline has passed.
+      { when: AND(CARRIED_ROW, blank(F('pic_judgment')), blank(F('vendor_judgment')), OR(blank(F(o.plan)), blank(F(o.date)))), value: val('No') }
+    ], else: val('Yes') } }
   ]
   /** MSIL's review: the closure waits for the plan's acceptance. */
-  const stage = (): RowReview['stages'][number] => ({ ...pointStage(), waitFor: { column: 'decide_ok', equals: ['Yes'] }, waitNote: 'Decide the action plan of this point (previous round) first' })
+  const stage = (): RowReview['stages'][number] => ({ ...pointStage(), waitFor: { column: 'decide_ok', equals: ['Yes'] }, waitNote: 'Waiting: the vendor closes the point or gives a new plan and timeline; a closure after its action plan is accepted' })
   /** nextRow.carry settings: the copy follows its plan's decision; a rejected plan takes the copy (and any closure on it) back. */
   const carryLive = { sync: [{ to: 'plan_ok', from: 'pic_decision' }, { to: 'pt_plan', from: 'plan_src' }], dropWhenSourceLeaves: { note: 'Action plan rejected: the closure given in the next round is set aside; the point stays in this round.' } }
   /**
