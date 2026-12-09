@@ -461,10 +461,11 @@ const PP11: PpFieldSpec[] = [
       { key: 'target_date', label: 'Inspection target date', type: 'date', enteredBy: 'System', calc: fromField('inspection_target_date') },
       { key: 'vendor_date', label: 'Vendor', group: 'Actual inspection date', type: 'date', enteredBy: 'Vendor', required: true },
       // The PIC's date and status open once the vendor's actual inspection date is in (client, Dec 8, as OTOP), unless already given.
-      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual inspection date', type: 'date', enteredBy: 'PIC', requiredRule: filled(F('msil_status')), lockRule: AND(blank(F('vendor_date')), blank(F('msil_date'))), lockMessage: 'Opens once the vendor gives the actual inspection date.' },
+      // Client, Dec 9: owed by the PIC (and marked) once the vendor has given its date.
+      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual inspection date', type: 'date', enteredBy: 'PIC', requiredRule: OR(filled(F('msil_status')), filled(F('vendor_date'))), lockRule: AND(blank(F('vendor_date')), blank(F('msil_date'))), lockMessage: 'Opens once the vendor gives the actual inspection date.' },
       { key: 'ecn', label: 'ECN against which the part was checked', type: 'text', enteredBy: 'Vendor', required: true },
       { key: 'vendor_status', label: 'Vendor', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'Vendor', required: true },
-      { key: 'msil_status', label: 'PIC (MSIL)', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'PIC', requiredRule: filled(F('msil_date')), lockRule: AND(blank(F('vendor_date')), blank(F('msil_status'))), lockMessage: 'Opens once the vendor gives the actual inspection date.' },
+      { key: 'msil_status', label: 'PIC (MSIL)', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'PIC', requiredRule: OR(filled(F('msil_date')), filled(F('vendor_date'))), lockRule: AND(blank(F('vendor_date')), blank(F('msil_status'))), lockMessage: 'Opens once the vendor gives the actual inspection date.' },
       // SAP's Y / N, shown as Yes / No.
       { key: 'evidence', label: 'Evidence in SAP', type: 'text', enteredBy: 'System', calc: { rules: [{ when: eq(F('evidence_attachment'), K('Y')), value: val('Yes') }, { when: eq(F('evidence_attachment'), K('N')), value: val('No') }], else: val('') } },
       // Evidence can also be uploaded in the first round; it is needed once the vendor has inspected and SAP has none.

@@ -636,6 +636,8 @@ export interface FieldDefinition {
   rowReview?: RowReview
   /** What one row is called in banners and empty states (e.g. "point"). */
   rowNoun?: string
+  /** Set by the form while showing it (not configured): the table is mandatory and has no row yet — its "+ Add" is marked as owed. */
+  addOwed?: boolean
   /** Review tables: no "Sl" (serial) column, e.g. where a point number ("#") already identifies each row. */
   hideRowNumber?: boolean
   /** For a `table` field: at most this many rows (1 = a single row shown ready to fill, no Add row). */

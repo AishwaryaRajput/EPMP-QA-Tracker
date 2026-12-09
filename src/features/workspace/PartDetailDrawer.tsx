@@ -2131,7 +2131,8 @@ function FormTab({
                   </div>
                 ))}
                 {(hasPoints || canAddHere) && getFieldRenderer('table').editor({
-                  field: { ...host, label: pointsLabel },
+                  // Client, Dec 9: mandatory and nothing listed yet → its "+ Add" is marked (and counted in the guide).
+                  field: { ...host, label: pointsLabel, addOwed: !!conditionalState[host.key]?.mandatory && hostRows.length === 0 },
                   value: localValues[host.key],
                   onChange: (v) => onFieldChange(host.key, v),
                   disabled: tableDisabled(host),

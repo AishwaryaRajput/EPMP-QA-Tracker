@@ -474,7 +474,12 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       )}
       {(canAddRows || sendable.length > 1) && (
         <div className="flex items-center gap-3 border-t border-[var(--color-border)] px-3 py-2">
-          {canAddRows && <button type="button" onClick={addRow} className="text-xs font-medium text-[var(--color-primary)] hover:underline">+ Add {noun}</button>}
+          {/* Client, Dec 9: a mandatory table with no row yet marks its "+ Add" as the next step (FieldDefinition.addOwed). */}
+          {canAddRows && (
+            <span className={field.addOwed && rows.length === 0 ? `${NEEDS_YOU_CLS} px-1.5 py-0.5` : ''} data-needs-you={(field.addOwed && rows.length === 0) || undefined} data-needs-you-label={field.addOwed && rows.length === 0 ? `Add ${noun}` : undefined}>
+              <button type="button" onClick={addRow} className="text-xs font-medium text-[var(--color-primary)] hover:underline">+ Add {noun}</button>
+            </span>
+          )}
           {sendable.length > 1 && (
             // Every finished row shown here goes to the reviewer at once; rows not finished stay with the filler.
             <button type="button" onClick={() => onSendRow!(sendable)} className="ml-auto whitespace-nowrap rounded border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90" data-testid="send-all-rows" title={`Send every finished ${noun} below to ${sendTo}`}>
