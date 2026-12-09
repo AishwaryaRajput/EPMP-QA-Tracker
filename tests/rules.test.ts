@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 190)
+  assert.equal(STORE_VERSION, 191)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1486,9 +1486,9 @@ t('Part inspection: every judged value is split Vendor | PIC under one header; t
   }
   // Re-inspection (client, Dec 8, hybrid): one actual date, the system's (the latest "Closed on"); the vendor's evidence.
   const reCols = pi.fields.find((x) => x.key === 'reinspection')!.columns!
-  assert.equal(reCols.find((c) => c.key === 'vendor_date')!.enteredBy, 'System')
+  assert.equal(reCols.find((c) => c.key === 'vendor_date')!.enteredBy, 'Vendor', 'client, Dec 9: filled by the system, the vendor may change it')
   // Client, Dec 9: MSIL's date beside it, the system's too: the day the PIC last checked a closure of the round.
-  assert.deepEqual(['vendor_date', 'msil_date'].map((k) => [reCols.find((c) => c.key === k)!.enteredBy, reCols.find((c) => c.key === k)!.group]), [['System', 'Actual re-inspection date'], ['System', 'Actual re-inspection date']])
+  assert.deepEqual(['vendor_date', 'msil_date'].map((k) => [reCols.find((c) => c.key === k)!.enteredBy, reCols.find((c) => c.key === k)!.group]), [['Vendor', 'Actual re-inspection date'], ['System', 'Actual re-inspection date']])
   assert.equal(pi.fields.find((x) => x.key === 'first_inspection')!.columns!.find((c) => c.key === 'match')!.hiddenFromVendor, true)
   assert.equal(pi.fields.find((x) => x.key === 'reinspection')!.columns!.find((c) => c.key === 'evidence')!.type, 'file')
   const ng = pi.fields.find((x) => x.key === 'ng_rows')!.columns!
@@ -1529,7 +1529,7 @@ t('Part inspection: point by point — plan + target (PIC ✓), then the vendor\
   // The re-inspection's actual date and evidence are owed once its target date has come (needed to close the round).
   const reCol = (k: string) => re.columns!.find((c) => c.key === k)!
   assert.equal(reCol('evidence').requiredRule, undefined, 'evidence optional (client, Dec 8: company policy)')
-  assert.equal(reCol('vendor_date').enteredBy, 'System', 'the re-inspection date is the latest "Closed on" of its points')
+  assert.equal(reCol('vendor_date').keepEdit, true, 'the re-inspection date is the latest "Closed on" of its points (the vendor may change it)')
   assert.equal(v4.inspection_status, 'NG')
   // A closure is owed only once its date has come (Dec 8): before 25 Nov the form stays with MSIL; on the date it returns.
   assert.equal(sendBackDue(pi, v4, { ...extra, today: '2026-11-20' }), false, 'closure not due yet (today 20 Nov, timeline 25 Nov)')
@@ -2702,4 +2702,22 @@ t('PPVT actions (client, Dec 9): MSIL accepts / sends back the plan; Revise date
   assert.deepEqual([rule(one.x)(col('capacity_observed').lockRule!, r2), rule(one.x)(col('quality_status').lockRule!, r2)], [false, true])
   const twoClosed = calc({ vendor_ppvt: [{ ...one.x.vendor_ppvt[0], quality_action_status: 'Closed', quality_closure_remarks: 'r' }, r2], msil_requirement: one.x.msil_requirement })
   assert.equal(twoClosed.vendor_ppvt[1].prev_qual_open ?? '', '', 'quality opens once its action closes')
+})
+t('Part inspection (client, Dec 9): the vendor\'s re-inspection date follows each closure on an accepted plan (latest so far); the vendor may change it, and the change is kept', async () => {
+  const { joinRows, clearChangedDependents } = await import('../src/engine')
+  const pi = PP_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const re = pi.fields.find((f) => f.key === 'reinspection')!
+  const extra = { ...ruleExtra2(pi, {}), mrd: '2027-01-31', today: '2026-12-09' }
+  const base = { inspection_applicability: 'Y', first_inspection: [{ vendor_status: 'NG', msil_status: 'NG' }] }
+  const orig = (no: number) => ({ round: 1, point_no: no, raised_by: 'Vendor', cat: 'Dimension', obs: `P${no}`, date: '2026-12-20', plan: 'x', pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' })
+  const car = (no: number, more = {}) => ({ round: 2, point_no: no, raised_by: 'Vendor', cat: 'Dimension', obs: `P${no}`, carried: 1, _carry: 'reinspection:1', _kept: ['point_no'], pt_first_due: '2026-12-20', pt_due: '2026-12-20', plan_ok: 'Accept', ...more })
+  const v = joinRows(pi, { ...base, ng_rows: [orig(1), orig(2), car(1, { vendor_judgment: 'Closed', vendor_closure: 'done', closed_on: '2026-12-05' }), car(2)], reinspection: [{ target_date: '2026-12-20' }] }, extra)
+  assert.equal(v.reinspection[0].vendor_date, '2026-12-05', 'one point closed: its date at once')
+  assert.equal(v.reinspection[0].round_done ?? '', '', 'the round is not done yet')
+  const pend = joinRows(pi, { ...base, ng_rows: [{ ...orig(1), pic_decision: undefined, _stage: 0, _outcome: undefined }, orig(2), car(1, { plan_ok: '', vendor_judgment: 'Closed', vendor_closure: 'done', closed_on: '2026-12-05' }), car(2)], reinspection: [{ target_date: '2026-12-20' }] }, extra)
+  assert.equal(pend.reinspection[0].vendor_date ?? '', '', 'plan not accepted yet: not counted')
+  // The vendor changes it: kept.
+  const edited: any = clearChangedDependents(re, v.reinspection, [{ ...v.reinspection[0], vendor_date: '2026-12-06' }])
+  const again = joinRows(pi, { ...v, reinspection: edited }, extra)
+  assert.equal(again.reinspection[0].vendor_date, '2026-12-06')
 })

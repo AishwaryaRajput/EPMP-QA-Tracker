@@ -925,6 +925,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const mineKeys = new Set(visibleFields.filter(isMine).map((f) => f.key))
   // A cycle table stays when a table shown inside its cycles is this role's, so those cards still draw.
   for (const f of visibleFields) if (mineKeys.has(f.key)) for (const h of [f.showUnderGroupsOf, f.showUnderGroupsOfElse]) if (h && visibleFields.some((x) => x.key === h)) { mineKeys.add(h); break }
+  // … and the tables shown in the cycles of a table of this role stay too (client, Dec 9: e.g. the PIC's NG points keep
+  // the re-inspection strip of each round, though the PIC fills nothing in it).
+  for (const f of visibleFields) if (!mineKeys.has(f.key) && [f.showUnderGroupsOf, f.showUnderGroupsOfElse].some((h) => !!h && mineKeys.has(h))) mineKeys.add(f.key)
   const canFilterMine = !!currentPersona && !isNa && mineKeys.size < visibleFields.length
   // Reference links (e.g. the SAP lessons-learnt records) stay with "Fields I fill": they help fill the form.
   const formShownFields = myFieldsOnly && canFilterMine ? visibleFields.filter((f) => mineKeys.has(f.key) || !!f.sapView) : visibleFields

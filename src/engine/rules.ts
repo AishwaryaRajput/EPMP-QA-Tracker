@@ -1096,7 +1096,9 @@ export function cellSubmitted(field: FieldDefinition, key: string, row: Record<s
  */
 export function clearChangedDependents(field: FieldDefinition, before: unknown, after: unknown): unknown {
   const deps = (field.columns ?? []).filter((c) => c.clearWhenChanged?.length)
-  if (!deps.length || !Array.isArray(after)) return after
+  // TableColumn.keepEdit: a system-filled cell changed by hand is marked as the owner's (kept); cleared, the system's returns.
+  const kept = (field.columns ?? []).filter((c) => c.keepEdit)
+  if ((!deps.length && !kept.length) || !Array.isArray(after)) return after
   const old: Record<string, any>[] = Array.isArray(before) ? before : []
   let changed = false
   const rows = (after as Record<string, any>[]).map((r, i) => {
@@ -1108,6 +1110,13 @@ export function clearChangedDependents(field: FieldDefinition, before: unknown, 
       if (!c.clearWhenChanged!.some((k) => String(r[k] ?? '') !== String(o[k] ?? ''))) continue
       out = { ...out }; delete out[c.key]
       if (Array.isArray(out._sent)) out._sent = out._sent.filter((k: string) => k !== c.key)
+      changed = true
+    }
+    for (const c of kept) {
+      if (String(r[c.key] ?? '') === String(o[c.key] ?? '')) continue
+      const had: string[] = Array.isArray(out._edited) ? out._edited : []
+      const next = isBlank(r[c.key]) ? had.filter((k) => k !== c.key) : had.includes(c.key) ? had : [...had, c.key]
+      out = { ...out, _edited: next }
       changed = true
     }
     return out
@@ -1240,7 +1249,9 @@ export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>,
         const closed = round.filter((r) => rule(hl.when, r))
         const done = round.length > 0 && round.every((r) => rule(hl.when, r) || (!!c.when && rule(c.when, r)))
         const dates = closed.map((r) => r[hl.from]).filter((v) => !isBlank(v)).map(String).sort()
-        const col = done ? dates[dates.length - 1] ?? '' : ''
+        // A date its owner changed by hand (TableColumn.keepEdit) is kept.
+        const kept = Array.isArray(h._edited) && h._edited.includes(hl.column)
+        const col = kept ? (h[hl.column] ?? '') : done || hl.asClosed ? dates[dates.length - 1] ?? '' : ''
         const flag = done ? 'Yes' : ''
         if ((h[hl.column] ?? '') === col && (h[hl.flag] ?? '') === flag) return h
         const n: Record<string, any> = { ...h, [hl.column]: col, [hl.flag]: flag }

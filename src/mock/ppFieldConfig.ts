@@ -526,7 +526,9 @@ const PP11: PpFieldSpec[] = [
       // Copies follow the point's category and observation if the vendor corrects them later (client, Dec 8, as OTOP).
       sync: [...INSP_LIVE.carryLive.sync, { to: 'cat', from: 'cat' }, { to: 'obs', from: 'obs' }],
       // The re-inspection's actual date is the system's: the latest "Closed on" of its points, once each is closed or moved on (client, Dec 8, as OTOP).
-      hostLatest: { column: 'vendor_date', from: 'closed_on', when: AND(INSP_LIVE.VENDOR_CLOSED, ne(F('pic_judgment'), K('Reject'))), flag: 'round_done' },
+      // Client, Dec 9: the vendor's re-inspection date = the latest day a point of the round was closed on a plan MSIL
+      // accepted, updated as each one closes (the last time the vendor re-inspected).
+      hostLatest: { column: 'vendor_date', from: 'closed_on', when: AND(INSP_LIVE.VENDOR_CLOSED, eq(F('plan_ok'), K('Accept')), ne(F('pic_judgment'), K('Reject'))), flag: 'round_done', asClosed: true },
       // Client, Dec 9: MSIL's date is the day the PIC last checked a closure of the round (accepted or not).
       hostLatestOf: [{ column: 'msil_date', from: 'pic_judged_on' }] } },
     // An earlier round's re-inspection stays open until its actual date (and what else it asks) is in — needed to close that round.
@@ -536,7 +538,8 @@ const PP11: PpFieldSpec[] = [
       // Done on its target date, when the points of the round are judged: owed once the target date has come.
       // The vendor's cells stay locked until the PIC has approved every action plan of the round (REINSP_WAITS).
       // Filled by the system: the latest "Closed on" of the round's points (carry.hostLatest) — client, Dec 8 (hybrid).
-      { key: 'vendor_date', label: 'Vendor', group: 'Actual re-inspection date', type: 'date', enteredBy: 'System' },
+      // Client, Dec 9: filled with the latest closure date as a default; the vendor may change it (then it is kept).
+      { key: 'vendor_date', label: 'Vendor', group: 'Actual re-inspection date', type: 'date', enteredBy: 'Vendor', keepEdit: true },
       { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual re-inspection date', type: 'date', enteredBy: 'System' },
       { key: 'round_done', label: 'Round done', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
       // The re-inspection's result comes from the points below (each closed or not), not from one status. The vendor

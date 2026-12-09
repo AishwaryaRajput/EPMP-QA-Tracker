@@ -57,6 +57,11 @@ export interface TableColumn {
   readLabels?: Record<string, string>
   /** Read-only and still blank: what it says instead of "—" (e.g. "Awaiting MSIL review"). */
   emptyText?: string
+  /**
+   * A value the system fills (e.g. carry.hostLatest) that its owner may change: once changed by hand it is kept (the system
+   * no longer overwrites it); cleared, the system's value comes back.
+   */
+  keepEdit?: boolean
   /** Shown inside another column's cell (its key), under that column's control, instead of a column of its own (e.g. "Revise date" beside "Mark closed"). */
   shareCellWith?: string
   /** Small coloured tags above the cell, each where its row condition holds (e.g. why a reason is asked: "Beyond MRD"). */
@@ -682,7 +687,8 @@ export interface FieldDefinition {
        * end = the latest "Closed on" of its points), filled once every item of the round meets `when` or the carry
        * condition (closed, or moved on to the next round); `flag` is then set to "Yes" (the round is done).
        */
-      hostLatest?: { column: string; from: string; when: ConditionNode; flag: string }
+      /** `asClosed`: the column follows each closure at once (latest so far), not only once the whole round is done. */
+      hostLatest?: { column: string; from: string; when: ConditionNode; flag: string; asClosed?: boolean }
       /** More host cells: each the latest of that column over the round's carried rows (e.g. the day MSIL last checked a closure). */
       hostLatestOf?: { column: string; from: string }[]
     }
