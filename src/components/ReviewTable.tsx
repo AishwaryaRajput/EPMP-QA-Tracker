@@ -128,6 +128,10 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
   const shown: TableColumn[] = useMemo(() => {
     return cols.filter((c) => {
       if (c.key === groupColumn) return false
+      // A column shown inside another one's cell (TableColumn.shareCellWith) has no column of its own …
+      if (c.shareCellWith) return false
+      // … and keeps its host column on screen while it is shown.
+      if (visibleItems.length && cols.some((x) => x.shareCellWith === c.key && visibleItems.some(({ row }) => columnVisible(field, x, row, persona, rowRule)))) return true
       // No rows yet: show the entry columns so the table reads as a form to fill.
       if (visibleItems.length === 0) return (!rv || columnStage(rv, c.key) < 0) && !c.showWhen && !c.showRule && !c.fillAfterAccept && (!c.visibleTo || c.visibleTo.includes(persona as never))
       if (visibleItems.some(({ row }) => columnVisible(field, c, row, persona, rowRule))) return true
@@ -186,7 +190,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     )
   }
 
-  const colSpan = shown.length + 1 + (canAddRows || canDeleteRows ? 1 : 0) + (showTrail ? 1 : 0)
+  const colSpan = shown.length + (field.hideRowNumber ? 0 : 1) + (canAddRows || canDeleteRows ? 1 : 0) + (showTrail ? 1 : 0)
 
   /** May the current persona fill this cell now? */
   const canFill = (c: TableColumn, r: Row) => {
@@ -280,7 +284,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       return (
         <button type="button" onClick={() => setRowCell(i, c.key, on ? '' : o)} aria-pressed={on} aria-label={`${labelOf(c, r)}: ${o}`} data-testid="single-choice"
           className={`whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold ${on ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>
-          {on ? `✓ ${o}` : `Mark ${o.toLowerCase()}`}
+          {on ? `✓ ${c.optionLabels?.[o] ?? o}` : c.optionLabels?.[o] ?? `Mark ${o.toLowerCase()}`}
         </button>
       )
     }
@@ -345,7 +349,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
         <table className="w-full text-xs border-collapse">
           <thead>
             <tr className="bg-[var(--color-surface)] text-[var(--color-muted)] font-medium border-b border-[var(--color-border)]">
-              <th className="px-2.5 py-2 text-center w-12">Sl</th>
+              {!field.hideRowNumber && <th className="px-2.5 py-2 text-center w-12">Sl</th>}
               {shown.map((c) => (
                 <th key={c.key} className={`px-3 py-2 text-left ${c.type === 'longText' ? 'min-w-[160px]' : 'min-w-[96px]'}`}>
                   {labelOf(c)}
@@ -376,11 +380,26 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                   const noteForReviewer = rv && s >= 0 && s < rv.stages.length && r._note && persona !== 'Vendor'
                   return (
                     <tr key={i} className="hover:bg-slate-50/70 transition-colors align-top">
-                      <td className="px-2.5 py-2 text-center font-mono font-medium text-slate-600">{r._sl || i + 1}</td>
+                      {!field.hideRowNumber && <td className="px-2.5 py-2 text-center font-mono font-medium text-slate-600">{r._sl || i + 1}</td>}
                       {shown.map((c, ci) => (
                         <td key={c.key} className="px-3 py-2 text-slate-800" data-needs-you={needsMe(c, r) || undefined} data-needs-you-label={needsMe(c, r) ? `${noun.charAt(0).toUpperCase()}${noun.slice(1)} ${r.point_no ?? r._sl ?? i + 1} · ${labelOf(c, r)}` : undefined}>
                           {/* Always the same wrapper (only its class changes): swapping it would re-create the input and lose the cursor while typing. */}
-                          <div className={needsMe(c, r) ? `${NEEDS_YOU_CLS} -m-1 p-1` : ''}>{renderCell(c, r, i)}</div>
+                          {/* Why the cell is asked (TableColumn.tags), e.g. "Beyond MRD" / "Timeline passed" over the reason. */}
+                          {(c.tags ?? []).some((tg) => rowRule?.(tg.when, r)) && columnVisible(field, c, r, persona, rowRule) && (
+                            <div className="mb-1 flex flex-wrap gap-1" data-testid="cell-tags">
+                              {(c.tags ?? []).filter((tg) => rowRule?.(tg.when, r)).map((tg) => (
+                                <span key={tg.label} className={`${PILL} ${TONE_CLASS[tg.tone ?? 'neutral']} whitespace-nowrap`}>{tg.label}</span>
+                              ))}
+                            </div>
+                          )}
+                          {/* (No "—" for a host cell hidden on this row while a column shown in it is there, e.g. only "Revise date".) */}
+                          {!(cols.some((x) => x.shareCellWith === c.key && (canFill(x, r) || columnVisible(field, x, r, persona, rowRule))) && !canFill(c, r) && !columnVisible(field, c, r, persona, rowRule)) && (
+                            <div className={needsMe(c, r) ? `${NEEDS_YOU_CLS} -m-1 p-1` : ''}>{renderCell(c, r, i)}</div>
+                          )}
+                          {/* Columns shown in this cell (TableColumn.shareCellWith), e.g. "Revise date" beside "Mark closed". */}
+                          {cols.filter((x) => x.shareCellWith === c.key && (canFill(x, r) || columnVisible(field, x, r, persona, rowRule))).map((x) => (
+                            <div key={x.key} className={`mt-1.5 first:mt-0 ${needsMe(x, r) ? `${NEEDS_YOU_CLS} -m-1 p-1` : ''}`} data-testid={`shared-${x.key}`}>{renderCell(x, r, i)}</div>
+                          ))}
                           {ci === 0 && noteForReviewer && (
                             <div className="mt-1 text-[11px] text-amber-700">Returned by {r._note.by}: {r._note.text}</div>
                           )}

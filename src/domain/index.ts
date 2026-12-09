@@ -45,6 +45,10 @@ export interface TableColumn {
   /** Form layout: a long text that takes half the width, so the next cell sits beside it (e.g. an action plan and its target date). */
   /** A one-choice action that is offered but never owed (e.g. "Revise timeline"): not marked as needing input. */
   optionalAction?: boolean
+  /** Shown inside another column's cell (its key), under that column's control, instead of a column of its own (e.g. "Revise date" beside "Mark closed"). */
+  shareCellWith?: string
+  /** Small coloured tags above the cell, each where its row condition holds (e.g. why a reason is asked: "Beyond MRD"). */
+  tags?: { when: ConditionNode; label: string; tone?: 'danger' | 'warning' | 'accent' }[]
   halfWidth?: boolean
   /** Form layout: starts a new line (with halfWidth, the next cell sits beside it, e.g. a plan and its target date). */
   startRow?: boolean
@@ -615,6 +619,8 @@ export interface FieldDefinition {
   rowReview?: RowReview
   /** What one row is called in banners and empty states (e.g. "point"). */
   rowNoun?: string
+  /** Review tables: no "Sl" (serial) column, e.g. where a point number ("#") already identifies each row. */
+  hideRowNumber?: boolean
   /** For a `table` field: at most this many rows (1 = a single row shown ready to fill, no Add row). */
   maxRows?: number
   /** For a `table` field: this many rows are shown ready to type into (no click on Add row first); more can be added. */

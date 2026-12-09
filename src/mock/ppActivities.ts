@@ -70,6 +70,7 @@ function toField(s0: PpFieldSpec): FieldDefinition {
     derivedRows: s.derived,
     rowReview: s.rowReview ? { ...s.rowReview, outsideView: s.rowReview.outsideView ?? MSIL_VIEW } : undefined,
     rowNoun: s.rowNoun,
+    hideRowNumber: s.hideRowNumber,
     maxRows: s.maxRows,
     minRows: s.minRows,
     addRowsBy: s.addRowsBy,

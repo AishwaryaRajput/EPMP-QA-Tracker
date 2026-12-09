@@ -23,6 +23,7 @@ export interface PpFieldSpec {
   rowReview?: RowReview
   /** What one row is called in banners and empty states (e.g. "point"). */
   rowNoun?: string
+  hideRowNumber?: boolean
   /** Table: at most this many rows (1 = a single row, ready to fill). */
   maxRows?: number
   /** Table: rows shown ready to type into (FieldDefinition.minRows). */
@@ -417,13 +418,12 @@ const POINT_COLS: TableColumn[] = [
   { key: 'cat', label: 'NG category', type: 'dropdown', options: ['Appearance', 'Dimension', 'Material', 'Performance', 'Regulation'], required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   { key: 'obs', label: 'NG observation', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   ...INSP_LIVE.closureCols(),
-  // One reason (correction timeline passed, or beyond MRD: "Reason for delay"; revised: "Reason for revision") and the
-  // remarks (client, Dec 9).
-  ...INSP_LIVE.changeCols('Reason for delay', AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD)),
   { key: 'date', label: 'Correction timeline', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   // On a carried point the vendor's text is a comment; the accepted plan stays (client, Dec 8).
   { key: 'plan', label: 'Action plan', altLabel: { when: CARRIED, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   // (No Action Status on the plan's row: the vendor closes the point on its row in the next round — client, Dec 8.)
+  // One reason after the plan, tagged with why: beyond MRD, timeline passed, timeline revised (client, Dec 9).
+  ...INSP_LIVE.changeCols({ when: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), tag: 'Beyond MRD' }),
   { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   // One decision column: on a point's action plan and timeline (a new point, or one not closed) or on its closure.
   pointDecisionCol(NEEDS_PLAN),
@@ -492,7 +492,7 @@ const PP11: PpFieldSpec[] = [
   { k: 'case_status', l: 'Case status', t: 'dropdown', o: ['Open', 'Closed'], by: 'System', src: 'calculated', dash: true, list: true, hidden: true, calc: { rules: [{ when: eq(F('inspection_status'), K('OK')), value: val('Closed') }, { when: eq(F('inspection_status'), K('NG')), value: val('Open') }, { when: VENDOR_FIRST_NG, value: val('Open') }], else: val('') } },
   // (the vendor's NG keeps the case open until the PIC gives his own result, so accepted points lead to the re-inspection)
   {
-    k: 'ng_rows', l: 'Correction rounds', t: 'table', by: 'Vendor', val: true, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'NG point', groupRowsBy: 'round',
+    k: 'ng_rows', l: 'Correction rounds', t: 'table', by: 'Vendor', val: true, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'NG point', groupRowsBy: 'round', hideRowNumber: true,
     cols: POINT_COLS,
     rowReview: {
       // MSIL accepts each plan and target date; on a carried point the vendor reports closed, its ✓ / ✕ closes it or not.
