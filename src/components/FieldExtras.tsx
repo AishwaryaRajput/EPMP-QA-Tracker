@@ -158,7 +158,7 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
                   return { c, label, editable, required, needsYou: needsYou || owedChoice, el: (
                     system || !editable ? (
                         <div className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-sm ${system ? 'bg-[var(--color-surface)] font-medium' : 'bg-[var(--color-surface)]'} text-[var(--color-text)]`} aria-label={label}>
-                          {lockNote ? <span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{lockNote}</span> : v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) ? <span className="text-[var(--color-muted)]">—</span> : c.type === 'date' ? showDate(v) : cellText(v)}
+                          {lockNote ? <span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{lockNote}</span> : v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) ? <span className={c.emptyText ? 'text-[12px] italic text-[var(--color-muted)]' : 'text-[var(--color-muted)]'}>{c.emptyText ?? '—'}</span> : c.type === 'date' ? showDate(v) : c.readLabels?.[String(v)] ?? cellText(v)}
                         </div>
                       ) : c.type === 'multiSelect' ? (
                         <MultiSelectCell value={v} options={c.options ?? []} label={label} onChange={(x) => setCell!(i, c.key, x)} />

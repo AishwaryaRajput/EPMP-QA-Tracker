@@ -53,6 +53,10 @@ export interface TableColumn {
   /** Form layout: a long text that takes half the width, so the next cell sits beside it (e.g. an action plan and its target date). */
   /** A one-choice action that is offered but never owed (e.g. "Revise timeline"): not marked as needing input. */
   optionalAction?: boolean
+  /** Read-only, the words shown for a stored value (e.g. "Accept" read as "Accepted"). */
+  readLabels?: Record<string, string>
+  /** Read-only and still blank: what it says instead of "—" (e.g. "Awaiting MSIL review"). */
+  emptyText?: string
   /** Shown inside another column's cell (its key), under that column's control, instead of a column of its own (e.g. "Revise date" beside "Mark closed"). */
   shareCellWith?: string
   /** Small coloured tags above the cell, each where its row condition holds (e.g. why a reason is asked: "Beyond MRD"). */

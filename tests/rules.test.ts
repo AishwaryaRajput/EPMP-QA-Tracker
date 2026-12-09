@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 185)
+  assert.equal(STORE_VERSION, 186)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2395,7 +2395,10 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   // An earlier cycle stays editable while its action is open, and locks once it is closed.
   const rule = rowRuleFor(def, v1, extra('2026-11-11'))
   assert.equal(earlierRowOpen(vp, v1.vendor_ppvt[0], rule), true)
-  const closedRow = calc({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-09' }, '2026-11-20').vendor_ppvt[0]
+  // Client, Dec 9: closed but its closure remarks not given yet: still open for them; with them, it locks.
+  const noRemarks = calc({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-09' }, '2026-11-20').vendor_ppvt[0]
+  assert.equal(earlierRowOpen(vp, noRemarks, rowRuleFor(def, { vendor_ppvt: [noRemarks] }, extra('2026-11-20'))), true)
+  const closedRow = calc({ ...base, capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-11-09' }, '2026-11-20').vendor_ppvt[0]
   assert.equal(earlierRowOpen(vp, closedRow, rowRuleFor(def, { vendor_ppvt: [closedRow] }, extra('2026-11-20'))), false)
   // The vendor can close an action while the form is with the PIC.
   assert.equal(vp.alwaysEditable, true)
