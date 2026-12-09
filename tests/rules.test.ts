@@ -968,6 +968,9 @@ t('Part inspection (client, Dec 8): the first inspection stays as submitted, als
   const v = stampSubmittedCells(pi, { first_inspection: [{ vendor_date: '2026-11-01', ecn: 'E1', vendor_status: 'NG' }] }, 'Vendor')
   assert.equal(cellSubmitted(fi, 'vendor_date', v.first_inspection[0]), true)
   assert.equal(cellSubmitted(fi, 'vendor_date', reopenSubmittedCells(pi, v).first_inspection[0]), true, 'kept locked when sent back')
+  // Client, Dec 9: a cell submitted blank stays open, so a reason asked later (e.g. beyond MRD) can be filled — and is marked.
+  assert.equal(v.first_inspection[0]._sent.includes('mrd_reason'), true)
+  assert.equal(cellSubmitted(fi, 'mrd_reason', v.first_inspection[0]), false)
   const ap = pi.fields.find((f) => f.key === 'inspection_applicability')!
   assert.equal(canEditField(ap, 'Vendor', { validationState: 'Draft', history: [] } as any, {}), true)
   assert.equal(canEditField(ap, 'Vendor', { validationState: 'Sent back', history: [{ action: 'Submitted' }] } as any, {}), false)

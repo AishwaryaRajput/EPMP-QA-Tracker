@@ -1086,7 +1086,9 @@ export function stampSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, val
  * reason owed) do not.
  */
 export function cellSubmitted(field: FieldDefinition, key: string, row: Record<string, any> | undefined, _index?: number, _rowCount?: number, _entryState?: string): boolean {
-  return !!field.lockSubmittedCells && Array.isArray(row?._sent) && row!._sent.includes(key)
+  // A cell left blank is never held as submitted (client, Dec 9): when it is asked for later (e.g. a reason once the date
+  // goes beyond MRD), its owner can fill it, and it is marked for them.
+  return !!field.lockSubmittedCells && Array.isArray(row?._sent) && row!._sent.includes(key) && !isBlank(row![key])
 }
 /**
  * TableColumn.clearWhenChanged: after an edit of a table (before → after), the cells whose row changed one of their listed
