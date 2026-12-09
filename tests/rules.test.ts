@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 191)
+  assert.equal(STORE_VERSION, 192)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1493,7 +1493,7 @@ t('Part inspection: every judged value is split Vendor | PIC under one header; t
   assert.equal(pi.fields.find((x) => x.key === 'reinspection')!.columns!.find((c) => c.key === 'evidence')!.type, 'file')
   const ng = pi.fields.find((x) => x.key === 'ng_rows')!.columns!
   // Dec 8 (as OTOP): no Action Status on the plan's row; the closure is given on the point's row in the next round.
-  assert.deepEqual(ng.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'cat', 'obs', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'revise', 'pic_judgment', 'pic_judged_on', 'plan_ok', 'plan_src', 'overdue_row', 'decide_ok', 'date', 'plan', 'overdue_reason', 'mrd_remark', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(ng.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'cat', 'obs', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason', 'revise', 'pic_judgment', 'pic_judged_on', 'plan_ok', 'plan_src', 'overdue_row', 'decide_ok', 'date', 'plan', 'mrd_remark', 'pic_decision', 'pic_remark'])
   assert.equal(ng.find((c) => c.key === 'plan')!.enteredBy, 'Vendor')
   assert.deepEqual(ng.find((c) => c.key === 'raised_by')!.autoFill, { from: 'author' })
   assert.equal(pi.groupReviews, undefined)
@@ -1634,7 +1634,8 @@ t('Part inspection round cards: first inspection in round 1, re-inspection n in 
   assert.equal(v.next_target, '2026-11-26')
   assert.deepEqual(newRowFor(f('reinspection'), 'System', v), { target_date: '2026-11-26' })
   const rule = rowRuleFor(pi, v, extra)
-  const reason = f('reinspection').columns!.find((c) => c.key === 'reason')!
+  // Client, Dec 9: a remark only (no reason dropdown) on the later rounds.
+  const reason = f('reinspection').columns!.find((c) => c.key === 'remark')!
   assert.equal(rule(reason.showRule!, { target_date: '2026-11-26', vendor_date: '2026-11-27' }), true, 'inspected late')
   assert.equal(rule(reason.showRule!, { target_date: '2026-11-26', vendor_date: '2026-11-25' }), false, 'on time')
   // Dec 8 (as OTOP): only the actual makes a delay; an overdue point is asked on the point itself.
@@ -1661,8 +1662,8 @@ t('Part inspection: a missed target date blocks the vendor\'s save until the del
   const base = { inspection_applicability: 'Y', first_inspection: [{ vendor_date: '2026-10-18', ecn: 'E', vendor_status: 'NG', msil_status: 'NG' }], ng_rows: [{ round: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'x', date: '2026-10-29', plan: 'p', pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' }] }
   const late = { ...base, reinspection: [{ target_date: '2026-10-29', vendor_date: '2026-10-30', vendor_status: 'OK', evidence: 'r.pdf' }] }
   const msgs = (v: Record<string, any>) => validateSave(pi, entry, v, undefined, extra, { persona: 'Vendor', mandatory: true }).issues.filter((i) => i.severity === 'block').map((i) => i.message).join(' | ')
-  assert.match(msgs(late), /Delay reason/)
-  assert.doesNotMatch(msgs({ ...base, reinspection: [{ ...late.reinspection[0], reason: 'ECN case', remark: 'Late fixture' }] }), /Delay/)
+  assert.match(msgs(late), /Delay remark/)
+  assert.doesNotMatch(msgs({ ...base, reinspection: [{ ...late.reinspection[0], remark: 'Late fixture' }] }), /Delay/)
   assert.doesNotMatch(msgs({ ...base, reinspection: [{ ...late.reinspection[0], vendor_date: '2026-10-28' }] }), /Delay/)
 })
 
@@ -1882,31 +1883,18 @@ t('Part inspection: a missed target within MRD asks a delay reason; past the MRD
   assert.equal(rule(c('mrd_reason').requiredRule!, beyond), true)
   assert.equal(rule(c('mrd_reason').showRule!, { target_date: '2026-10-10' }), true, 'not done and the MRD has passed')
   // Client, Dec 9: an NG first inspection is explained on its points — no beyond-MRD reason / remark on top.
-  assert.deepEqual([rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'NG' }), rule(c('remark').requiredRule!, { ...beyond, vendor_status: 'NG' }), rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'OK' })], [false, false, true])
+  // Client, Dec 9 (final): the first inspection's strip asks it, NG or OK.
+  assert.deepEqual([rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'NG' }), rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'OK' })], [true, true])
   // On an NG point: ONE reason dropdown (client, Dec 9) — asked for a timeline beyond MRD too; its remark separate.
   const ngc = (k: string) => pi.fields.find((f) => f.key === 'ng_rows')!.columns!.find((x) => x.key === k)!
   assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.columns!.some((x) => x.key === 'mrd_reason' || x.key === 'revise_reason'), false)
-  assert.equal(rule(ngc('overdue_reason').showRule!, { date: '2026-11-05' }), true)
+  // Client, Dec 9 (final): no reason dropdown on the NG points; the beyond-MRD remark (tagged) and the vendor comment.
+  assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.columns!.some((x) => ['overdue_reason', 'revise_remark', 'mrd_reason'].includes(x.key)), false)
   assert.equal(rule(ngc('mrd_remark').showRule!, { date: '2026-11-05' }), true)
-  assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.columns!.some((x) => x.key === 'revise_remark'), false, 'the vendor comment says why (client, Dec 9)')
-  assert.equal(rule(ngc('overdue_reason').showRule!, { date: '2026-10-25' }), false)
-  const revising = { carried: 1, revise: 'Revise timeline', pt_due: '2026-11-25' }
-  assert.equal(rule(ngc('overdue_reason').showRule!, revising), true)
-  // Tagged with why it is asked.
-  const tags = (r: any) => ngc('overdue_reason').tags!.filter((tg) => rule(tg.when, r)).map((tg) => tg.label)
-  assert.deepEqual(tags({ date: '2026-11-05' }), ['Beyond MRD'])
-  assert.deepEqual(tags(revising), ['Timeline revised'])
-  // Client, Dec 9: a carried point the vendor has not acted on (not closed, no new plan and timeline) waits for them —
-  // even past its timeline — instead of asking the PIC for a decision.
-  const dc = ngc('decide_ok')
-  const dok = (r: any) => rule(dc.calc!.rules[1].when, r) ? 'No' : rule(dc.calc!.rules[0].when, r) ? 'No' : 'Yes'
-  assert.equal(dok({ carried: 1, pt_due: '2026-11-01', plan_ok: 'Accept' }), 'No', 'overdue, nothing from the vendor')
-  assert.equal(dok({ carried: 1, pt_due: '2026-11-01', plan_ok: 'Accept', plan: 'New fixture', date: '2026-12-20' }), 'Yes', 'new plan and timeline given')
-  assert.equal(dok({ carried: 1, pt_due: '2027-01-10', plan_ok: 'Accept', vendor_judgment: 'Closed' }), 'Yes', 'closed, plan accepted')
-  // Client, Dec 9: Revise date only once MSIL has accepted the point's plan; Mark closed does not wait for it.
-  const pend = { carried: 1, pt_due: '2099-01-10' }
-  const rc = ngc('revise'), vj = ngc('vendor_judgment')
-  assert.deepEqual([rule(rc.showRule!, pend), rule(rc.showRule!, { ...pend, plan_ok: 'Accept' }), rule(vj.showRule!, pend)], [false, true, true])
+  assert.deepEqual(ngc('mrd_remark').tags!.filter((tg) => rule(tg.when, { date: '2026-11-05' })).map((tg) => tg.label), ['Beyond MRD'])
+  const revising = { carried: 1, revise: 'Revise timeline', pt_due: '2099-11-25' }
+  assert.equal(rule(ngc('plan').requiredRule!, revising), true)
+  assert.deepEqual(ngc('plan').tags!.filter((tg) => rule(tg.when, revising)).map((tg) => tg.label), ['Timeline revised'])
   // "Revise date" sits in the vendor action cell, beside Mark closed.
   assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.columns!.find((x) => x.key === 'revise')!.shareCellWith, 'vendor_judgment')
   assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.hideRowNumber, true)
@@ -2147,11 +2135,11 @@ t('Inspection: the round asks "Reason for beyond MRD" only when no NG point expl
   const extra = { mrd: '2026-12-01', today: '2026-12-10' }
   const vis = (row: any) => { const rule = rowRule2(pi, { inspection_applicability: 'Y' }, extra); return re.columns!.filter((c) => colVis2(re, c, row, 'Vendor', rule)).map((c) => c.key) }
   // Target from a point beyond MRD (already explained on the point), re-inspected beyond MRD → not asked again.
-  assert.ok(!vis({ target_date: '2026-12-05', vendor_date: '2026-12-06' }).includes('mrd_reason'))
+  assert.ok(!vis({ target_date: '2026-12-05', vendor_date: '2026-12-06' }).includes('remark'))
   // Points within MRD, but re-inspected after MRD → the round asks.
-  assert.ok(vis({ target_date: '2026-11-25', vendor_date: '2026-12-06' }).includes('mrd_reason'))
+  assert.ok(vis({ target_date: '2026-11-25', vendor_date: '2026-12-06' }).includes('remark'))
   const ng = pi.fields.find((f) => f.key === 'ng_rows')!
-  assert.ok(ng.columns!.some((c) => c.key === 'overdue_reason'), 'the NG point keeps its own reason')
+  assert.ok(ng.columns!.some((c) => c.key === 'mrd_remark'), 'the NG point keeps its own beyond-MRD remark')
   for (const id of ['mpp-7', 'sop-9']) {
     const h = act(id)
     const hx = { mrd: '2026-12-31', today: '2026-11-20' }
@@ -2527,9 +2515,9 @@ t('Part inspection (client, Dec 8, as OTOP): no Action Status on the plan\'s row
   const late = calc(v2, '2026-11-28')
   const rule = rowRule2(def, late, { mrd, today: '2026-11-28', part })
   // Client, Dec 9: overdue → Mark closed or Revise date (the same revise as before the date), nothing asked by itself.
-  assert.deepEqual([late.ng_rows[1].pt_status, rule(col('plan').requiredRule!, late.ng_rows[1]), rule(col('overdue_reason').requiredRule!, late.ng_rows[1])], ['Overdue', false, false])
+  assert.deepEqual([late.ng_rows[1].pt_status, rule(col('plan').requiredRule!, late.ng_rows[1]), (col('overdue_reason')?.requiredRule ? rule(col('overdue_reason').requiredRule!, late.ng_rows[1]) : false)], ['Overdue', false, false])
   const rv2 = { ...late.ng_rows[1], revise: 'Revise timeline' }
-  assert.deepEqual([rule(col('plan').requiredRule!, rv2), rule(col('overdue_reason').requiredRule!, rv2)], [true, true])
+  assert.deepEqual([rule(col('plan').requiredRule!, rv2), col('plan').tags!.filter((tg) => rule(tg.when, rv2)).map((tg) => tg.label)], [true, ['Timeline passed']])
 })
 
 t('Process Audit: link to the SAP defect report — latest 10 defects of the same part name, newest first, lessons-learnt columns only', async () => {

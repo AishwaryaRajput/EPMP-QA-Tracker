@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 191
+export const STORE_VERSION = 192
+// v192: inspection — reason dropdowns only on the first inspection; points and later rounds a remark
 // v191: re-inspection vendor date follows each closure (vendor may change it); PIC keeps the strip under Fields I fill
 // v190: OT rounds run as OTOP (livePoints)
 // v189: first inspection asks the beyond-MRD reason only when not NG; "Send to MSIL" in the guide bar

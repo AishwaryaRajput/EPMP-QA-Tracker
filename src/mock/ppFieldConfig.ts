@@ -336,9 +336,9 @@ const delayCols = (beyond: ConditionNode, delay: ConditionNode = ROW_DELAY): Tab
   { key: 'mrd_reason', label: 'Reason for beyond MRD', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: beyond, requiredRule: beyond },
   { key: 'remark', label: 'Remark', type: 'longText', enteredBy: 'Vendor', showRule: OR(delay, beyond), requiredRule: OR(delay, beyond) }
 ]
-// Client, Dec 9: on the first inspection, the reason for beyond MRD is asked only when it is OK (or not judged yet): an NG
-// inspection's points carry their own beyond-MRD reason, so it is not asked again on top.
-const DELAY_COLS = delayCols(AND(ROW_BEYOND_MRD, ne(F('vendor_status'), K('NG'))))
+// Client, Dec 9 (final): the first inspection's strip keeps its delay / beyond-MRD reason and remark (why the first
+// inspection was late), NG or OK; the NG points and later rounds ask a remark only.
+const DELAY_COLS = delayCols(ROW_BEYOND_MRD)
 /**
  * Re-inspection: its target date is the round's latest correction timeline, so a target beyond MRD was already explained
  * on the NG points (their own reason for beyond MRD); the round asks only when no point explains it (inspected late).
@@ -346,10 +346,12 @@ const DELAY_COLS = delayCols(AND(ROW_BEYOND_MRD, ne(F('vendor_status'), K('NG'))
 // Client, Dec 8 (as OTOP): only the actual makes a delay. The re-inspection's date is the system's (the latest "Closed on"
 // of its points); until then an overdue point is asked on the point itself, never again on the round.
 const REINSP_LATE = AND(filled(F('target_date')), filled(F('vendor_date')), gt(F('vendor_date'), F('target_date')))
-const REINSP_DELAY_COLS = delayCols(
-  AND(filled(MRD), filled(F('vendor_date')), gt(F('vendor_date'), MRD), OR(blank(F('target_date')), le(F('target_date'), MRD))),
-  AND(REINSP_LATE, OR(blank(MRD), le(F('vendor_date'), MRD)))
-)
+const REINSP_BEYOND = AND(filled(MRD), filled(F('vendor_date')), gt(F('vendor_date'), MRD), OR(blank(F('target_date')), le(F('target_date'), MRD)))
+const REINSP_DELAY = AND(REINSP_LATE, OR(blank(MRD), le(F('vendor_date'), MRD)))
+// Client, Dec 9: no reason dropdowns in the later rounds — a delay remark, or a beyond-MRD remark where that applies.
+const REINSP_DELAY_COLS: TableColumn[] = [
+  { key: 'remark', label: 'Delay remark', altLabel: { when: REINSP_BEYOND, label: 'Beyond MRD remark' }, type: 'longText', enteredBy: 'Vendor', showRule: OR(REINSP_DELAY, REINSP_BEYOND), requiredRule: OR(REINSP_DELAY, REINSP_BEYOND) }
+]
 /**
  * The vendor's re-inspection cells wait for MSIL: while a point of the round being re-inspected still has its action
  * plan (or closure) with the PIC or back with the vendor, nothing can be entered on its re-inspection.
@@ -422,11 +424,15 @@ const POINT_COLS: TableColumn[] = [
   ...INSP_LIVE.closureCols(),
   { key: 'date', label: 'Correction timeline', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   // On a carried point the vendor's text is a comment; the accepted plan stays (client, Dec 8).
-  { key: 'plan', label: 'Action plan', altLabel: { when: CARRIED, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
+  { key: 'plan', label: 'Action plan', altLabel: { when: CARRIED, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN,
+    tags: [
+      { when: AND(INSP_LIVE.REVISING, INSP_LIVE.OVERDUE), label: 'Timeline passed', tone: 'warning' },
+      { when: AND(INSP_LIVE.REVISING, OR(blank(F('pt_due')), le(TODAY, F('pt_due')))), label: 'Timeline revised', tone: 'accent' }
+    ] },
   // (No Action Status on the plan's row: the vendor closes the point on its row in the next round — client, Dec 8.)
-  // One reason after the plan, tagged with why: beyond MRD, timeline passed, timeline revised (client, Dec 9).
-  ...INSP_LIVE.changeCols({ when: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), tag: 'Beyond MRD' }),
-  { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
+  // Client, Dec 9 (final): no reason dropdown on the NG points — the beyond-MRD remark where it applies, and the vendor
+  // comment says why a timeline moved (tagged on it).
+  { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) , tags: [{ when: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), label: 'Beyond MRD', tone: 'danger' }] },
   // One decision column: on a point's action plan and timeline (a new point, or one not closed) or on its closure.
   pointDecisionCol(NEEDS_PLAN),
   { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
