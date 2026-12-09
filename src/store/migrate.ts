@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 176
+export const STORE_VERSION = 177
+// v177: points still being listed in a round can be added after the next round opened; copies follow their point by number, a deleted point takes its untouched copy
 // v176: re-inspection's MSIL date = the day the PIC last checked a closure of the round
 // v175: OTOP: Non-OTOP reason (multi-select) next to each point's breakup
 // v174: Part inspection as OTOP: the PIC's date and status open once the vendor's actual inspection date is in; carried copies follow the point

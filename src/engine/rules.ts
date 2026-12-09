@@ -1005,7 +1005,7 @@ export function carryRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>
   const tag = `${host.key}:${n}`
   if (items.some((r) => r._carry === tag)) return values
   // With join, an item already in round n + 1 (it joined) is not carried twice.
-  const already = (r: Record<string, any>) => !!c.join && items.some((x) => Number(x[c.roundColumn]) === n + 1 && c.keep.every((k) => x[k] === r[k]))
+  const already = (r: Record<string, any>) => !!c.join && items.some((x) => Number(x[c.roundColumn]) === n + 1 && (c.matchOn ?? c.keep).every((k) => x[k] === r[k]))
   const open = items.filter((r) => Number(r[c.roundColumn]) === n && (!c.when || rule(c.when, r)) && !already(r))
   const firstOf = (r: Record<string, any>, keys: string[]) => keys.map((k) => r[k]).find((v) => !isBlank(v))
   const copies = open.map((r) => ({
@@ -1118,7 +1118,7 @@ export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>,
     let items: Record<string, any>[] = Array.isArray(out[c.table]) ? out[c.table] : []
     const rule = rowRuleFor(def, out, extra)
     const firstOf = (r: Record<string, any>, keys: string[]) => keys.map((k) => r[k]).find((v) => !isBlank(v))
-    const same = (a: Record<string, any>, b: Record<string, any>) => c.keep.every((k) => a[k] === b[k])
+    const same = (a: Record<string, any>, b: Record<string, any>) => (c.matchOn ?? c.keep).every((k) => a[k] === b[k])
     let added: Record<string, any>[] = []
     if (c.join) {
       for (let k = 1; k <= hostRows.length; k++) {
@@ -1140,14 +1140,29 @@ export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>,
     if (added.length) items = [...items, ...added]
     // carry.sync / dropWhenSourceLeaves: each carried copy follows the item it came from (round k, same kept values).
     let synced = false
+    const tableDef = def.fields.find((f) => f.key === c.table)
+    const copied = new Set([...c.keep, ...(c.copy ?? []).map((m) => m.to), c.roundColumn, c.fromColumn ?? '', ...(c.sync ?? []).map((m) => m.to)])
+    const untouched = (r: Record<string, any>) => !(Array.isArray(r._log) && r._log.length > 0) && !(Number(r._stage) >= 0) &&
+      (tableDef?.columns ?? []).every((col) => copied.has(col.key) || col.enteredBy === 'System' || !!col.calc || !!col.autoFill || isBlank(r[col.key]))
     if (c.fromColumn && (c.sync?.length || c.dropWhenSourceLeaves)) {
       const sourceOf = (r: Record<string, any>) => items.find((x) => Number(x[c.roundColumn]) === Number(r[c.fromColumn!]) && x !== r && same(x, r))
       const dropped: Record<string, any>[] = []
       let next = items.flatMap((r) => {
         if (!r._carry || isBlank(r[c.fromColumn!])) return [r]
         const src = sourceOf(r)
-        if (!src) return [r]
-        if (c.dropWhenSourceLeaves && c.when && !rule(c.when, src)) { dropped.push(src); synced = true; return [] }
+        // The item was deleted from its round (e.g. a point the vendor was still listing): its copy goes too, unless
+        // someone has already worked on it (then it stays as the record).
+        if (!src) {
+          if (c.matchOn && !untouched(r)) return [r]
+          if (c.matchOn) { synced = true; return [] }
+          return [r]
+        }
+        if (c.dropWhenSourceLeaves && c.when && !rule(c.when, src)) {
+          // The note is for a plan MSIL had seen (sent back); a draft plan cleared before sending just takes its copy back.
+          if ((Array.isArray(src._log) && src._log.length > 0) || src._note) dropped.push(src)
+          synced = true
+          return []
+        }
         const upd = (c.sync ?? []).filter((m) => (r[m.to] ?? '') !== (src[m.from] ?? ''))
         if (!upd.length) return [r]
         synced = true

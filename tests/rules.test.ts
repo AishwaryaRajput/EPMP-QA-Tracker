@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 176)
+  assert.equal(STORE_VERSION, 177)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2574,4 +2574,21 @@ t('Client, Dec 9: the re-inspection\'s MSIL date is the day the PIC checked a cl
   const again = startReview(def, { ng_rows: [edited] }, { ng_rows: [edited] }, '2026-11-12T00:00:00Z').ng_rows[0]
   const last = again._log[again._log.length - 1]
   assert.deepEqual((last.changes ?? []).map((c: any) => c.column).sort(), ['Action plan', 'Correction timeline'].sort())
+})
+
+t('Client, Dec 9: points listed at the first inspection join the open next round as they become ready; one deleted takes its untouched copy; correcting an observation does not copy twice', async () => {
+  const { joinRows } = await import('../src/engine')
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const base = { inspection_applicability: 'Y', first_inspection: [{ vendor_status: 'NG' }], reinspection: [{}] }
+  const p1 = { round: 1, point_no: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'hole', plan: 'rework', date: '2026-12-20' }
+  const copy1 = { round: 2, point_no: 1, carried: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'hole', _carry: 'reinspection:1', _kept: ['point_no', 'raised_by', 'cat', 'obs'] }
+  const p2 = { round: 1, point_no: 2, raised_by: 'Vendor', cat: 'Material', obs: 'burr', plan: 'deburr', date: '2026-12-22' }
+  const r2 = (v: any) => joinRows(def, v, {}).ng_rows.filter((r: any) => r.round === 2).map((r: any) => r.point_no).sort()
+  assert.deepEqual(r2({ ...base, ng_rows: [p1, copy1, p2] }), [1, 2], 'point 2, added later in round 1, joins round 2')
+  assert.deepEqual(r2({ ...base, ng_rows: [p1, copy1] }), [1])
+  assert.deepEqual(r2({ ...base, ng_rows: [copy1, p2] }), [2], 'point 1 deleted: its untouched copy goes')
+  assert.deepEqual(r2({ ...base, ng_rows: [copy1 && { ...copy1, vendor_judgment: 'Closed' }, p2] }), [1, 2], 'a copy someone worked on stays')
+  const fixed = joinRows(def, { ...base, ng_rows: [{ ...p1, obs: 'hole pitch' }, copy1] }, {}).ng_rows
+  assert.equal(fixed.filter((r: any) => r.round === 2).length, 1, 'no second copy after correcting the observation')
+  assert.equal(fixed.find((r: any) => r.round === 2).obs, 'hole pitch', 'the copy follows the correction')
 })

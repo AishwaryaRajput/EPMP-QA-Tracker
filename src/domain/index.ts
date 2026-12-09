@@ -651,6 +651,11 @@ export interface FieldDefinition {
        */
       dropWhenSourceLeaves?: { note: string }
       /**
+       * The cells that identify an item across rounds (default: keep). E.g. ['point_no']: correcting a point's observation
+       * after its copy was made does not make a second copy; a copy whose item was deleted (never worked on) goes too.
+       */
+      matchOn?: string[]
+      /**
        * Each started row's `column` is the latest `from` of its round's items that meet `when` (e.g. the round's OTOP actual
        * end = the latest "Closed on" of its points), filled once every item of the round meets `when` or the carry
        * condition (closed, or moved on to the next round); `flag` is then set to "Yes" (the round is done).

@@ -43,6 +43,7 @@ import {
   loopsAwaitingFiller,
   sendBackDue,
   rowsToStart,
+  joinRows,
   openReviewLoops,
   pulledTableRows,
   rowsFromCount,
@@ -467,8 +468,12 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   useEffect(() => {
     if (currentPersona !== 'Vendor' || following || !editedRef.current || isNotApplicable(entry)) return
     const due = rowsToStart(activity, calculatedValues, extra)
-    if (!due.length) return
-    const key = JSON.stringify(due.map((f) => [f.key, Array.isArray(calculatedValues[f.key]) ? calculatedValues[f.key].length : 0]))
+    // … and when a point joins the open next round or leaves it (added, made ready, or deleted while still being listed).
+    const carried = activity.fields.map((f) => f.nextRow?.carry?.table).filter((t): t is string => !!t)
+    const joined = carried.length ? joinRows(activity, calculatedValues, extra) : calculatedValues
+    const moved = carried.filter((t) => (Array.isArray(joined[t]) ? joined[t].length : 0) !== (Array.isArray(calculatedValues[t]) ? calculatedValues[t].length : 0))
+    if (!due.length && !moved.length) return
+    const key = JSON.stringify([...due.map((f) => [f.key, Array.isArray(calculatedValues[f.key]) ? calculatedValues[f.key].length : 0]), ...moved.map((t) => [t, Array.isArray(joined[t]) ? joined[t].length : 0, Array.isArray(calculatedValues[t]) ? calculatedValues[t].length : 0])])
     if (autoStartKey.current === key) return
     const t = setTimeout(() => { autoStartKey.current = key; persist(localValues) }, 600)
     return () => clearTimeout(t)
@@ -1989,7 +1994,10 @@ function FormTab({
             .map((k) => ({ k, n: g - 1 - (k.groupOffset ?? 0) }))
             .filter(({ k, n }) => n >= 0 && rowsOf(k).length > n)
           const hasPoints = hostRows.some((r) => String(r?.[gcol] ?? '') === String(g))
-          const canAddHere = g === last && stamp === String(g)
+          // Client, Dec 9: while the person is still listing this round's points (one of theirs not sent yet), they can add
+          // more here although the next round has already opened (each joins it once its plan and date are in).
+          const listing = g < last && hostRows.some((r) => String(r?.[gcol] ?? '') === String(g) && !r?.carried && !r?._carry && host.rowReview && rowStage(r, host.rowReview) < 0 && !(Array.isArray(r?._log) && r._log.length > 0))
+          const canAddHere = (g === last && stamp === String(g)) || listing
           // An earlier round is done: its rows are a record (read-only). An approved form closes the last one too.
           const closed = g < last || entryState === 'Approved'
           // The table at the top of the card names it: its round titles ("{n}" = its row number), else its label (+ number).
@@ -2032,7 +2040,8 @@ function FormTab({
                   entryState,
                   allValues: localValues,
                   rowRule,
-                  newRow: () => newRowFor(host, currentPersona, calcValues ?? localValues),
+                  // A point added in an earlier round (still being listed) belongs to that round.
+                  newRow: () => ({ ...newRowFor(host, currentPersona, calcValues ?? localValues), [gcol]: g }),
                   onSendRow: sendRow(host),
                   onlyGroup: String(g),
                   hideAdd: !canAddHere,

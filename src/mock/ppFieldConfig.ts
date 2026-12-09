@@ -519,7 +519,7 @@ const PP11: PpFieldSpec[] = [
     // Withdrawn again (still empty) when the PIC sends a point of the round back.
     // Starting re-inspection n carries round n's open points into round n + 1 for their closure.
     // A new timeline accepted opens it; points given a new timeline later join it; its target = the latest of them.
-    nextRow: { when: REINSPECTION_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'ng_rows', roundColumn: 'round', when: INSP_LIVE.READY, keep: ['point_no', 'raised_by', 'cat', 'obs'], fromColumn: 'carried', copy: liveCopy('date'), join: true, hostTarget: { column: 'target_date', from: 'pt_due' }, ...INSP_LIVE.carryLive,
+    nextRow: { when: REINSPECTION_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'ng_rows', roundColumn: 'round', when: INSP_LIVE.READY, keep: ['point_no', 'raised_by', 'cat', 'obs'], matchOn: ['point_no'], fromColumn: 'carried', copy: liveCopy('date'), join: true, hostTarget: { column: 'target_date', from: 'pt_due' }, ...INSP_LIVE.carryLive,
       // Copies follow the point's category and observation if the vendor corrects them later (client, Dec 8, as OTOP).
       sync: [...INSP_LIVE.carryLive.sync, { to: 'cat', from: 'cat' }, { to: 'obs', from: 'obs' }],
       // The re-inspection's actual date is the system's: the latest "Closed on" of its points, once each is closed or moved on (client, Dec 8, as OTOP).
