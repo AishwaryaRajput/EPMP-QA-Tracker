@@ -207,7 +207,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     // (A decision that may be given early is not asked for while the row still waits for its filler.)
     if (si >= 0 && rv!.stages[si].decisionColumn === c.key) return decisionOpen(rv!, r, si) && !(rv!.stages[si].waitFor && !matches(rv!.stages[si].waitFor!, r))
     // A required cell, or the one action the row asks of this person (e.g. "Mark closed").
-    return isRequired(c, r, rowRule) || (c.type === 'dropdown' && c.options?.length === 1)
+    return isRequired(c, r, rowRule) || (c.type === 'dropdown' && c.options?.length === 1 && !c.optionalAction)
   }
   // The per-row Send button sits in the Status column when there is one, so it stays in view when the table scrolls sideways.
   const sendCol = Math.max(0, shown.findIndex((c) => c.key === field.rowStatus?.column))

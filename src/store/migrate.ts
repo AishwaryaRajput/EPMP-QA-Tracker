@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 178
+export const STORE_VERSION = 179
+// v179: "Revise timeline" before a point's date (reason, remark, new plan and date for MSIL's decision)
 // v178: an overdue point given a new plan and date is closed in the next round, not offered "Mark closed" in its old round
 // v177: points still being listed in a round can be added after the next round opened; copies follow their point by number, a deleted point takes its untouched copy
 // v176: re-inspection's MSIL date = the day the PIC last checked a closure of the round

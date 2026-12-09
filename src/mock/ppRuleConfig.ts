@@ -222,8 +222,14 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   const VENDOR_CLOSED = eq(F('vendor_judgment'), K('Closed'))
   /** A carried point past its date and not closed: a new plan and date are owed. */
   const OVERDUE = AND(CARRIED_ROW, ne(F('vendor_judgment'), K('Closed')), filled(F('pt_due')), gt(TODAY, F('pt_due')))
+  /**
+   * Client, Dec 9: before its date the vendor may ask to revise an open point's timeline ("Revise timeline"), with the
+   * reason and a remark; it then gives a new plan (vendor comment) and date, which MSIL accepts or sends back — as for an
+   * overdue point, only earlier.
+   */
+  const REVISING = AND(CARRIED_ROW, eq(F('revise'), K('Revise timeline')))
   /** The point needs (a new) plan and date. */
-  const NEEDS = OR(blank(F('carried')), eq(F('pic_judgment'), K('Reject')), OVERDUE)
+  const NEEDS = OR(blank(F('carried')), eq(F('pic_judgment'), K('Reject')), OVERDUE, REVISING)
   /** Sent to MSIL (awaiting or accepted), with its plan and date: ready for the next round. */
   // Client, Dec 8: one step after another — the next round opens as soon as the plan (or, after a closure left Open, the
   // vendor comment) and its date are in, not only once sent. A plan the PIC sent back counts only once it has changed.
@@ -237,7 +243,7 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   /** MSIL has decided the closure (Closed or Open): its cells stay as they were submitted. */
   const CLOSURE_DECIDED = filled(F('pic_judgment'))
   const CLOSURE_OWED = AND(CARRIED_ROW, blank(F('vendor_judgment')), ne(F(o.overdueKey), K('Yes')), filled(F('pt_due')), le(F('pt_due'), TODAY))
-  const STATUSES = ['Vendor closed', 'Vendor closed · plan pending', 'Closure rejected', 'Overdue', 'Due this week', 'Due', 'Closed on time', 'Closed late']
+  const STATUSES = ['Vendor closed', 'Vendor closed · plan pending', 'Closure rejected', 'Timeline revised', 'Revision requested', 'Overdue', 'Due this week', 'Due', 'Closed on time', 'Closed late']
   const statusCalc: CalcSpec = {
     rules: [
       { when: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Accept')), OR(blank(F('pt_first_due')), blank(F('closed_on')), le(F('closed_on'), F('pt_first_due')))), value: val('Closed on time') },
@@ -245,6 +251,8 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
       { when: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))), value: val('Closure rejected') },
       { when: AND(CARRIED_ROW, VENDOR_CLOSED, ne(F('plan_ok'), K('Accept'))), value: val('Vendor closed · plan pending') },
       { when: AND(CARRIED_ROW, VENDOR_CLOSED), value: val('Vendor closed') },
+      { when: AND(REVISING, eq(F('pic_decision'), K('Accept'))), value: val('Timeline revised') },
+      { when: REVISING, value: val('Revision requested') },
       { when: OVERDUE, value: val('Overdue') },
       { when: AND(CARRIED_ROW, filled(F('pt_due')), le(F('pt_due'), OFFSET(TODAY, 7))), value: val('Due this week') },
       { when: CARRIED_ROW, value: val('Due') }
@@ -253,7 +261,7 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   }
   const ROW_STATUS = {
     column: 'pt_status',
-    tones: { 'Vendor closed': 'accent', 'Vendor closed · plan pending': 'warning', 'Closure rejected': 'danger', Overdue: 'danger', 'Due this week': 'warning', Due: 'neutral', 'Closed on time': 'success', 'Closed late': 'danger' } as Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>,
+    tones: { 'Vendor closed': 'accent', 'Vendor closed · plan pending': 'warning', 'Closure rejected': 'danger', 'Timeline revised': 'accent', 'Revision requested': 'warning', Overdue: 'danger', 'Due this week': 'warning', Due: 'neutral', 'Closed on time': 'success', 'Closed late': 'danger' } as Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>,
     onTime: 'Closed on time',
     late: 'Closed late'
   }
@@ -268,10 +276,17 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     // Locked once submitted (client, Dec 8): a closure MSIL has decided (even left Open) is never edited again.
     // … and not offered once the point has moved on (client, Dec 9): past its date the vendor gave the reason for delay with
     // a new plan (vendor comment) and date, so its closure is given in the next round, not here.
-    { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: CARRIED_ROW, lockRule: OR(CLOSURE_DECIDED, AND(blank(F('vendor_judgment')), OVERDUE, filled(F(o.plan)), filled(F(o.date)))), lockMessage: 'Moved on: closed in the next round.' },
+    { key: 'vendor_judgment', label: 'Vendor judgment', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: CARRIED_ROW, lockRule: OR(CLOSURE_DECIDED, AND(blank(F('vendor_judgment')), REVISING), AND(blank(F('vendor_judgment')), OVERDUE, filled(F(o.plan)), filled(F(o.date)))), lockMessage: 'Moved on: closed in the next round, or the timeline is being revised.' },
     { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
     { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
     ...closureCols().filter((c) => c.key === 'late_reason').map((c) => ({ ...c, lockRule: CLOSURE_DECIDED })),
+    // Revise the timeline before its date (client, Dec 9): offered on an open point not closed, not overdue, not decided;
+    // then the reason and a remark, and (below) the new plan (vendor comment) and date for MSIL's decision.
+    { key: 'revise', label: 'Timeline revision', type: 'dropdown', options: ['Revise timeline'], enteredBy: 'Vendor', optionalAction: true,
+      showRule: AND(CARRIED_ROW, OR(filled(F('revise')), AND(blank(F('vendor_judgment')), blank(F('pic_judgment')), ne(F(o.overdueKey), K('Yes'))))),
+      lockRule: OR(CLOSURE_DECIDED, filled(F('vendor_judgment')), AND(filled(F('revise')), ge(F('_stage'), K(0)))) },
+    { key: 'revise_reason', label: 'Reason for revision', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: REVISING, requiredRule: REVISING, lockRule: AND(REVISING, ge(F('_stage'), K(0))) },
+    { key: 'revise_remark', label: 'Revision remark', type: 'longText', enteredBy: 'Vendor', showRule: REVISING, requiredRule: REVISING, lockRule: AND(REVISING, ge(F('_stage'), K(0))) },
     // The closure MSIL left open (the decision column then decides the new plan); a closed point shows it there.
     { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))) },
     // The day MSIL checked the closure (accepted or not), client Dec 9: the re-inspection's MSIL date.
@@ -289,7 +304,7 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   const stage = (): RowReview['stages'][number] => ({ ...pointStage(), waitFor: { column: 'decide_ok', equals: ['Yes'] }, waitNote: 'Decide the action plan of this point (previous round) first' })
   /** nextRow.carry settings: the copy follows its plan's decision; a rejected plan takes the copy (and any closure on it) back. */
   const carryLive = { sync: [{ to: 'plan_ok', from: 'pic_decision' }, { to: 'pt_plan', from: 'plan_src' }], dropWhenSourceLeaves: { note: 'Action plan rejected: the closure given in the next round is set aside; the point stays in this round.' } }
-  return { VENDOR_CLOSED, OVERDUE, NEEDS, READY, CLOSURE_OWED, STATUSES, statusCalc, ROW_STATUS, closureCols: closureColsLive, stage, carryLive }
+  return { VENDOR_CLOSED, OVERDUE, REVISING, NEEDS, READY, CLOSURE_OWED, STATUSES, statusCalc, ROW_STATUS, closureCols: closureColsLive, stage, carryLive }
 }
 export const pointCols = (nextNoField: string): TableColumn[] => [
   { key: 'point_no', label: '#', type: 'number', enteredBy: 'System', autoFill: { from: 'field', key: nextNoField } },

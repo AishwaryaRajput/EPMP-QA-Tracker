@@ -43,6 +43,8 @@ export interface TableColumn {
    */
   openInEarlierRows?: boolean
   /** Form layout: a long text that takes half the width, so the next cell sits beside it (e.g. an action plan and its target date). */
+  /** A one-choice action that is offered but never owed (e.g. "Revise timeline"): not marked as needing input. */
+  optionalAction?: boolean
   halfWidth?: boolean
   /** Form layout: starts a new line (with halfWidth, the next cell sits beside it, e.g. a plan and its target date). */
   startRow?: boolean
