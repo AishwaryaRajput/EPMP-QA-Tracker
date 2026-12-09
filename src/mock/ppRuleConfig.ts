@@ -285,8 +285,6 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     { key: 'revise', label: 'Timeline revision', type: 'dropdown', options: ['Revise timeline'], enteredBy: 'Vendor', optionalAction: true,
       showRule: AND(CARRIED_ROW, OR(filled(F('revise')), AND(blank(F('vendor_judgment')), blank(F('pic_judgment')), ne(F(o.overdueKey), K('Yes'))))),
       lockRule: OR(CLOSURE_DECIDED, filled(F('vendor_judgment')), AND(filled(F('revise')), ge(F('_stage'), K(0)))) },
-    { key: 'revise_reason', label: 'Reason for revision', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: REVISING, requiredRule: REVISING, lockRule: AND(REVISING, ge(F('_stage'), K(0))) },
-    { key: 'revise_remark', label: 'Revision remark', type: 'longText', enteredBy: 'Vendor', showRule: REVISING, requiredRule: REVISING, lockRule: AND(REVISING, ge(F('_stage'), K(0))) },
     // The closure MSIL left open (the decision column then decides the new plan); a closed point shows it there.
     { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))) },
     // The day MSIL checked the closure (accepted or not), client Dec 9: the re-inspection's MSIL date.
@@ -304,7 +302,20 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   const stage = (): RowReview['stages'][number] => ({ ...pointStage(), waitFor: { column: 'decide_ok', equals: ['Yes'] }, waitNote: 'Decide the action plan of this point (previous round) first' })
   /** nextRow.carry settings: the copy follows its plan's decision; a rejected plan takes the copy (and any closure on it) back. */
   const carryLive = { sync: [{ to: 'plan_ok', from: 'pic_decision' }, { to: 'pt_plan', from: 'plan_src' }], dropWhenSourceLeaves: { note: 'Action plan rejected: the closure given in the next round is set aside; the point stays in this round.' } }
-  return { VENDOR_CLOSED, OVERDUE, REVISING, NEEDS, READY, CLOSURE_OWED, STATUSES, statusCalc, ROW_STATUS, closureCols: closureColsLive, stage, carryLive }
+  /**
+   * Why the point's date moves (client, Dec 9): ONE reason dropdown, whether its date passed, the vendor revises it, or
+   * (`alsoWhen`, e.g. a new timeline beyond MRD) another case asks for a reason; and one remark for the date change
+   * (overdue or revised). A beyond-MRD remark, where there is one, stays separate.
+   */
+  const changeCols = (overdueLabel: string, alsoWhen?: ConditionNode): TableColumn[] => {
+    const moved = OR(OVERDUE, REVISING)
+    const asked = alsoWhen ? OR(moved, alsoWhen) : moved
+    return [
+      { key: 'overdue_reason', label: overdueLabel, altLabel: { when: REVISING, label: 'Reason for revision' }, type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: asked, requiredRule: asked },
+      { key: 'revise_remark', label: 'Delay remark', altLabel: { when: REVISING, label: 'Revision remark' }, type: 'longText', enteredBy: 'Vendor', showRule: moved, requiredRule: moved }
+    ]
+  }
+  return { VENDOR_CLOSED, OVERDUE, REVISING, NEEDS, READY, changeCols, CLOSURE_OWED, STATUSES, statusCalc, ROW_STATUS, closureCols: closureColsLive, stage, carryLive }
 }
 export const pointCols = (nextNoField: string): TableColumn[] => [
   { key: 'point_no', label: '#', type: 'number', enteredBy: 'System', autoFill: { from: 'field', key: nextNoField } },
@@ -761,7 +772,6 @@ const OTOP_REVISED_STATUS_COLS: TableColumn[] = [
  */
 const OTOP_LIVE = livePoints({ plan: 'action_plan', date: 'revised_otop_date', overdueKey: 'otop_overdue_row' })
 const OTOP_VENDOR_CLOSED = OTOP_LIVE.VENDOR_CLOSED
-const OTOP_OVERDUE = OTOP_LIVE.OVERDUE
 const OTOP_NEEDS = OTOP_LIVE.NEEDS
 const OTOP_READY = OTOP_LIVE.READY
 const OTOP_CLOSURE_OWED = OTOP_LIVE.CLOSURE_OWED
@@ -885,7 +895,7 @@ const MPP1: PpFieldSpec[] = [
       { key: 'nonotop_reason', label: 'Non-OTOP reason', type: 'multiSelect', options: ['Process Maturation Delay', 'Software Readiness', 'Machine/Facility Delay'], required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       { key: 'detail', label: 'Non-OTOP details', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       ...otopClosureCols(),
-      { key: 'overdue_reason', label: 'Reason for delay (revised OTOP date passed)', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: OTOP_OVERDUE, requiredRule: OTOP_OVERDUE },
+      ...OTOP_LIVE.changeCols('Reason for delay (revised OTOP date passed)'),
       // On a carried point (closure left Open, or overdue) the vendor's text is a comment; the accepted plan stays (client, Dec 8).
       { key: 'action_plan', label: 'Action plan', altLabel: { when: CARRIED_ROW, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
       { key: 'revised_otop_date', label: 'Revised OTOP date', type: 'date', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },

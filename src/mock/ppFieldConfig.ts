@@ -417,12 +417,13 @@ const POINT_COLS: TableColumn[] = [
   { key: 'cat', label: 'NG category', type: 'dropdown', options: ['Appearance', 'Dimension', 'Material', 'Performance', 'Regulation'], required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   { key: 'obs', label: 'NG observation', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   ...INSP_LIVE.closureCols(),
-  { key: 'overdue_reason', label: 'Reason for delay (correction timeline passed)', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: INSP_LIVE.OVERDUE, requiredRule: INSP_LIVE.OVERDUE },
+  // One reason (correction timeline passed, or beyond MRD: "Reason for delay"; revised: "Reason for revision") and the
+  // remarks (client, Dec 9).
+  ...INSP_LIVE.changeCols('Reason for delay', AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD)),
   { key: 'date', label: 'Correction timeline', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   // On a carried point the vendor's text is a comment; the accepted plan stays (client, Dec 8).
   { key: 'plan', label: 'Action plan', altLabel: { when: CARRIED, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   // (No Action Status on the plan's row: the vendor closes the point on its row in the next round — client, Dec 8.)
-  { key: 'mrd_reason', label: 'Reason for beyond MRD', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) },
   // One decision column: on a point's action plan and timeline (a new point, or one not closed) or on its closure.
   pointDecisionCol(NEEDS_PLAN),

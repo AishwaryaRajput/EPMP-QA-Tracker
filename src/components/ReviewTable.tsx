@@ -286,7 +286,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     }
     if (editable && c.type === 'dropdown') {
       return (
-        <select value={v ?? ''} onChange={(e) => setRowCell(i, c.key, e.target.value)} aria-label={c.label} className="w-full h-8 text-xs px-2 rounded border border-slate-300 bg-white font-medium focus:ring-1 focus:ring-blue-500">
+        <select value={v ?? ''} onChange={(e) => setRowCell(i, c.key, e.target.value)} aria-label={labelOf(c, r)} className="w-full h-8 text-xs px-2 rounded border border-slate-300 bg-white font-medium focus:ring-1 focus:ring-blue-500">
           <option value="">Select…</option>
           {(c.options ?? []).map((o) => <option key={o} value={o}>{wordOf(c, r, o)}</option>)}
         </select>
