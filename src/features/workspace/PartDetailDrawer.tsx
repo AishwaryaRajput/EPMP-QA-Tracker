@@ -61,6 +61,7 @@ import {
   unchangedSinceSendBack,
   newRowFor,
   clearChangedDependents,
+  canSendRow,
   rowRuleFor,
   approveAllowed,
   fillAfterAcceptOpen,
@@ -541,6 +542,27 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const values = startReview(activity, localValues, entry?.values, undefined, { field: fieldKey, rows: rowIndexes })
     if (persist(values)) setLocalValues(values)
   }
+  /**
+   * Client, Dec 9: finished rows the filler has not sent yet (RowReview.sendEachRow), sent from the guide bar in one click
+   * instead of hunting for each row's "Send to MSIL".
+   */
+  const readyToSend = (() => {
+    if (following || isNotApplicable(entry)) return undefined
+    const rule = rowRuleFor(activity, calculatedValues, extra)
+    const per = reviewFields(activity).filter((f) => f.rowReview?.sendEachRow && f.enteredBy === currentPersona).map((f) => {
+      const rows: Array<Record<string, any>> = calculatedValues[f.key] ?? []
+      return { f, idx: rows.flatMap((r, i) => (canSendRow(f, r, currentPersona, entry?.validationState, rule) ? [i] : [])) }
+    }).filter((x) => x.idx.length)
+    const count = per.reduce((n, x) => n + x.idx.length, 0)
+    if (!count) return undefined
+    const to = per[0].f.rowReview?.outsideView?.reviewersAs ?? activity.outsideView?.reviewersAs ?? per[0].f.rowReview!.stages[0].role
+    return { count, noun: per[0].f.rowNoun ?? 'row', to, onSend: () => {
+      handOverToFiller()
+      let v = localValues
+      for (const x of per) v = startReview(activity, v, entry?.values, undefined, { field: x.f.key, rows: x.idx })
+      if (persist(v)) setLocalValues(v)
+    } }
+  })()
   /** Saves the form without the submit checks (used by the group-review panel). */
   function saveValuesOnly(values: Record<string, any>): boolean {
     return persist(values)
@@ -1112,7 +1134,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           )}
           {activeTab === 'form' && excelReport && <UploadReport summary={excelReport} onClose={() => setExcelReport(null)} />}
           {/* Where this person's input is needed, with a jump to each place (client, Dec 9: many points over many rounds). */}
-          {activeTab === 'form' && !isNa && <NeedsYouGuide />}
+          {activeTab === 'form' && !isNa && <NeedsYouGuide ready={readyToSend} />}
           {activeTab === 'form' && activity.deviation && actualBeyondMrd && currentPersona === devEnteredBy && !isNa && (
             <div className="mb-3 flex items-center gap-2 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-xs text-[#92400e]">
               <span className="mr-auto" data-testid="deviation-banner">

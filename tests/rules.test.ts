@@ -471,7 +471,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 188)
+  assert.equal(STORE_VERSION, 189)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1893,6 +1893,8 @@ t('Part inspection: a missed target within MRD asks a delay reason; past the MRD
   assert.equal(rule(c('reason').showRule!, beyond), false, 'never both')
   assert.equal(rule(c('mrd_reason').requiredRule!, beyond), true)
   assert.equal(rule(c('mrd_reason').showRule!, { target_date: '2026-10-10' }), true, 'not done and the MRD has passed')
+  // Client, Dec 9: an NG first inspection is explained on its points — no beyond-MRD reason / remark on top.
+  assert.deepEqual([rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'NG' }), rule(c('remark').requiredRule!, { ...beyond, vendor_status: 'NG' }), rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'OK' })], [false, false, true])
   // On an NG point: ONE reason dropdown (client, Dec 9) — asked for a timeline beyond MRD too; its remark separate.
   const ngc = (k: string) => pi.fields.find((f) => f.key === 'ng_rows')!.columns!.find((x) => x.key === k)!
   assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.columns!.some((x) => x.key === 'mrd_reason' || x.key === 'revise_reason'), false)

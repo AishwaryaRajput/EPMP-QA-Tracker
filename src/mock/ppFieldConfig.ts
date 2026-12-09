@@ -336,7 +336,9 @@ const delayCols = (beyond: ConditionNode, delay: ConditionNode = ROW_DELAY): Tab
   { key: 'mrd_reason', label: 'Reason for beyond MRD', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: beyond, requiredRule: beyond },
   { key: 'remark', label: 'Remark', type: 'longText', enteredBy: 'Vendor', showRule: OR(delay, beyond), requiredRule: OR(delay, beyond) }
 ]
-const DELAY_COLS = delayCols(ROW_BEYOND_MRD)
+// Client, Dec 9: on the first inspection, the reason for beyond MRD is asked only when it is OK (or not judged yet): an NG
+// inspection's points carry their own beyond-MRD reason, so it is not asked again on top.
+const DELAY_COLS = delayCols(AND(ROW_BEYOND_MRD, ne(F('vendor_status'), K('NG'))))
 /**
  * Re-inspection: its target date is the round's latest correction timeline, so a target beyond MRD was already explained
  * on the NG points (their own reason for beyond MRD); the round asks only when no point explains it (inspected late).
