@@ -285,7 +285,8 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     // Revise the timeline before its date (client, Dec 9): offered on an open point not closed, not overdue, not decided;
     // then the new date, the vendor comment (why) and the reason (tagged "Timeline revised") for MSIL's decision.
     { key: 'revise', label: 'Timeline revision', type: 'dropdown', options: ['Revise timeline'], optionLabels: { 'Revise timeline': 'Revise date' }, enteredBy: 'Vendor', optionalAction: true, shareCellWith: 'vendor_judgment',
-      showRule: AND(CARRIED_ROW, OR(filled(F('revise')), AND(blank(F('vendor_judgment')), blank(F('pic_judgment')), ne(F(o.overdueKey), K('Yes'))))),
+      // Client, Dec 9: only on a plan MSIL has accepted (a timeline to revise); Mark closed does not wait for it.
+      showRule: AND(CARRIED_ROW, OR(filled(F('revise')), AND(eq(F('plan_ok'), K('Accept')), blank(F('vendor_judgment')), blank(F('pic_judgment')), ne(F(o.overdueKey), K('Yes'))))),
       lockRule: OR(CLOSURE_DECIDED, filled(F('vendor_judgment')), AND(filled(F('revise')), ge(F('_stage'), K(0)))) },
     // The closure MSIL left open (the decision column then decides the new plan); a closed point shows it there.
     { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))) },

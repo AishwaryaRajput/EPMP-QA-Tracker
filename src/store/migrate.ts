@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 183
+export const STORE_VERSION = 184
+// v184: Revise date only on a plan MSIL accepted (inspection, OTOP)
 // v183: PPVT actions as inspection — MSIL accepts / sends back each plan (requirement with it), Closed or Revise date; next round per action closed
 // v182: one tagged "Reason" after the plan; no delay / revision remark; Revise date in the vendor action cell; no Sl on point tables
 // v181: PPVT — no MSIL PPVT in a round the vendor declares NG; C/M category after plan and date; capacity NG issue required; closure date

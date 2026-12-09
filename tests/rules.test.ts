@@ -467,7 +467,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 183)
+  assert.equal(STORE_VERSION, 184)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1899,6 +1899,10 @@ t('Part inspection: a missed target within MRD asks a delay reason; past the MRD
   const tags = (r: any) => ngc('overdue_reason').tags!.filter((tg) => rule(tg.when, r)).map((tg) => tg.label)
   assert.deepEqual(tags({ date: '2026-11-05' }), ['Beyond MRD'])
   assert.deepEqual(tags(revising), ['Timeline revised'])
+  // Client, Dec 9: Revise date only once MSIL has accepted the point's plan; Mark closed does not wait for it.
+  const pend = { carried: 1, pt_due: '2099-01-10' }
+  const rc = ngc('revise'), vj = ngc('vendor_judgment')
+  assert.deepEqual([rule(rc.showRule!, pend), rule(rc.showRule!, { ...pend, plan_ok: 'Accept' }), rule(vj.showRule!, pend)], [false, true, true])
   // "Revise date" sits in the vendor action cell, beside Mark closed.
   assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.columns!.find((x) => x.key === 'revise')!.shareCellWith, 'vendor_judgment')
   assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.hideRowNumber, true)
