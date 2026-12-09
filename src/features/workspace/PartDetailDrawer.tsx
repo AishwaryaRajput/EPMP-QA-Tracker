@@ -1671,6 +1671,31 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               </div>
             )
           })()}
+          {activeTab === 'form' && !isNa && currentPersona === 'Vendor' && reviewField && (() => {
+            // Client, Dec 9: the vendor's own summary of where its points stand (as the PIC's "awaiting your decision"):
+            // each point counted once, by its latest row (a point carried into later rounds is one point).
+            const rv = reviewField.rowReview!
+            const rows: Array<Record<string, any>> = calculatedValues[reviewField.key] ?? []
+            if (!rows.length) return null
+            const latest = new Map<string, Record<string, any>>()
+            rows.forEach((r, i) => latest.set(r.point_no !== undefined ? String(r.point_no) : `#${i}`, r))
+            let withYou = 0, withMsil = 0, closed = 0
+            for (const r of latest.values()) {
+              const st = rowStage(r, rv)
+              if (r.pic_judgment === 'Accept') closed++
+              else if (st >= 0 && st < rv.stages.length) withMsil++
+              else if (st >= rv.stages.length) closed++
+              else withYou++
+            }
+            const noun = (n: number) => `${n} ${reviewField.rowNoun ?? 'item'}${n === 1 ? '' : 's'}`
+            const to = outsideAs ?? 'MSIL'
+            return (
+              <div className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900" data-testid="vendor-summary">
+                <span className="font-semibold">Where your {reviewField.rowNoun ?? 'item'}s stand:</span>{' '}
+                {[withYou ? `${noun(withYou)} with you` : '', withMsil ? `${noun(withMsil)} with ${to} for decision` : '', closed ? `${noun(closed)} done` : ''].filter(Boolean).join(' · ') || 'nothing open'}.
+              </div>
+            )
+          })()}
           {activeTab === 'form' && !isNa && currentPersona !== 'Vendor' && reviewField && decisionInfo.awaiting.length > 0 && (
             // What waits for this reviewer now, in the words of the task in the header (client, Dec 8), not an older send-back.
             <div className="mb-3 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-xs text-[#1e3a8a]" data-testid="awaiting-you-banner">

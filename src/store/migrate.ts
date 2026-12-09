@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 189
+export const STORE_VERSION = 190
+// v190: OT rounds run as OTOP (livePoints)
 // v189: first inspection asks the beyond-MRD reason only when not NG; "Send to MSIL" in the guide bar
 // v188: an overdue point uses the same Revise date (tagged Timeline passed); nothing asked by itself
 // v187: a carried point waits for the vendor (no PIC decision) until it is closed or given a new plan and timeline

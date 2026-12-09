@@ -381,6 +381,12 @@ export function closureCalcs(o: {
   ]
 }
 
+/**
+ * Client, Dec 9: OT's rounds run as OTOP's (livePoints) — the next round opens as soon as the vendor sends a plan and
+ * date; the vendor marks a point closed or revises its date whatever MSIL has decided yet; MSIL decides the plan, then
+ * the closure.
+ */
+const OT_LIVE = livePoints({ plan: 'action_plan', date: 'target_date', overdueKey: 'ot_overdue_row' })
 const CURRENT_ROUND = eq(F('round'), F('current_round'))
 /** Every reason of the current round accepted, the latest actual not beyond MRD, and that round's revised OT target date not there yet. */
 // Also after an actual beyond MRD: the OT stays Non-OT, but its reasons still go round until MSIL closes each one.
@@ -468,9 +474,9 @@ const PP9: PpFieldSpec[] = [
   { k: 'reot_rows', l: 'Revised OT target date rows', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reot') },
   { k: 'non_ot_found', l: 'Revised OT target dates with Non-OT', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reot', OR(eq(F('system_status'), K('Non-OT')), eq(F('pic_status'), K('Non-OT')))) },
   // Round n + 1 starts with revised OT target date n; it holds the reasons carried from round n (closure) and new ones.
-  ...closureCalcs({ table: 'non_ot_rows', host: 'reot', p: '', plan: 'action_plan', date: 'target_date', round: CURRENT_ROUND, actual: 'actual_date' }).filter((s) => s.k !== 'host_rows' && s.k !== 'pic_waiting'),
+  ...closureCalcs({ table: 'non_ot_rows', host: 'reot', p: '', plan: 'action_plan', date: 'target_date', round: CURRENT_ROUND, actual: 'actual_date', needs: OT_LIVE.NEEDS, ready: OT_LIVE.READY, closureOwed: OT_LIVE.CLOSURE_OWED }).filter((s) => s.k !== 'host_rows' && s.k !== 'pic_waiting'),
   { k: 'host_rows', l: 'Checks done', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reot') },
-  { k: 'pic_points_waiting', l: 'Plans the vendor still owes', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('non_ot_rows', AND(NEEDS_PLAN_ROW, OR(blank(F('action_plan')), blank(F('target_date'))))) },
+  { k: 'pic_points_waiting', l: 'Plans the vendor still owes', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('non_ot_rows', AND(OT_LIVE.NEEDS, OR(blank(F('action_plan')), blank(F('target_date'))))) },
   { k: 'next_target', l: 'Next revised OT target date', t: 'date', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'max', sources: [{ table: 'non_ot_rows', column: 'target_date' }], where: AND(CURRENT_ROUND, ne(F('pic_judgment'), K('Accept'))) } } },
   // The latest round's Actual OT date (kept under its old key for the delay, deviation and dashboards).
   {
@@ -530,7 +536,7 @@ const PP9: PpFieldSpec[] = [
     frules: [{ when: needsDelayReason, action: 'show' }, { when: needsDelayReason, action: 'makeMandatory' }]
   },
   {
-    k: 'non_ot_rows', l: 'Non-OT rounds', t: 'table', by: 'Vendor', val: true, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'Non-OT reason', groupRowsBy: 'round', section: S5, vendor: true,
+    k: 'non_ot_rows', l: 'Non-OT rounds', t: 'table', by: 'Vendor', val: true, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'Non-OT reason', groupRowsBy: 'round', section: S5, vendor: true, hideRowNumber: true,
     cols: [
       { key: 'round', label: 'Round', type: 'number', enteredBy: 'System', autoFill: { from: 'field', key: 'current_round' } },
       ...pointCols('next_point_no'),
@@ -538,24 +544,23 @@ const PP9: PpFieldSpec[] = [
       { key: 'reason', label: 'Non-OT reason', type: 'dropdown', optionsFrom: 'non-ot-reasons', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       { key: 'remark', label: 'Remark', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED_ROW },
       // The action plan the point carries (the one MSIL accepted), shown on each later round — client, Dec 8.
-      ...closureCols().flatMap((c) => (c.key === 'vendor_closure' ? [{ key: 'pt_plan', label: 'Vendor action plan', type: 'longText', enteredBy: 'System', showRule: CARRIED_ROW } as TableColumn, c] : [c])),
-      { key: 'action_plan', label: 'Action plan', altLabel: { when: CARRIED_ROW, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
-      { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN_ROW, requiredRule: NEEDS_PLAN_ROW },
-      pointDecisionCol(NEEDS_PLAN_ROW),
+      ...OT_LIVE.closureCols(),
+      { key: 'action_plan', label: 'Action plan', altLabel: { when: CARRIED_ROW, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: OT_LIVE.NEEDS, requiredRule: OT_LIVE.NEEDS },
+      { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', showRule: OT_LIVE.NEEDS, requiredRule: OT_LIVE.NEEDS },
+      ...OT_LIVE.changeCols(),
+      pointDecisionCol(OT_LIVE.NEEDS),
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
     ],
-    rowStatus: POINT_ROW_STATUS,
+    rowStatus: OT_LIVE.ROW_STATUS,
     rowReview: {
-      stages: [
-        pointStage()
-      ],
+      stages: [OT_LIVE.stage()],
       // Accepted reasons lead to the revised OT target date, not to approval; the PIC adds reasons at any time.
       approveWhenClosed: false,
       reviewerAddsRows: true,
       sendEachRow: true,
       mustChangeOnResend: ['action_plan'],
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
-      fillerEditsWhilePending: true,
+      fillerEditsWhilePending: false,
       // The vendor's plan and target date close the round at once; the PIC objects only if he disagrees.
     },
     frules: [{ when: OR(IS_NON_OT, filled(F('non_ot_rows'))), action: 'show' }, { when: IS_NON_OT, action: 'makeMandatory' }]
@@ -567,7 +572,7 @@ const PP9: PpFieldSpec[] = [
     groupTitles: { first: 'OT check', next: 'OT check' },
     showUnderGroupsOf: 'non_ot_rows', groupOffset: 1,
     // Starting revised OT target date n carries round n's open reasons into round n + 1 for their closure.
-    nextRow: { when: REOT_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'non_ot_rows', roundColumn: 'round', when: READY_ROW('action_plan', 'target_date'), keep: ['point_no', 'raised_by', 'reason', 'remark'], fromColumn: 'carried', copy: [...liveCopy('target_date'), { to: 'pt_plan', from: ['pt_plan', 'action_plan'] }], join: true, hostTarget: { column: 'due_date', from: 'pt_due' } } },
+    nextRow: { when: REOT_DUE, keepWhile: gt(F('prev_round_ready'), K(0)), carry: { table: 'non_ot_rows', roundColumn: 'round', when: OT_LIVE.READY, keep: ['point_no', 'raised_by', 'reason', 'remark'], matchOn: ['point_no'], fromColumn: 'carried', copy: liveCopy('target_date'), join: true, hostTarget: { column: 'due_date', from: 'pt_due' }, ...OT_LIVE.carryLive } },
     // An earlier revised OT stays open until its actual date (and what else it asks) is in — needed to close that round.
     earlierRowsOpenUntilDone: true,
     cols: [
@@ -599,7 +604,8 @@ export const PP9_CONFIG: PpActivityConfig = {
       { label: 'Tool trial', planned: 'tool_trial_planned_date', actual: 'tool_trial_actual_date' },
       { label: 'OT', planned: 'ot_planned_date', actual: 'actual_ot_date' }
     ],
-    downstream: ['pp-11']
+    // Client, Dec 9: the part's OTOP is at risk too.
+    downstream: ['pp-11', 'mpp-1']
   },
   // OT status has its own Delay reason field, so the generic "Reason for delay" pop-up is off.
   delayPopup: false,
@@ -963,6 +969,13 @@ const MPP1: PpFieldSpec[] = [
 export const MPP1_CONFIG: PpActivityConfig = {
   name: 'OTOP status',
   fields: MPP1,
+  // Client, Dec 9: a late OTOP start puts its end at risk (as OT's tool steps); OT's late steps show here too (OT downstream).
+  cascade: {
+    steps: [
+      { label: 'OTOP start', planned: 'otop_planned_start_date', actual: 'otop_actual_start_date' },
+      { label: 'OTOP end', planned: 'otop_planned_end_date', actual: 'otop_actual_end_date' }
+    ]
+  },
   // The activity has its own delay reason.
   delayPopup: false,
   parameters: [

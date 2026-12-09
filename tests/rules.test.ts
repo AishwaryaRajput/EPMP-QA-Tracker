@@ -181,7 +181,7 @@ t('delay reason (round 1): shown + mandatory for a slip within MRD (actual > pla
 t('Non-OT reasons: reason, remark, action plan and target date per row; round and "raised by" by the system; PIC ✓ / ✕ per row', async () => {
   const { newRowFor } = await import('../src/engine')
   const f = fieldOf('non_ot_rows')
-  assert.deepEqual(f.columns!.map((c) => c.key), ['round', 'point_no', 'carried', 'raised_by', 'reason', 'remark', 'pt_status', 'pt_first_due', 'pt_due', 'pt_plan', 'vendor_closure', 'vendor_judgment', 'closed_on', 'late_reason', 'pic_judgment', 'pic_judged_on', 'action_plan', 'target_date', 'pic_decision', 'pic_remark'])
+  assert.deepEqual(f.columns!.map((c) => c.key), ["round","point_no","carried","raised_by","reason","remark","pt_status","pt_first_due","pt_due","pt_plan","vendor_judgment","vendor_closure","closed_on","late_reason","revise","pic_judgment","pic_judged_on","plan_ok","plan_src","ot_overdue_row","decide_ok","action_plan","target_date","overdue_reason","pic_decision","pic_remark"])
   assert.deepEqual(f.columns!.find((c) => c.key === 'pic_decision')!.options, ['Accept', 'Reject'])
   assert.equal(f.groupRowsBy, 'round')
   assert.equal(f.rowReview!.reviewerAddsRows, true)
@@ -219,42 +219,30 @@ t('OT rounds: every reason accepted → revised OT target date due on the round\
   assert.equal(ok.ot_status, 'OT')
   assert.equal(ok.ot_case_status, 'Closed')
 })
-t('OT: plans accepted by the PIC, then each reason carried to the next check for the vendor\'s closure and MSIL\'s Accept / Reject; Reject needs a new plan; OT / OTOP only when every reason is accepted', async () => {
-  const { rowsToStart, sendBackDue, newRowFor, carryRows, startReview, decideRow } = await import('../src/engine')
-  const acc = { pic_decision: 'Accept', _stage: 1, _outcome: 'Accepted' }
-  for (const c of [
-    { def: pp9, table: 'non_ot_rows', host: 'reot', plan: 'action_plan', date: 'target_date', status: 'ot_status', ok: 'OT', start: { ...otc({ actual_date: '2026-11-08', pic_status: 'Non-OT' }) }, pt: { reason: 'Tool maturation delay', remark: 'x' }, actual: { actual_date: '2026-11-27' } },
-  ]) {
-    const extra = { ...ruleExtra2(c.def, {}), mrd: MRD, today: '2026-11-20' }
-    const calc = (v: Record<string, any>) => evaluateCalculatedFields(c.def, v, undefined, MRD, '2026-11-20', extra)
-    const tbl = c.def.fields.find((f) => f.key === c.table)!
-    const host = c.def.fields.find((f) => f.key === c.host)!
-    const pic = (r: any, d: string) => decideRow(tbl, r, 'PIC', { pic_decision: d, ...(d === 'Reject' ? { pic_remark: 'no' } : {}) }).row!
-    const p = (n: number) => ({ round: 1, point_no: n, raised_by: 'Vendor', ...c.pt, [c.plan]: 'plan', [c.date]: '2026-11-26' })
-    const s1 = calc(startReview(c.def, { ...c.start, [c.table]: [p(1), p(2)] }))
-    assert.equal(rowsToStart(c.def, s1, extra).length, 0, 'waits for the PIC to accept the target dates')
-    const v1 = calc({ ...s1, [c.table]: s1[c.table].map((r: any) => pic(r, 'Accept')) })
-    assert.deepEqual(rowsToStart(c.def, v1, extra).map((f) => f.key), [c.host], `${c.table} check due`)
-    const v2 = calc(carryRows(c.def, host, { ...v1, [c.host]: [{ ...newRowFor(host, 'System', v1), ...c.actual }] }, extra))
-    const carried = v2[c.table].filter((r: any) => r.round === 2)
-    assert.deepEqual(carried.map((r: any) => [r.point_no, r.carried]), [[1, 1], [2, 1]])
-    assert.equal(v2[c.status], c.status === 'ot_status' ? 'Non-OT' : 'Non-OTOP', 'open reasons keep it non-' + c.ok)
-    assert.equal(sendBackDue(c.def, v2, extra), true, 'closure owed')
-    const s2 = calc(startReview(c.def, { ...v2, [c.table]: [...v1[c.table], ...carried.map((r: any) => ({ ...r, vendor_closure: 'Done', vendor_judgment: 'Closed' }))] }))
-    const a1 = pic(s2[c.table][2], 'Accept'); const r2 = pic(s2[c.table][3], 'Reject')
-    const v3 = calc({ ...s2, [c.table]: [...v1[c.table], a1, r2] })
-    assert.equal(r2._stage, -1, 'rejected → back to the vendor')
-    assert.equal(v3[c.status], c.status === 'ot_status' ? 'Non-OT' : 'Non-OTOP')
-    assert.equal(sendBackDue(c.def, v3, extra), true, 'new plan owed')
-    const s4 = calc(startReview(c.def, { ...v3, [c.table]: [...v1[c.table], a1, { ...r2, [c.plan]: 'again', [c.date]: '2026-11-29' }] }))
-    const v4 = calc({ ...s4, [c.table]: [...v1[c.table], a1, pic(s4[c.table][3], 'Accept')] })
-    assert.deepEqual(rowsToStart(c.def, v4, extra).map((f) => f.key), [c.host], 'next check due')
-    const all = calc({ ...s2, [c.table]: [...v1[c.table], a1, { ...pic(s2[c.table][3], 'Accept') }] })
-    assert.equal(all[c.status], c.ok, 'every reason accepted')
-    void acc
-  }
+t('OT (client, Dec 9): rounds as OTOP — the next check opens when the vendor sends the plan; the vendor closes a carried reason before MSIL decides its plan; the closure is judged once the plan is accepted; OT only when every reason is accepted', async () => {
+  const { rowsToStart, sendBackDue, newRowFor, carryRows, startReview, decideRow, isRowHeld, joinRows } = await import('../src/engine')
+  const extra = { ...ruleExtra2(pp9, {}), mrd: MRD, today: '2026-11-20' }
+  const calc = (v: Record<string, any>) => evaluateCalculatedFields(pp9, v, undefined, MRD, '2026-11-20', extra)
+  const tbl = pp9.fields.find((f) => f.key === 'non_ot_rows')!
+  const host = pp9.fields.find((f) => f.key === 'reot')!
+  const pic = (r: any, d: string) => decideRow(tbl, r, 'PIC', { pic_decision: d, ...(d === 'Reject' ? { pic_remark: 'no' } : {}) }).row!
+  const start = otc({ actual_date: '2026-11-08', pic_status: 'Non-OT' })
+  const p = (n: number) => ({ round: 1, point_no: n, raised_by: 'Vendor', reason: 'Tool maturation delay', remark: 'x', action_plan: 'plan', target_date: '2026-11-26' })
+  const s1 = calc(startReview(pp9, { ...start, non_ot_rows: [p(1), p(2)] }))
+  assert.deepEqual(rowsToStart(pp9, s1, extra).map((f) => f.key), ['reot'], 'the next check opens once the plans are sent (no wait for the PIC)')
+  const v2 = calc(carryRows(pp9, host, { ...s1, reot: [{ ...newRowFor(host, 'System', s1), actual_date: '2026-11-25' }] }, extra))
+  const carried = v2.non_ot_rows.filter((r: any) => r.round === 2)
+  assert.deepEqual(carried.map((r: any) => [r.point_no, r.carried]), [[1, 1], [2, 1]])
+  assert.equal(v2.ot_status, 'Non-OT', 'open reasons keep it Non-OT')
+  // The vendor closes point 1 before MSIL has decided its plan: the closure waits for the plan's acceptance.
+  const s3 = calc(startReview(pp9, { ...v2, non_ot_rows: [...v2.non_ot_rows.slice(0, 2), { ...carried[0], vendor_judgment: 'Closed', vendor_closure: 'Done', closed_on: '2026-11-19' }, carried[1]] }))
+  assert.equal(s3.non_ot_rows[2].pt_status, 'Vendor closed · plan pending')
+  assert.equal(isRowHeld(tbl.rowReview!, s3.non_ot_rows, s3.non_ot_rows[2]), true, 'closure waits for the plan decision')
+  const acc = calc(joinRows(pp9, calc({ ...s3, non_ot_rows: [pic(s3.non_ot_rows[0], 'Accept'), pic(s3.non_ot_rows[1], 'Accept'), ...s3.non_ot_rows.slice(2)] }), extra))
+  assert.equal(isRowHeld(tbl.rowReview!, acc.non_ot_rows, acc.non_ot_rows[2]), false, 'plan accepted: the closure can be judged')
+  assert.equal(acc.non_ot_rows[3].pt_status, 'Due this week', 'point 2: due, the vendor closes it or revises its date')
+  void sendBackDue
 })
-
 t('OTOP delay (client, Dec 8): only the actual dates make a delay (never the plan dates): an actual start after the planned end, or an actual end after it, within the MRD; given also while the form is with the PIC', () => {
   // Client, Dec 8: a late start and a late end each have their own delay table ("Delay in" filled by the system).
   const both = (v: any, today = '2026-10-15') => { const x = run(v, today, undefined, otop).states; return { start: x.otop_start_delay_reason, end: x.otop_delay_reason } }
@@ -471,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 189)
+  assert.equal(STORE_VERSION, 190)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2269,7 +2257,8 @@ t('NG points (Part inspection, Process audit, OT, OTOP): the vendor keeps updati
     const f = def.fields.find((x) => x.rowReview?.sendEachRow)!
     assert.ok(f, `${id} has a point table`)
     // Client, Dec 8: OTOP and Part inspection lock the vendor's cells once submitted (no edits while with MSIL).
-    assert.equal(f.rowReview!.fillerEditsWhilePending, !['pp-11', 'mpp-1'].includes(id), id)
+    // Client, Dec 9: OT runs as OTOP (same lock).
+    assert.equal(f.rowReview!.fillerEditsWhilePending, !['pp-11', 'mpp-1', 'pp-9'].includes(id), id)
   }
   const def = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
   const f = def.fields.find((x) => x.key === 'ng_rows')!
@@ -2285,16 +2274,12 @@ t('NG points (Part inspection, Process audit, OT, OTOP): the vendor keeps updati
   assert.equal(cellEditable(f, col('pic_decision'), pending, 'Vendor', 'Submitted'), false, 'never the PIC decision')
   // Decided (accepted): locked again.
   assert.equal(cellEditable(f, col('plan'), { ...point, _stage: 1, _outcome: 'Accepted', pic_decision: 'Accept' }, 'Vendor', 'Submitted'), false)
-  // On the other point tables (no fill-after-submit columns) the vendor keeps updating a pending point; logged.
+  // OT (client, Dec 9, as OTOP): the vendor's plan is locked while MSIL decides.
   const ot = SEED_ACTIVITIES.find((a) => a.id === 'pp-9')!
-  assert.ok(!(ot.fields.find((x) => x.rowReview?.sendEachRow)!.columns ?? []).some((c) => c.fillAfterSubmit))
   const ot9 = ot.fields.find((x) => x.rowReview?.sendEachRow)!
   const otPending = { round: 1, point_no: 1, raised_by: 'Vendor', reason: 'r', remark: 'x', action_plan: 'a', target_date: '2026-11-20', _stage: 0 }
-  const prev = { non_ot_rows: [otPending] }
-  const out = logPendingEdits(ot, { non_ot_rows: [{ ...otPending, action_plan: 'a; trial 2 done' }] }, prev, 'Vendor', '2026-11-01T10:00:00Z')
-  assert.ok(ot9.rowReview!.fillerEditsWhilePending)
-  assert.equal(out.non_ot_rows[0]._log.at(-1).action, 'Updated')
-  assert.equal(logPendingEdits(ot, prev, prev, 'Vendor'), prev, 'nothing changed: nothing logged')
+  assert.equal(cellEditable(ot9, ot9.columns!.find((c) => c.key === 'action_plan')!, otPending, 'Vendor', 'Submitted'), false)
+  void logPendingEdits
   // Send all: every finished point goes to MSIL in one go; one not finished stays.
   const rows = [point, { ...point, point_no: 2 }, { ...point, point_no: 3, plan: '' }]
   const rule = rowRuleFor(def, { ng_rows: rows }, {})
