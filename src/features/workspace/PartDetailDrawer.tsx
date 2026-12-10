@@ -64,7 +64,6 @@ import {
   liveHostDates,
   canSendRow,
   halfFilledRow,
-  pendingCounts,
   rowRuleFor,
   approveAllowed,
   fillAfterAcceptOpen,
@@ -1649,52 +1648,6 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               PIC <strong className="text-[var(--color-text)]">{currentPic.name ? picLabel(currentPic.name) : 'Unassigned'}</strong>
             </span>
           </div>
-          {/* Client, Dec 10: one full line under the part details: what waits for you (with a jump to it), and what waits
-              on the other side. The result (Part inspection NG / OK) stays the only tag in the title. */}
-          {reportField && !isNa && (() => {
-            const rows: Record<string, any>[] = Array.isArray(calculatedValues[reportField.key]) ? calculatedValues[reportField.key] : []
-            if (!rows.length) return null
-            const { mine, theirs } = pendingCounts(reportField, rows, currentPersona)
-            const other = currentPersona === reportField.enteredBy ? (reportField.rowReview?.outsideView?.reviewersAs ?? 'MSIL') : 'the vendor'
-            const words = (c: typeof mine) => [
-              c.reviews && `${c.reviews} to review`,
-              c.closures && `${c.closures} to close`,
-              c.plans && `${c.plans} action plan${c.plans === 1 ? '' : 's'} to give`
-            ].filter(Boolean).join(' · ')
-            const pts = (n: number) => `${n} NG point${n === 1 ? '' : 's'}`
-            const go = (side: 'mine' | 'theirs') => {
-              setActiveTab('form')
-              window.setTimeout(() => {
-                window.dispatchEvent(new CustomEvent('epmp:points-filter', { detail: side }))
-                // Round view (no point list): the first cell waiting for this person.
-                if (side === 'mine' && !document.querySelector('[data-testid="point-workspace"]')) {
-                  const el = document.querySelector<HTMLElement>('[data-needs-you]')
-                  if (el) jumpToNeedsYou(el)
-                }
-              }, 60)
-            }
-            return (
-              <div className="mt-2 flex flex-wrap items-stretch gap-2 text-[13px]" data-testid="pending-summary">
-                {mine.points > 0 ? (
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-amber-900">
-                    <span aria-hidden="true" className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-amber-500 text-[12px] font-bold text-white">!</span>
-                    <span><strong>Your action:</strong> {pts(mine.points)} ({words(mine)})</span>
-                    <button type="button" onClick={() => go('mine')} className="ml-auto rounded-md bg-[var(--color-primary)] px-3 py-1 text-[13px] font-semibold text-white hover:opacity-90" title={`Points ${mine.nos.map((n) => `#${n}`).join(', ')}`}>Go to them →</button>
-                  </div>
-                ) : (
-                  <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-800">
-                    <span aria-hidden="true">✓</span> Nothing waits for you on the NG points.
-                  </div>
-                )}
-                <button type="button" onClick={() => go('theirs')} disabled={!theirs.points}
-                  className="flex flex-none items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-white px-3 py-1.5 text-left text-slate-700 enabled:hover:border-[var(--color-primary)] disabled:cursor-default"
-                  title={theirs.points ? `Points ${theirs.nos.map((n) => `#${n}`).join(', ')}: show them` : ''}>
-                  <span className="text-[var(--color-muted)]">Waiting on {other}:</span>
-                  <strong className="font-semibold">{theirs.points ? `${pts(theirs.points)} (${words(theirs)})` : 'nothing'}</strong>
-                </button>
-              </div>
-            )
-          })()}
           {/* Bundling: a bundled part follows its main part (or has its own data); a main part lists its bundled parts. */}
           {mainNo && (
             <div className={`mt-1.5 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1 text-[11px] ${following ? 'border-[#bfdbfe] bg-secondary text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`} data-bundle-note>
