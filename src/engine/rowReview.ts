@@ -664,6 +664,27 @@ export function canSendRow(field: FieldDefinition, row: Row, persona: string, en
 }
 
 /**
+ * RowReview.sendEachRow: a row `persona` has started but not finished (client, Dec 10), e.g. a point marked Closed with
+ * no closure comment or date. Submitting it as it is would leave the reviewer nothing to decide on, so Submit waits for
+ * it. Returns what is missing on the first such row, or '' when there is none. A row nobody has touched yet (e.g. a
+ * point carried into this round) does not count.
+ */
+export function halfFilledRow(field: FieldDefinition, rows: Row[], persona: string, entryState: string | undefined, rule?: RowRule): string {
+  const rv = field.rowReview
+  if (!rv?.sendEachRow) return ''
+  for (const [i, row] of rows.entries()) {
+    if (rowStage(row, rv) >= 0) continue
+    const own = (field.columns ?? []).filter((c) => columnStage(rv, c.key) < 0 && c.enteredBy !== 'System' && !c.calc && !c.autoFill && cellOwner(field, c, row) === persona && cellEditable(field, c, row, persona, entryState, rule))
+    if (!own.some((c) => !isBlank(row[c.key]) && !(Array.isArray(row._kept) && row._kept.includes(c.key)))) continue
+    const miss = missingRequiredCells(field, [row], persona, entryState, rule)
+    if (!miss.length) continue
+    const what = miss[0].slice(miss[0].indexOf(': ') + 2)
+    return `${field.rowNoun ?? 'Row'} ${row.point_no ?? row._sl ?? i + 1}${row.round ? ` (round ${row.round})` : ''}: ${what} — finish it or clear it before you submit.`
+  }
+  return ''
+}
+
+/**
  * The whole form sent back to the Vendor (e.g. the category counts are wrong): every row not yet closed returns to the
  * Vendor with the reviewer's note, so the Vendor corrects it and submits again; closed rows stay closed.
  */

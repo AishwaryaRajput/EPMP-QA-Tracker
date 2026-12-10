@@ -739,6 +739,11 @@ export interface FieldDefinition {
   /** For a `table` field: rows are shown under a heading per value of this column (e.g. "Round 1", "Round 2"). */
   groupRowsBy?: string
   /**
+   * For a point table worked in rounds (rowReview + point_no): a read-only summary above the rounds (client, Dec 10):
+   * counts, quick filters, one line per point with what happened to it, and the recent activity. Changes nothing.
+   */
+  pointsSummary?: boolean
+  /**
    * For a `table` field: each row is shown inside a group of that table (e.g. a round), not on its own — row n in group
    * n + groupOffset, at the top of the group (e.g. the first inspection in round 1, re-inspection n in round n + 1).
    */

@@ -1892,11 +1892,15 @@ t('Part inspection: a missed target within MRD asks a delay reason; past the MRD
   assert.equal(rule(c('mrd_reason').showRule!, late), false)
   const beyond = { target_date: '2026-10-10', vendor_date: '2026-11-03' }
   assert.equal(rule(c('reason').showRule!, beyond), false, 'never both')
-  assert.equal(rule(c('mrd_reason').requiredRule!, beyond), true)
-  assert.equal(rule(c('mrd_reason').showRule!, { target_date: '2026-10-10' }), true, 'not done and the MRD has passed')
+  // Client, Dec 10: asked once the inspection is OK (an NG one is explained on its points), not before its status is given.
+  assert.equal(rule(c('mrd_reason').requiredRule!, { ...beyond, vendor_status: 'OK' }), true)
+  assert.equal(rule(c('mrd_reason').requiredRule!, beyond), false, 'no status yet: nothing to explain on the strip')
+  assert.equal(rule(c('mrd_reason').showRule!, { target_date: '2026-10-10', vendor_status: 'OK' }), true, 'not done and the MRD has passed')
   // Client, Dec 9: an NG first inspection is explained on its points — no beyond-MRD reason / remark on top.
-  // Client, Dec 9 (final): the first inspection's strip asks it, NG or OK.
-  assert.deepEqual([rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'NG' }), rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'OK' })], [true, true])
+  // Client, Dec 10: the first inspection's strip asks it only when the inspection is OK (explained once); an NG
+  // inspection is explained on each NG point instead.
+  assert.deepEqual([rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'NG' }), rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'OK' })], [false, true])
+  assert.equal(rule(c('mrd_reason').showRule!, { ...beyond, vendor_status: 'OK', msil_status: 'NG' }), false, 'the PIC found NG: explained on the points')
   // On an NG point: ONE reason dropdown (client, Dec 9) — asked for a timeline beyond MRD too; its remark separate.
   const ngc = (k: string) => pi.fields.find((f) => f.key === 'ng_rows')!.columns!.find((x) => x.key === k)!
   assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.columns!.some((x) => x.key === 'mrd_reason' || x.key === 'revise_reason'), false)
@@ -2034,7 +2038,12 @@ t('Part inspection: the vendor\'s NG keeps the case open until the PIC gives his
   const v = { inspection_applicability: 'Y', first_inspection: [{ vendor_date: '2026-09-01', vendor_status: 'NG' }], ng_rows: [{ round: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'x', date: '2026-09-10', plan: 'p', pic_decision: 'Accept', _stage: 1 }] }
   const out = evalAll2(def, v, { mrd: '2026-10-31', today: '2026-09-05' }).values
   assert.equal(out.case_status, 'Open')
-  assert.ok(!out.inspection_status)
+  // Client, Dec 10: the tag at the top is NG until everything is OK, also before the PIC has judged.
+  assert.equal(out.inspection_status, 'NG')
+  // … and the PIC's first-inspection status is NG by default once round 1 has an NG point (the PIC may change it).
+  assert.equal(out.first_inspection[0].msil_status, 'NG')
+  // Client, Dec 10: the PIC accepted a round 1 point, so its first-inspection date is filled (today), never left blank.
+  assert.equal(out.first_inspection[0].msil_date, '2026-09-05')
   const e: any = { id: 'x', activityId: 'pp-11', templateRowId: 'r', partNo: 'P', validationState: 'Approved', history: [], values: v }
   assert.equal(reopenStuckInspection(e).validationState, 'Submitted')
   assert.equal(reopenStuckInspection({ ...e, values: { ...v, first_inspection: [{ vendor_status: 'NG', msil_status: 'OK' }] } }).validationState, 'Approved')

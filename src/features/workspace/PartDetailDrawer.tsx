@@ -63,6 +63,7 @@ import {
   clearChangedDependents,
   liveHostDates,
   canSendRow,
+  halfFilledRow,
   rowRuleFor,
   approveAllowed,
   fillAfterAcceptOpen,
@@ -82,6 +83,7 @@ import { fmtDate, fieldVisibleToPersona, DEMO_TODAY, canMarkNotApplicable, canRe
 import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRenderer'
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
 import { SapRecordsLink } from '../../components/SapRecordsLink'
+import { PointsSummary } from '../../components/PointsSummary'
 import { NeedsYouGuide, jumpToNeedsYou } from '../../components/NeedsYouGuide'
 import { APP_TODAY } from '../../domain/today'
 import { NEEDS_YOU_CLS, OutsideViewContext } from '../../components/FieldExtras'
@@ -624,11 +626,23 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   // For this role's own Submit: loops it sends with the form (and loops already with the reviewer) do not hold it up.
   const submitLoopBlock = useMemo(() => openLoopMessage(activity, calculatedValues, extra, currentPersona, true), [activity, calculatedValues, extra, currentPersona])
   // The vendor adding to a form already with MSIL (staged dates): what it must give now (e.g. a delay reason) before it goes.
-  const vendorUpdateBlock = currentPersona === 'Vendor' && entry?.validationState === 'Submitted'
-    ? validateSave(activity, entry, localValues, part, extra, { persona: currentPersona, mandatory: true, fieldVisible: (f) => fieldVisibleToPersona(f, currentPersona) }).issues.find((i) => i.severity === 'block')?.message
+  // Client, Dec 10: a row started and not finished (e.g. a point marked Closed with no closure comment or date) holds up
+  // Submit, so nothing half-filled reaches the reviewer.
+  const halfFilled = useMemo(() => {
+    const rule = rowRuleFor(activity, calculatedValues, extra)
+    for (const f of reviewFields(activity)) {
+      if (conditionalState[f.key]?.visible === false) continue
+      const m = halfFilledRow(f, Array.isArray(calculatedValues[f.key]) ? calculatedValues[f.key] : [], currentPersona, entry?.validationState, rule)
+      if (m) return m
+    }
+    return ''
+  }, [activity, calculatedValues, extra, conditionalState, currentPersona, entry])
+  const vendorUpdateBlock = currentPersona === 'Vendor' && (entry?.validationState === 'Submitted' || reviewFields(activity).some((f) => f.rowReview?.sendEachRow))
+    ? (halfFilled || (entry?.validationState === 'Submitted' ? validateSave(activity, entry, localValues, part, extra, { persona: currentPersona, mandatory: true, fieldVisible: (f) => fieldVisibleToPersona(f, currentPersona) }).issues.find((i) => i.severity === 'block')?.message : undefined) || undefined)
     : undefined
   const submitBlockReason = useMemo(() => {
     if (submitLoopBlock) return submitLoopBlock
+    if (halfFilled) return halfFilled
     const blocking = ruleViolations.find((v) => v.severity === 'block' && !v.field)
     if (blocking) return blocking.message
     for (const f of reviewFields(activity)) {
@@ -657,7 +671,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       return anyOpen ? 'Nothing entered yet: fill your part of the form first.' : 'Nothing for you to fill yet: waiting for MSIL / system data.'
     }
     return null
-  }, [submitLoopBlock, activity, ruleViolations, conditionalState, localValues, currentPersona, entry, extra, part])
+  }, [submitLoopBlock, halfFilled, activity, ruleViolations, conditionalState, localValues, currentPersona, entry, extra, part])
   // Sum checks on a table's rows are shown as one line under that table (not in the box at the top).
   const tableOfRule = (ruleId?: string) => {
     const s = (activity.validationRules ?? []).find((r) => r.id === ruleId)?.scope
@@ -786,6 +800,30 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const objected = new Set(objections.rows)
     const next = rows.map((r, i) => (objected.has(i) ? objectToRow(reviewField, r, currentPersona, r).row ?? r : awaiting.has(i) ? decideRow(reviewField, r, currentPersona, r).row ?? r : r))
     const values = { ...localValues, [reviewField.key]: next }
+    if (!persist(values)) return
+    setLocalValues(values)
+    syncReviewState(values)
+  }
+
+  /**
+   * Client, Dec 10: the reviewer sends its decisions on a few rows now ("Send to Vendor" on a row, or "Send all" under a
+   * table), as the vendor sends its rows; the rows not chosen stay with the reviewer.
+   */
+  function sendDecisionsNow(fieldKey: string, rowIndexes: number[]) {
+    const f = reviewFields(activity).find((x) => x.key === fieldKey)
+    if (!f?.rowReview || !f.rowReview.stages.some((s) => s.role === currentPersona)) return
+    const rows: Array<Record<string, any>> = localValues[fieldKey] ?? []
+    const ready = new Set(decisionStatus(f, rows, currentPersona).decided.filter((i) => rowIndexes.includes(i)))
+    if (!ready.size) return
+    let error = ''
+    const next = rows.map((r, i) => {
+      if (!ready.has(i)) return r
+      const out = decideRow(f, r, currentPersona, r)
+      if (out.error) error ||= out.error
+      return out.row ?? r
+    })
+    if (error) { setStoreIssues([error]); return }
+    const values = { ...localValues, [fieldKey]: next }
     if (!persist(values)) return
     setLocalValues(values)
     syncReviewState(values)
@@ -1226,6 +1264,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               inGroupKeys={inGroupKeys}
               saveValues={saveValuesOnly}
               sendRows={isNa ? undefined : sendRowsNow}
+              sendDecisions={isNa ? undefined : sendDecisionsNow}
               tableIssues={tableIssues}
             />
           )}
@@ -2048,6 +2087,8 @@ interface FormTabProps {
   saveValues: (values: Record<string, any>) => boolean | void
   /** RowReview.sendEachRow: send one finished row of this table to its reviewer now. */
   sendRows?: (fieldKey: string, rowIndexes: number[]) => void
+  /** The reviewer sends its decisions on these rows of this table now. */
+  sendDecisions?: (fieldKey: string, rowIndexes: number[]) => void
   /** Sum-check messages per table, shown as one line under it. */
   tableIssues?: Record<string, string[]>
   /** The values with calculations applied (for cells the system fills on a new row, e.g. the current round). */
@@ -2075,6 +2116,7 @@ function FormTab({
   inGroupKeys,
   saveValues,
   sendRows,
+  sendDecisions,
   tableIssues = {},
   calcValues,
   following = false,
@@ -2117,6 +2159,8 @@ function FormTab({
     const pointsLabel = host.rowNoun ? `${host.rowNoun}s` : host.label
     return (
       <div className="space-y-3">
+        {/* Client, Dec 10: the read-only summary of every point across the rounds, for the PIC and the vendor. */}
+        {host.pointsSummary && host.rowReview && <PointsSummary field={host} rows={hostRows} persona={currentPersona} />}
         {Array.from({ length: last }, (_, i) => i + 1).map((g) => {
           const inside = kids
             .map((k) => ({ k, n: g - 1 - (k.groupOffset ?? 0) }))
@@ -2172,6 +2216,7 @@ function FormTab({
                   // A point added in an earlier round (still being listed) belongs to that round.
                   newRow: () => ({ ...newRowFor(host, currentPersona, calcValues ?? localValues), [gcol]: g }),
                   onSendRow: sendRow(host),
+                  onSendDecisions: sendDecisions && !following ? (idx: number[]) => sendDecisions(host.key, idx) : undefined,
                   onlyGroup: String(g),
                   hideAdd: !canAddHere,
                 })}
@@ -2473,6 +2518,7 @@ function FormTab({
                     onAddToGroup: addToGroup(field),
                     onDeleteRow: deleteRow(field),
                     onSendRow: sendRow(field),
+                    onSendDecisions: field.rowReview && sendDecisions && !following ? (idx: number[]) => sendDecisions(field.key, idx) : undefined,
                     newRow: () => newRowFor(field, currentPersona, calcValues ?? localValues),
                   })
                 : isEditable

@@ -12,7 +12,7 @@ import { showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
 import { jumpToNeedsYou } from './NeedsYouGuide'
 import type { FieldDefinition, RowLogEntry, TableColumn } from '../domain'
-import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, decisionOpen, earlyDecision, isRequired, unchangedSinceSendBack, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
+import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, decisionOpen, decisionStatus, earlyDecision, isRequired, unchangedSinceSendBack, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
 
 export function usesTableRules(field: FieldDefinition): boolean {
   return !!field.rowReview
@@ -44,6 +44,8 @@ interface Props {
   hideAdd?: boolean
   /** RowReview.sendEachRow: send this one row to its first reviewer now ("Send to MSIL"). */
   onSendRow?: (rowIndexes: number[]) => void
+  /** The reviewer sends its decisions on these rows now ("Send to Vendor", "Send all to Vendor"); the others wait. */
+  onSendDecisions?: (rowIndexes: number[]) => void
 }
 
 /** Chip colours of FieldDefinition.rowStatus tones. */
@@ -59,7 +61,7 @@ const PILL = 'inline-block px-2 py-0.5 rounded text-[11px] font-semibold'
 const INPUT = 'w-full h-8 text-xs px-2.5 rounded border border-slate-300 bg-white focus:ring-1 focus:ring-blue-500'
 const DASH = <span className="text-slate-400 font-mono">—</span>
 
-export function ReviewTable({ field, value, onChange, disabled, currentPersona = 'PIC', entryState, readOnly, rowRule, onAddToGroup, onDeleteRow, newRow, afterGroup, onlyGroup, hideAdd, onSendRow }: Props) {
+export function ReviewTable({ field, value, onChange, disabled, currentPersona = 'PIC', entryState, readOnly, rowRule, onAddToGroup, onDeleteRow, newRow, afterGroup, onlyGroup, hideAdd, onSendRow, onSendDecisions }: Props) {
   const persona = currentPersona
   const rows: Row[] = Array.isArray(value) ? value : []
   const rv = field.rowReview
@@ -123,6 +125,15 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
 
   // "Send all": the rows shown here (e.g. one round's points) that are finished and can go to the reviewer now.
   const sendable = !locked && onSendRow ? visibleItems.filter(({ row }) => canSendRow(field, row, persona, entryState, rowRule)).map(({ index }) => index) : []
+  // Client, Dec 10: the reviewer sends its decisions row by row too, as the vendor sends its rows ("Send to Vendor").
+  // A row is ready once it awaits this reviewer, holds a decision, and the decision's required cells are in.
+  const decisionReady = (r: Row) => {
+    if (!rv || locked || !onSendDecisions || held(r)) return false
+    const d = decisionStatus(field, [r], persona)
+    return d.decided.length === 1 && d.missing === ''
+  }
+  const decidable = visibleItems.filter(({ row }) => decisionReady(row)).map(({ index }) => index)
+  const decisionsTo = field.enteredBy ?? 'Vendor'
 
   // Columns for this persona: those visible on some row, plus the columns of the stage they decide at while rows await them.
   const shown: TableColumn[] = useMemo(() => {
@@ -178,8 +189,12 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     if (!st || st.decisionColumn !== c.key || locked || !onChange) return null
     const mine = visibleItems.filter(({ row }) => rowStage(row, rv!) === si && st.role === persona && !held(row))
     if (mine.length < 2) return null
-    const setAll = (o: string) => onChange(rows.map((r, i) => (mine.some((m) => m.index === i) ? { ...r, [c.key]: o } : r)))
     const all = (o: string) => mine.every(({ row }) => row[c.key] === o)
+    // Pressed again while every row holds it: every row is unselected (client, Dec 10), as one row's button does.
+    const setAll = (o: string) => {
+      const to = all(o) ? '' : o
+      onChange(rows.map((r, i) => (mine.some((m) => m.index === i) ? { ...r, [c.key]: to } : r)))
+    }
     // The rows' own words when they all read the same (e.g. every row a closure: "Closed all").
     const word = (o: string) => { const ws = new Set(mine.map(({ row }) => wordOf(c, row, o))); return ws.size === 1 ? [...ws][0] : o }
     return (
@@ -400,6 +415,12 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                           {cols.filter((x) => x.shareCellWith === c.key && (canFill(x, r) || columnVisible(field, x, r, persona, rowRule))).map((x) => (
                             <div key={x.key} className={`mt-1.5 first:mt-0 ${needsMe(x, r) ? `${NEEDS_YOU_CLS} -m-1 p-1` : ''}`} data-testid={`shared-${x.key}`}>{renderCell(x, r, i)}</div>
                           ))}
+                          {rv && columnStage(rv, c.key) >= 0 && rv.stages[columnStage(rv, c.key)].decisionColumn === c.key && decisionReady(r) && (
+                            // Decided: this one goes to the vendor now, the rest stay with the reviewer.
+                            <button type="button" onClick={() => onSendDecisions!([i])} className="mt-1.5 block whitespace-nowrap rounded border border-[var(--color-primary)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-primary)] hover:bg-blue-50" data-testid="send-decision" aria-label={`Send ${noun} ${r.point_no ?? r._sl ?? i + 1} to ${decisionsTo}`}>
+                              Send to {decisionsTo}
+                            </button>
+                          )}
                           {ci === 0 && noteForReviewer && (
                             <div className="mt-1 text-[11px] text-amber-700">Returned by {r._note.by}: {r._note.text}</div>
                           )}
@@ -434,8 +455,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                       {showTrail && (
                         <td className="px-3 py-2 align-top">
                           {trailOf(r).length > 0 ? (
-                            // Latest change first; the earlier to and fro behind "+ n more".
-                            <LatestFirst items={trailOf(r)} className="space-y-1 text-[11px] text-slate-600" testId="row-trail" render={(l) => (typeof l === 'string' ? l : <TrailEntry e={l} />)} />
+                            // Latest change first, one line each (client, Dec 10: two lines); the rest and the changed cells behind "Show more".
+                            <LatestFirst items={trailOf(r)} className="space-y-1 text-[11px] text-slate-600" testId="row-trail" hasDetail={(l) => typeof l !== 'string' && (!!l.changes?.length || !!l.text)} render={(l, _i, open) => (typeof l === 'string' ? l : <TrailEntry e={l} full={open} />)} />
                           ) : DASH}
                         </td>
                       )}
@@ -472,7 +493,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       {deleted && (
         <div role="status" className="border-t border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">{deleted}</div>
       )}
-      {(canAddRows || sendable.length > 1) && (
+      {(canAddRows || sendable.length > 1 || decidable.length > 1) && (
         <div className="flex items-center gap-3 border-t border-[var(--color-border)] px-3 py-2">
           {/* Client, Dec 9: a mandatory table with no row yet marks its "+ Add" as the next step (FieldDefinition.addOwed). */}
           {canAddRows && (
@@ -486,15 +507,29 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
               Send all to {sendTo} ({sendable.length})
             </button>
           )}
+          {decidable.length > 1 && (
+            // Every decided row shown here goes to the vendor at once; undecided rows stay with the reviewer.
+            <button type="button" onClick={() => onSendDecisions!(decidable)} className="ml-auto whitespace-nowrap rounded border border-[var(--color-primary)] bg-[var(--color-primary)] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90" data-testid="send-all-decisions" title={`Send every decided ${noun} below to ${decisionsTo}`}>
+              Send all to {decisionsTo} ({decidable.length})
+            </button>
+          )}
         </div>
       )}
     </div>
   )
 }
 
-/** One history entry: date and time, who, what (with the comment), and the cells that changed. */
-function TrailEntry({ e }: { e: RowLogEntry }) {
+/** One history entry: date and time, who, what (with the comment), and the cells that changed (`full`; else one line). */
+function TrailEntry({ e, full = true }: { e: RowLogEntry; full?: boolean }) {
   const when = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(e.at) ? `${showDate(e.at.slice(0, 10))}, ${new Date(e.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : e.at
+  if (!full) {
+    const line = `${when} · ${e.by} · ${e.action}${e.text ? ` – “${e.text}”` : ''}`
+    return (
+      <div className="max-w-[220px] truncate" title={line}>
+        <span className="text-slate-400">{when}</span> · <span className="font-semibold text-slate-700">{e.by}</span> · {e.action}{e.text && <span> – “{e.text}”</span>}
+      </div>
+    )
+  }
   return (
     <div>
       <span className="text-slate-400">{when}</span> · <span className="font-semibold text-slate-700">{e.by}</span> · {e.action}

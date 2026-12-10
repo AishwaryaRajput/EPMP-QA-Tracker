@@ -65,6 +65,8 @@ export interface PpFieldSpec {
   lockOnceSubmitted?: boolean
   /** Table: rows under a heading per value of this column (FieldDefinition.groupRowsBy). */
   groupRowsBy?: string
+  /** Table: the read-only points summary above its rounds (FieldDefinition.pointsSummary). */
+  pointsSummary?: boolean
   /** Table: rows shown inside the groups of that table (FieldDefinition.showUnderGroupsOf / groupOffset). */
   showUnderGroupsOf?: string
   groupOffset?: number
@@ -338,9 +340,10 @@ const delayCols = (beyond: ConditionNode, delay: ConditionNode = ROW_DELAY): Tab
   { key: 'mrd_reason', label: 'Reason for beyond MRD', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: beyond, requiredRule: beyond },
   { key: 'remark', label: 'Remark', type: 'longText', enteredBy: 'Vendor', showRule: OR(delay, beyond), requiredRule: OR(delay, beyond) }
 ]
-// Client, Dec 9 (final): the first inspection's strip keeps its delay / beyond-MRD reason and remark (why the first
-// inspection was late), NG or OK; the NG points and later rounds ask a remark only.
-const DELAY_COLS = delayCols(ROW_BEYOND_MRD)
+// Client, Dec 10: the first inspection's strip asks the beyond-MRD reason and remark only when the inspection is OK
+// (explained once). When it is NG, every NG point explains its own beyond-MRD timeline, so the strip does not ask.
+const STRIP_OK = AND(eq(F('vendor_status'), K('OK')), ne(F('msil_status'), K('NG')))
+const DELAY_COLS = delayCols(AND(ROW_BEYOND_MRD, STRIP_OK))
 /**
  * Re-inspection: its target date is the round's latest correction timeline, so a target beyond MRD was already explained
  * on the NG points (their own reason for beyond MRD); the round asks only when no point explains it (inspected late).
@@ -381,7 +384,9 @@ const FINAL_STATUS: CalcSpec = {
     // OK: every point closed (none still being decided in any round) and every re-inspection done (its date and evidence).
     { when: AND(gt(F('reinspection_rows'), K(0)), gt(F('round_points'), K(0)), eq(F('round_unclosed'), K(0)), eq(F('pending_any'), K(0)), eq(F('host_missing'), K(0))), value: val('OK') },
     { when: gt(F('reinspection_rows'), K(0)), value: val('NG') },
-    { when: filled(F('first_inspection.msil_status')), value: { kind: 'operand', operand: F('first_inspection.msil_status') } }
+    { when: filled(F('first_inspection.msil_status')), value: { kind: 'operand', operand: F('first_inspection.msil_status') } },
+    // Client, Dec 10: the tag is NG until everything is OK, also while the PIC has not judged the vendor's NG yet.
+    { when: VENDOR_FIRST_NG, value: val('NG') }
   ],
   else: val('')
 }
@@ -462,10 +467,19 @@ const PP11: PpFieldSpec[] = [
       { key: 'vendor_date', label: 'Vendor', group: 'Actual inspection date', type: 'date', enteredBy: 'Vendor', required: true },
       // The PIC's date and status open once the vendor's actual inspection date is in (client, Dec 8, as OTOP), unless already given.
       // Client, Dec 9: owed by the PIC (and marked) once the vendor has given its date.
-      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual inspection date', type: 'date', enteredBy: 'PIC', requiredRule: OR(filled(F('msil_status')), filled(F('vendor_date'))), lockRule: AND(blank(F('vendor_date')), blank(F('msil_date'))), lockMessage: 'Opens once the vendor gives the actual inspection date.' },
+      // Client, Dec 10: never left blank — filled by the system with the day the PIC first judges round 1 (its OK / NG, an
+      // NG point it raises, or a decision on a vendor's point); the PIC may change it, also once round 2 has opened.
+      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual inspection date', type: 'date', enteredBy: 'PIC', requiredRule: OR(filled(F('msil_status')), filled(F('vendor_date'))), lockRule: AND(blank(F('vendor_date')), blank(F('msil_date'))), lockMessage: 'Opens once the vendor gives the actual inspection date.',
+        // (Its NG by default is the system's, not a judgment: only an OK, or NG with no point yet, is the PIC's own.)
+        stampDateWhen: OR(filled(F('msil_date')), AND(filled(F('msil_status')), ne(F('msil_status'), F('pic_ng_default'))), gt(F('pic_round1_acts'), K(0))), reopenWhen: filled(F('vendor_date')), openInEarlierRows: true },
       { key: 'ecn', label: 'ECN against which the part was checked', type: 'text', enteredBy: 'Vendor', required: true },
       { key: 'vendor_status', label: 'Vendor', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'Vendor', required: true },
-      { key: 'msil_status', label: 'PIC (MSIL)', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'PIC', requiredRule: OR(filled(F('msil_date')), filled(F('vendor_date'))), lockRule: AND(blank(F('vendor_date')), blank(F('msil_status'))), lockMessage: 'Opens once the vendor gives the actual inspection date.' },
+      // Client, Dec 10: NG by default as soon as round 1 has an NG point; it stays as the record of what the PIC found at
+      // the first inspection (it does not turn OK later: the tag at the top follows the rounds). The PIC may change it by
+      // hand at any time, also once round 2 has opened.
+      { key: 'msil_status', label: 'PIC (MSIL)', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'PIC', requiredRule: OR(filled(F('msil_date')), filled(F('vendor_date'))), lockRule: AND(blank(F('vendor_date')), blank(F('msil_status'))), lockMessage: 'Opens once the vendor gives the actual inspection date.', openInEarlierRows: true,
+        stampDateWhen: OR(filled(F('msil_status')), gt(F('round1_points'), K(0))), stampFrom: 'pic_ng_default', reopenWhen: filled(F('vendor_date')) },
+      { key: 'pic_ng_default', label: 'PIC status by default', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: gt(F('round1_points'), K(0)), value: val('NG') }], else: val('') } },
       // SAP's Y / N, shown as Yes / No.
       { key: 'evidence', label: 'Evidence in SAP', type: 'text', enteredBy: 'System', calc: { rules: [{ when: eq(F('evidence_attachment'), K('Y')), value: val('Yes') }, { when: eq(F('evidence_attachment'), K('N')), value: val('No') }], else: val('') } },
       // Evidence can also be uploaded in the first round; it is needed once the vendor has inspected and SAP has none.
@@ -498,12 +512,16 @@ const PP11: PpFieldSpec[] = [
   // The next re-inspection is due on the latest correction timeline of the current round.
   { k: 'next_target', l: 'Next re-inspection target date', t: 'date', by: 'System', src: 'calculated', hidden: true, calc: { rules: [], else: { kind: 'aggregate', fn: 'max', sources: [{ table: 'ng_rows', column: 'date' }], where: AND(CURRENT_ROUND, ne(F('pic_judgment'), K('Accept'))) } } },
   { k: 'reinspection_rows', l: 'Re-inspection rows', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('reinspection') },
+  // NG points listed in round 1: the PIC's first-inspection status is NG by default once there is one.
+  { k: 'round1_points', l: 'Round 1 NG points', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', eq(F('round'), K(1))) },
+  // Round 1 points the PIC has acted on (raised, or decided / is deciding): the day it does fills its first-inspection date.
+  { k: 'pic_round1_acts', l: 'Round 1 points the PIC acted on', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: count('ng_rows', AND(eq(F('round'), K(1)), OR(eq(F('raised_by'), K('PIC')), filled(F('pic_decision')), ge(F('_stage'), K(1))))) },
   // The PIC's judgment is final: the latest one is the inspection status; OK closes the case.
   { k: 'inspection_status', l: 'Inspection status (PIC)', t: 'dropdown', o: OK_NG, by: 'System', src: 'calculated', dash: true, list: true, hidden: true, calc: FINAL_STATUS },
   { k: 'case_status', l: 'Case status', t: 'dropdown', o: ['Open', 'Closed'], by: 'System', src: 'calculated', dash: true, list: true, hidden: true, calc: { rules: [{ when: eq(F('inspection_status'), K('OK')), value: val('Closed') }, { when: eq(F('inspection_status'), K('NG')), value: val('Open') }, { when: VENDOR_FIRST_NG, value: val('Open') }], else: val('') } },
   // (the vendor's NG keeps the case open until the PIC gives his own result, so accepted points lead to the re-inspection)
   {
-    k: 'ng_rows', l: 'Correction rounds', t: 'table', by: 'Vendor', val: true, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'NG point', groupRowsBy: 'round', hideRowNumber: true,
+    k: 'ng_rows', l: 'Correction rounds', t: 'table', by: 'Vendor', val: true, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'NG point', groupRowsBy: 'round', hideRowNumber: true, pointsSummary: true,
     cols: POINT_COLS,
     rowReview: {
       // MSIL accepts each plan and target date; on a carried point the vendor reports closed, its ✓ / ✕ closes it or not.
