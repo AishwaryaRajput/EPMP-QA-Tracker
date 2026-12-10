@@ -664,7 +664,7 @@ const MPP5: PpFieldSpec[] = [
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } },
       // Then the closure: once the vendor marks the action Closed (with remarks), the PIC approves or rejects it.
       { key: 'pic_closure_decision', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true, showRule: OR(eq(F('action_status'), K('Closed')), filled(F('pic_closure_decision'))) },
-      { key: 'pic_closure_remark', label: 'PIC closure remark', type: 'longText', enteredBy: 'PIC', showRule: OR(eq(F('pic_closure_decision'), K('Reject')), filled(F('pic_closure_remark'))), requiredWhen: { column: 'pic_closure_decision', equals: ['Reject'] } }
+      { key: 'pic_closure_remark', label: 'PIC closure remark', type: 'longText', enteredBy: 'PIC', showRule: OR(eq(F('pic_closure_decision'), K('Reject')), filled(F('pic_closure_remark'))), clearWhenChanged: ['pic_closure_decision'], requiredWhen: { column: 'pic_closure_decision', equals: ['Reject'] } }
     ],
     rowReview: {
       stages: [

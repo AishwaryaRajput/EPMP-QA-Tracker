@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 197)
+  assert.equal(STORE_VERSION, 198)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -681,6 +681,18 @@ t('Process audit (client, Dec 2): the PIC fills the audit; OK closes it without 
   assert.match(JSON.stringify(again.ng_observations[0]._log), /No evidence of the sensor/)
   const ok1 = decideRow(f, again.ng_observations[0], 'PIC', { pic_closure_decision: 'Accept' }).row!
   assert.deepEqual([ok1._stage, ok1._outcome, ok1.pic_closure_remark], [2, 'Accepted', undefined])
+  // Client #239: a rejection's remark left in the row (e.g. typed, then the form submitted instead of sent back) is not
+  // the closure remark once the PIC clicks Closed: switching the decision clears it, and an accept never keeps it.
+  const { clearChangedDependents } = await import('../src/engine')
+  const stale = { ...again.ng_observations[0], pic_closure_decision: 'Reject', pic_closure_remark: 'NG' }
+  const switched = (clearChangedDependents(f, [stale], [{ ...stale, pic_closure_decision: 'Accept' }]) as any[])[0]
+  assert.deepEqual([switched.pic_closure_decision, switched.pic_closure_remark], ['Accept', undefined])
+  const rej = decideRow(f, again.ng_observations[0], 'PIC', { pic_closure_decision: 'Reject', pic_closure_remark: 'NG' }).row!
+  const reClosed = submitLateCells(a, { ...again, ng_observations: [{ ...rej, action_status: 'Closed', closure_remarks: 'Done now' }, again.ng_observations[1]] }, 'Vendor', '2026-11-22T08:00:00Z', rule).ng_observations[0]
+  const leftover = decideRow(f, { ...reClosed, pic_closure_remark: 'NG' }, 'PIC', { pic_closure_decision: 'Accept' }).row!
+  assert.deepEqual([leftover._outcome, leftover.pic_closure_remark], ['Accepted', undefined])
+  const ownWords = decideRow(f, reClosed, 'PIC', { pic_closure_decision: 'Accept', pic_closure_remark: 'Verified on line' }).row!
+  assert.equal(ownWords.pic_closure_remark, 'Verified on line', 'a remark the PIC writes now is kept')
   // Observation 2: the vendor fixes the plan and closes it; the PIC approves the plan, then the closure.
   const re2 = startReview(a, { ...v3, ng_observations: [ok1, { ...v3.ng_observations[1], action_plan: 'Revised plan (client, Dec 8: a plan sent back must change)', target_date: '2026-11-22', action_status: 'Closed', closure_remarks: 'Done' }] }, v3, '2026-11-21T09:00:00Z')
   const p2 = decideRow(f, re2.ng_observations[1], 'PIC', { pic_decision: 'Accept' }).row!

@@ -322,6 +322,12 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
     if (st.recordTo.dateColumn) row[st.recordTo.dateColumn] = at.slice(0, 10)
   }
 
+  // Client #239: accepted, the remark of this stage's last rejection is history (kept in the row's log), not the
+  // remark of the acceptance — e.g. "NG" from round 1 must not close the point as its closure remark.
+  if (decision === st.acceptValue && st.commentColumn && !isBlank(row[st.commentColumn])) {
+    const lastReject = [...rowLog(stored)].reverse().find((e): e is RowLogEntry => typeof e !== 'string' && e.by === st.role && e.action === st.rejectValue)
+    if (lastReject && String(lastReject.text ?? '').trim() === String(row[st.commentColumn]).trim()) delete row[st.commentColumn]
+  }
   const noteText = st.commentColumn && !isBlank(row[st.commentColumn]) ? String(row[st.commentColumn]) : ''
   const entry: RowLogEntry = { at, by: st.role, action: decision, ...(noteText ? { text: noteText } : {}) }
   delete row._note
