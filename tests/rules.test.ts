@@ -2398,7 +2398,10 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   const noRemarks = calc({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-09' }, '2026-11-20').vendor_ppvt[0]
   assert.equal(earlierRowOpen(vp, noRemarks, rowRuleFor(def, { vendor_ppvt: [noRemarks] }, extra('2026-11-20'))), true)
   const closedRow = calc({ ...base, capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-11-09' }, '2026-11-20').vendor_ppvt[0]
-  assert.equal(earlierRowOpen(vp, closedRow, rowRuleFor(def, { vendor_ppvt: [closedRow] }, extra('2026-11-20'))), false)
+  // Client, Dec 10: while the closure is still being typed (not submitted) the row stays open — one letter must not lock it.
+  assert.equal(earlierRowOpen(vp, closedRow, rowRuleFor(def, { vendor_ppvt: [closedRow] }, extra('2026-11-20'))), true)
+  const sentRow = { ...closedRow, _sent: [...(closedRow._sent ?? []), ...vp.columns!.filter((c) => c.fillAfterSubmit && closedRow[c.key] != null && closedRow[c.key] !== '').map((c) => c.key)] }
+  assert.equal(earlierRowOpen(vp, sentRow, rowRuleFor(def, { vendor_ppvt: [sentRow] }, extra('2026-11-20'))), false, 'submitted: closed')
   // The vendor can close an action while the form is with the PIC.
   assert.equal(vp.alwaysEditable, true)
   // What the PIC sees in the part list (and is notified of when it changes): Delayed / Open / All closed.

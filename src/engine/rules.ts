@@ -1051,6 +1051,10 @@ export function earlierRowOpen(field: FieldDefinition, row: Record<string, any> 
   if (!row) return false
   // FieldDefinition.earlierRowsOpenWhile: open while its condition holds on the row (e.g. an action not closed yet).
   if (field.earlierRowsOpenWhile && rule?.(field.earlierRowsOpenWhile, row)) return true
+  // Client, Dec 10: cells given after the row was submitted (TableColumn.fillAfterSubmit, e.g. a closure remark) and not
+  // submitted yet: the row stays open while they are being typed (one letter must not lock the box).
+  const sent: string[] = Array.isArray(row._sent) ? row._sent : []
+  if ((field.columns ?? []).some((c) => c.fillAfterSubmit && !isBlank(row[c.key]) && !sent.includes(c.key))) return true
   if (!field.earlierRowsOpenUntilDone) return false
   return (field.columns ?? []).some((c) => c.enteredBy !== 'System' && !c.calc && !c.autoFill && (c.required || !!c.requiredRule) && (!c.showRule || !!rule?.(c.showRule, row)) && isBlank(row[c.key]))
 }

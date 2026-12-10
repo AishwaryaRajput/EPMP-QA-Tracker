@@ -136,6 +136,14 @@ function needsYouField(f: FieldDefinition, editable: boolean, mandatory: boolean
   return !!mandatory || (f.type === 'date' && (f.rules ?? []).some((r) => r.action === 'makeReadOnly' && !!r.message))
 }
 
+/** Focus is in a box being typed into (text, number, date or a long text), not a button or a dropdown. */
+function typingInBox(): boolean {
+  const a = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null
+  if (!a) return false
+  if (a.tagName === 'TEXTAREA' || a.isContentEditable) return true
+  return a.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'range', 'color'].includes((a as HTMLInputElement).type)
+}
+
 export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose, embedTab }: PartDetailDrawerProps) {
   const { entries, activities, models, picAssignments, parts, partReleases, partAcks, delayReasons, saveChecked, submitGroup, transitionEntryState, markEntryNg, logAudit, documents, setNotApplicable, setVendorTimeline, addAction, updateAction, deleteAction, addDeviation, advanceDeviation, masterLists, raiseConfiguredDeviation, setBundleOwn } = useQAStore()
   const { currentPersona } = usePersonaStore()
@@ -473,8 +481,17 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
    * instead of after a Submit.
    */
   const autoStartKey = useRef('')
+  // Client, Dec 10: never while the vendor is still typing in a box (e.g. the first letter of a closure remark already
+  // counts as given): the next round would start and lock that box after one letter. It waits until the box is left.
+  const [leftBox, setLeftBox] = useState(0)
+  useEffect(() => {
+    const onOut = () => setLeftBox((n) => n + 1)
+    document.addEventListener('focusout', onOut)
+    return () => document.removeEventListener('focusout', onOut)
+  }, [])
   useEffect(() => {
     if (currentPersona !== 'Vendor' || following || !editedRef.current || isNotApplicable(entry)) return
+    if (typingInBox()) return
     const due = rowsToStart(activity, calculatedValues, extra)
     // … and when a point joins the open next round or leaves it (added, made ready, or deleted while still being listed).
     const carried = activity.fields.map((f) => f.nextRow?.carry?.table).filter((t): t is string => !!t)
@@ -483,9 +500,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     if (!due.length && !moved.length) return
     const key = JSON.stringify([...due.map((f) => [f.key, Array.isArray(calculatedValues[f.key]) ? calculatedValues[f.key].length : 0]), ...moved.map((t) => [t, Array.isArray(joined[t]) ? joined[t].length : 0, Array.isArray(calculatedValues[t]) ? calculatedValues[t].length : 0])])
     if (autoStartKey.current === key) return
-    const t = setTimeout(() => { autoStartKey.current = key; persist(localValues) }, 600)
+    const t = setTimeout(() => { if (typingInBox()) return; autoStartKey.current = key; persist(localValues) }, 600)
     return () => clearTimeout(t)
-  })
+  }, [leftBox, currentPersona, following, entry, activity, calculatedValues, extra, localValues])
 
   // Auto-save on close: unsaved changes to the fields this role may edit are kept as a draft (rule checks still apply).
   const blankToNull = (v: unknown) => (v === undefined || v === '' || (Array.isArray(v) && v.length === 0) ? null : v)
