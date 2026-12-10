@@ -35,6 +35,8 @@ export interface TableColumn {
   stampFrom?: string
   /** Cleared (and open again) when any of these columns of its row changes, e.g. the PIC's decision on a plan the vendor changes. */
   clearWhenChanged?: string[]
+  /** A dropdown shown as one button per option (e.g. Accept / Send back), so the decision is visibly owed. */
+  choiceButtons?: boolean
   /** Cleared (and open again) as soon as this row condition holds, e.g. a revision request once MSIL accepts the new date. */
   clearWhen?: ConditionNode
   /** FieldDefinition.lockSubmittedCells: a submitted cell is editable again while this row condition holds (e.g. a plan sent back). */

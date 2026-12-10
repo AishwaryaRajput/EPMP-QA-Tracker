@@ -168,6 +168,16 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
                           className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${v === c.options[0] ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>
                           {v === c.options[0] ? `✓ ${c.optionLabels?.[c.options[0]] ?? c.options[0]}` : c.optionLabels?.[c.options[0]] ?? `Mark ${c.options[0].toLowerCase()}`}
                         </button>
+                      ) : c.type === 'dropdown' && c.choiceButtons ? (
+                        // Client, Dec 10: a decision as buttons (first option green, the others red), pressed again to undo.
+                        <div role="group" aria-label={label} className="flex flex-wrap gap-1.5" data-testid="choice-buttons">
+                          {(c.options ?? []).map((o, k) => (
+                            <button key={o} type="button" aria-label={`${label}: ${c.optionLabels?.[o] ?? o}`} aria-pressed={v === o} onClick={() => setCell!(i, c.key, v === o ? '' : o)}
+                              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${v === o ? (k === 0 ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-red-600 bg-red-600 text-white') : k === 0 ? 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500' : 'border-slate-300 bg-white text-red-700 hover:border-red-500'}`}>
+                              {c.optionLabels?.[o] ?? o}
+                            </button>
+                          ))}
+                        </div>
                       ) : c.type === 'dropdown' ? (
                         <select value={v ?? ''} aria-label={label} onChange={(e) => setCell!(i, c.key, e.target.value)} className={inputCls}>
                           <option value="">Select…</option>

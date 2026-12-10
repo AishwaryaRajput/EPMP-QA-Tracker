@@ -68,17 +68,18 @@ const actionFlow = (p: 'capacity' | 'quality', label: string, ng: ConditionNode,
         { when: AND(filled(F(`${p}_revise_from`)), gt(TODAY, F(`${p}_revise_from`))), label: 'Timeline passed', tone: 'warning' },
         { when: OR(blank(F(`${p}_revise_from`)), le(TODAY, F(`${p}_revise_from`))), label: 'Timeline revised', tone: 'accent' }
       ] },
-    // The PIC classifies the countermeasure once the plan and date are in (client, Dec 9), hidden from the vendor.
-    cm,
     // MSIL's decision on the plan and date (again after a revision): Accept, or Send back with a remark.
     // Client, Dec 9: worded as MSIL's review of the plan and its target date (the vendor reads Accepted / Sent back /
     // Awaiting MSIL review).
-    { key: `${p}_plan_decision`, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Review of ${label} Plan & Target Date`, type: 'dropdown', options: ['Accept', 'Send back'], readLabels: { Accept: 'Accepted', 'Send back': 'Sent back' }, emptyText: 'Awaiting MSIL review', enteredBy: 'PIC',
+    { key: `${p}_plan_decision`, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Review of ${label} Plan & Target Date`, type: 'dropdown', options: ['Accept', 'Send back'], choiceButtons: true, readLabels: { Accept: 'Accepted', 'Send back': 'Sent back' }, emptyText: 'Awaiting MSIL review', enteredBy: 'PIC',
       showRule: AND(ng, filled(plan), filled(target), OR(ne(revise, K('Revise date')), AND(filled(F(`${p}_change_reason`)), filled(F(`${p}_change_comment`))))),
       requiredRule: AND(ng, filled(plan), filled(target), OR(ne(revise, K('Revise date')), AND(filled(F(`${p}_change_reason`)), filled(F(`${p}_change_comment`))))),
       clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`, `${p}_revise`] },
     { key: `${p}_plan_remark`, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Remark on ${label} Plan`, type: 'longText', enteredBy: 'PIC', showRule: AND(ng, eq(dec, K('Send back'))), requiredRule: AND(ng, eq(dec, K('Send back'))),
       clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`, `${p}_revise`] },
+    // Client, Dec 10: then the PIC classifies the countermeasure (after its review of the plan), hidden from the vendor —
+    // owed (marked) once the plan and date are in.
+    { ...cm, requiredRule: cm.showRule ? AND(cm.showRule, filled(plan), filled(target)) : AND(filled(plan), filled(target)) },
     // The vendor's action on an accepted plan: Closed, or Revise date.
     { key: `${p}_action_status`, fillAfterSubmit: true, label: `${label} Action Status`, type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: AND(ng, OR(closed, AND(accepted, ne(revise, K('Revise date'))))) },
     // Shown in the action status cell, beside Mark closed (client, Dec 9).
