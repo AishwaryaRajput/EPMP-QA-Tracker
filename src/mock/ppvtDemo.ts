@@ -241,7 +241,7 @@ const fields: FieldDefinition[] = [
     ...base, key: 'msil_ppvt', label: 'MSIL PPVT', type: 'table', enteredBy: 'PIC', visibleToVendor: true, section: 'Verification cycles',
     columns: ([
       // Its round (a Counter Measure Verification round has no MSIL PPVT, so rows and rounds can differ).
-      { key: 'round_no', label: 'Round', type: 'number', enteredBy: 'System', visibleTo: ['System'], autoFill: { from: 'field', key: 'next_round_no' } },
+      { key: 'round_no', label: 'Round', type: 'number', enteredBy: 'System', visibleTo: ['System'], autoFill: { from: 'field', key: 'msil_next_round_no' } },
       // The vendor's PPVT of the same round is done: measured and submitted (not shown). Until then the MSIL PPVT is locked.
       { key: 'vendor_done', label: 'Vendor PPVT of this round submitted', type: 'text', enteredBy: 'System', visibleTo: ['System'],
         calc: { rules: [{ when: AND(filled(F('@vendor_ppvt.overall_status')), filled(F('@vendor_ppvt._sent'))), value: val('Yes') }], else: val('') } },
@@ -274,7 +274,12 @@ const fields: FieldDefinition[] = [
     maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
     rules: [{ action: 'show', when: eq(F('scope'), K('MSIL scope')) }],
     // Re-PPVT only: a new round for MSIL too (Counter Measure Verification repeats the vendor's PPVT alone).
-    nextRow: { when: AND(eq(F('scope'), K('MSIL scope')), eq(F(NEXT), K('Vendor and MSIL')), eq(F('msil_requirement.action_closed'), K('Yes'))) }
+    nextRow: { when: OR(
+      AND(eq(F('scope'), K('MSIL scope')), eq(F(NEXT), K('Vendor and MSIL')), eq(F('msil_requirement.action_closed'), K('Yes'))),
+      // Client, Dec 10: MSIL scope and the vendor's latest PPVT / Re-PPVT is OK, but that round has no MSIL PPVT yet (the
+      // vendor was NG before, or MSIL scope was chosen after the Re-PPVT): MSIL now checks it — its MSIL PPVT opens.
+      AND(eq(F('scope'), K('MSIL scope')), gt(F('vendor_rounds'), F('msil_rounds')), eq(F('vendor_ppvt.overall_status'), K('OK')), eq(F('cmv_rounds'), K(0)))
+    ) }
   },
   // Each round: the PIC's requirement and countermeasure dates, in cards of its own after the MSIL PPVT.
   {
@@ -386,6 +391,14 @@ const fields: FieldDefinition[] = [
     ...base, key: 'next_round_no', label: 'Next round number', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'math', op: '+', left: F('vendor_rounds'), right: K(1) } }
   },
+  // The round a new MSIL PPVT row checks: the vendor's latest round when that one has none yet, else the next round.
+  { ...base, key: 'msil_next_round_no', label: 'Next MSIL PPVT round', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [{ when: AND(gt(F('vendor_rounds'), F('msil_rounds')), eq(F('vendor_ppvt.overall_status'), K('OK'))), value: { kind: 'operand', operand: F('vendor_rounds') } }], else: { kind: 'math', op: '+', left: F('vendor_rounds'), right: K(1) } } },
+  { ...base, key: 'msil_rounds', label: 'MSIL PPVT rounds', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'msil_ppvt' }] } } },
+  // Counter Measure Verification rounds (they have no MSIL PPVT, so MSIL rows and vendor rounds differ from then on).
+  { ...base, key: 'cmv_rounds', label: 'Counter Measure Verification rounds', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'msil_requirement' }], where: eq(F('requirement'), K('Counter Measure Verification')) } } },
   { ...base, key: 'vendor_rounds', label: 'Rounds', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }] } } },
   { ...base, key: 'requirements_given', label: 'Requirements given', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,

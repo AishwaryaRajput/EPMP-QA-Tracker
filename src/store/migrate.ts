@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 198
+export const STORE_VERSION = 199
+// v199: PPVT — MSIL PPVT opens for the vendor's OK Re-PPVT when that round had none (MSIL scope); closure remarks typable in full
 // v198: #239 — a rejected closure's PIC remark is not carried into the next decision (Process audit)
 // v197: the PIC's re-inspection date — auto (last closure judged), editable by the PIC
 // v196: the vendor's re-inspection date = the day the vendor last closed a point (whatever MSIL decided)
