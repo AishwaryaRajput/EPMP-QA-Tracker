@@ -535,9 +535,9 @@ const PP11: PpFieldSpec[] = [
       // Copies follow the point's category and observation if the vendor corrects them later (client, Dec 8, as OTOP).
       sync: [...INSP_LIVE.carryLive.sync, { to: 'cat', from: 'cat' }, { to: 'obs', from: 'obs' }],
       // The re-inspection's actual date is the system's: the latest "Closed on" of its points, once each is closed or moved on (client, Dec 8, as OTOP).
-      // Client, Dec 9: the vendor's re-inspection date = the latest day a point of the round was closed on a plan MSIL
-      // accepted, updated as each one closes (the last time the vendor re-inspected).
-      hostLatest: { column: 'vendor_date', from: 'closed_on', when: AND(INSP_LIVE.VENDOR_CLOSED, eq(F('plan_ok'), K('Accept')), ne(F('pic_judgment'), K('Reject'))), flag: 'round_done', asClosed: true },
+      // Client, Dec 10: the vendor's re-inspection date = the day the vendor last closed a point of the round (whatever
+      // MSIL has decided), updated as each one closes; the round is done once every point is closed on an accepted plan.
+      hostLatest: { column: 'vendor_date', from: 'closed_on', when: AND(INSP_LIVE.VENDOR_CLOSED, eq(F('plan_ok'), K('Accept')), ne(F('pic_judgment'), K('Reject'))), dateWhen: INSP_LIVE.VENDOR_CLOSED, flag: 'round_done', asClosed: true },
       // Client, Dec 9: MSIL's date is the day the PIC last checked a closure of the round (accepted or not).
       hostLatestOf: [{ column: 'msil_date', from: 'pic_judged_on' }] } },
     // An earlier round's re-inspection stays open until its actual date (and what else it asks) is in — needed to close that round.

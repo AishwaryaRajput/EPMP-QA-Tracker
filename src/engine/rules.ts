@@ -1182,7 +1182,7 @@ export function liveHostDates(def: Pick<ActivityDefinition, 'fields' | 'paramete
     const items: Record<string, any>[] = out[c.table]
     let changed = false
     const hosts = (out[host.key] as Record<string, any>[]).map((h, i) => {
-      const dates = items.filter((r) => Number(r[c.roundColumn]) === i + 2 && rule(hl.when, r)).map((r) => r[hl.from]).filter((v) => !isBlank(v)).map(String).sort()
+      const dates = items.filter((r) => Number(r[c.roundColumn]) === i + 2 && rule(hl.dateWhen ?? hl.when, r)).map((r) => r[hl.from]).filter((v) => !isBlank(v)).map(String).sort()
       const col = dates[dates.length - 1] ?? ''
       if ((h[hl.column] ?? '') === col) return h
       changed = true
@@ -1272,7 +1272,7 @@ export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>,
       const hl = c.hostLatest
       hosts = hosts.map((h, i) => {
         const round = items.filter((r) => Number(r[c.roundColumn]) === i + 2)
-        const closed = round.filter((r) => rule(hl.when, r))
+        const closed = round.filter((r) => rule(hl.dateWhen ?? hl.when, r))
         const done = round.length > 0 && round.every((r) => rule(hl.when, r) || (!!c.when && rule(c.when, r)))
         const dates = closed.map((r) => r[hl.from]).filter((v) => !isBlank(v)).map(String).sort()
         // A date its owner changed by hand (TableColumn.keepEdit) is kept.

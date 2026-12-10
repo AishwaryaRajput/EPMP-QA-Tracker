@@ -690,7 +690,7 @@ export interface FieldDefinition {
        * condition (closed, or moved on to the next round); `flag` is then set to "Yes" (the round is done).
        */
       /** `asClosed`: the column follows each closure at once (latest so far), not only once the whole round is done. */
-      hostLatest?: { column: string; from: string; when: ConditionNode; flag: string; asClosed?: boolean }
+      hostLatest?: { column: string; from: string; when: ConditionNode; flag: string; asClosed?: boolean; /** The rows whose date counts (default `when`). */ dateWhen?: ConditionNode }
       /** More host cells: each the latest of that column over the round's carried rows (e.g. the day MSIL last checked a closure). */
       hostLatestOf?: { column: string; from: string }[]
     }

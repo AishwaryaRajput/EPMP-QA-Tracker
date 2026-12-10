@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 195)
+  assert.equal(STORE_VERSION, 196)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2704,7 +2704,7 @@ t('Part inspection (client, Dec 9): the vendor\'s re-inspection date follows eac
   assert.equal(v.reinspection[0].vendor_date, '2026-12-05', 'one point closed: its date at once')
   assert.equal(v.reinspection[0].round_done ?? '', '', 'the round is not done yet')
   const pend = joinRows(pi, { ...base, ng_rows: [{ ...orig(1), pic_decision: undefined, _stage: 0, _outcome: undefined }, orig(2), car(1, { plan_ok: '', vendor_judgment: 'Closed', vendor_closure: 'done', closed_on: '2026-12-05' }), car(2)], reinspection: [{ target_date: '2026-12-20' }] }, extra)
-  assert.equal(pend.reinspection[0].vendor_date ?? '', '', 'plan not accepted yet: not counted')
+  assert.equal(pend.reinspection[0].vendor_date, '2026-12-05', 'client, Dec 10: the day the vendor closed it, whatever MSIL has decided')
   void clearChangedDependents
 })
 t('Client #244 / half-done (Dec 9): a point with Revise date pressed but no new timeline never leaves the vendor; a first send lists every cell filled', async () => {
