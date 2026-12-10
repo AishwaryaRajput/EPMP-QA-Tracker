@@ -490,13 +490,18 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     return () => document.removeEventListener('focusout', onOut)
   }, [])
   useEffect(() => {
-    if (currentPersona !== 'Vendor' || following || !editedRef.current || isNotApplicable(entry)) return
+    if (following || isNotApplicable(entry) || !entry) return
     if (typingInBox()) return
-    const due = rowsToStart(activity, calculatedValues, extra)
+    // Client, Dec 10: a round of a table the current role fills itself (e.g. the PIC's MSIL PPVT once the vendor's
+    // Re-PPVT is OK) opens at once for that role, also on opening the form — no save needed first.
+    const ownDue = rowsToStart(activity, calculatedValues, extra).filter((f) => f.enteredBy === currentPersona && currentPersona !== 'Vendor')
+    if (currentPersona !== 'Vendor' && !ownDue.length) return
+    if (currentPersona === 'Vendor' && !editedRef.current) return
+    const due = currentPersona === 'Vendor' ? rowsToStart(activity, calculatedValues, extra) : ownDue
     // … and when a point joins the open next round or leaves it (added, made ready, or deleted while still being listed).
     const carried = activity.fields.map((f) => f.nextRow?.carry?.table).filter((t): t is string => !!t)
     const joined = carried.length ? joinRows(activity, calculatedValues, extra) : calculatedValues
-    const moved = carried.filter((t) => (Array.isArray(joined[t]) ? joined[t].length : 0) !== (Array.isArray(calculatedValues[t]) ? calculatedValues[t].length : 0))
+    const moved = currentPersona !== 'Vendor' ? [] : carried.filter((t) => (Array.isArray(joined[t]) ? joined[t].length : 0) !== (Array.isArray(calculatedValues[t]) ? calculatedValues[t].length : 0))
     if (!due.length && !moved.length) return
     const key = JSON.stringify([...due.map((f) => [f.key, Array.isArray(calculatedValues[f.key]) ? calculatedValues[f.key].length : 0]), ...moved.map((t) => [t, Array.isArray(joined[t]) ? joined[t].length : 0, Array.isArray(calculatedValues[t]) ? calculatedValues[t].length : 0])])
     if (autoStartKey.current === key) return
