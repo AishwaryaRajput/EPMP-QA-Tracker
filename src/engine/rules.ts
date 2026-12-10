@@ -1168,6 +1168,32 @@ export function syncCarried(def: Pick<ActivityDefinition, 'fields'>, values: Rec
   }
   return out
 }
+/**
+ * For the screen while the person works (client, Dec 10): a date the system follows as each point closes
+ * (carry.hostLatest with asClosed, e.g. the vendor's re-inspection date) shows at once, before it is saved.
+ */
+export function liveHostDates(def: Pick<ActivityDefinition, 'fields' | 'parameters'>, values: Record<string, any>, extra: RuleExtra): Record<string, any> {
+  let out = values
+  for (const host of def.fields) {
+    const c = host.nextRow?.carry
+    const hl = c?.hostLatest
+    if (!c || !hl?.asClosed || !Array.isArray(out[host.key]) || !Array.isArray(out[c.table])) continue
+    const rule = rowRuleFor(def, out, extra)
+    const items: Record<string, any>[] = out[c.table]
+    let changed = false
+    const hosts = (out[host.key] as Record<string, any>[]).map((h, i) => {
+      const dates = items.filter((r) => Number(r[c.roundColumn]) === i + 2 && rule(hl.when, r)).map((r) => r[hl.from]).filter((v) => !isBlank(v)).map(String).sort()
+      const col = dates[dates.length - 1] ?? ''
+      if ((h[hl.column] ?? '') === col) return h
+      changed = true
+      const n: Record<string, any> = { ...h, [hl.column]: col }
+      if (!col) delete n[hl.column]
+      return n
+    })
+    if (changed) out = { ...out, [host.key]: hosts }
+  }
+  return out
+}
 export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>, values: Record<string, any>, extra: RuleExtra): Record<string, any> {
   let out = values
   for (const host of def.fields) {

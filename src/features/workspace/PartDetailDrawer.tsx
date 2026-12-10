@@ -61,6 +61,7 @@ import {
   unchangedSinceSendBack,
   newRowFor,
   clearChangedDependents,
+  liveHostDates,
   canSendRow,
   rowRuleFor,
   approveAllowed,
@@ -223,9 +224,11 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const formFields = useMemo(() => withMasterLists(activity.fields, masterLists), [activity.fields, masterLists])
   // Same order everywhere: calculations first, then visible / mandatory / read-only.
   // Carried copies follow what is on screen (carry.sync): e.g. an action plan just accepted lets its closure be decided in the same go.
-  const evaluated = useMemo(() => evaluateRules(activity, syncCarried(activity, localValues), part, extra), [activity, localValues, part, extra])
+  const evaluated = useMemo(() => evaluateRules(activity, liveHostDates(activity, syncCarried(activity, localValues), extra), part, extra), [activity, localValues, part, extra])
   const conditionalState = evaluated.states
   const calculatedValues = evaluated.values
+  /** The values shown in the round cards: with the dates the system follows live (liveHostDates, client Dec 10). */
+  const liveValues = useMemo(() => liveHostDates(activity, localValues, extra), [activity, localValues, extra])
   // The vendor's turn opens as soon as the form's own values hand it back (ActivityDefinition.sendBackWhen), e.g. the
   // Actual OT date just made the round Non-OT: the vendor fills that round's reasons now, with no save in between. It
   // stays open until the stored state changes (their save or submit returns the form first, see handOverToFiller).
@@ -1184,6 +1187,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               part={part}
               entry={entry}
               localValues={localValues}
+              liveValues={liveValues}
               calcValues={calculatedValues}
               visibleFields={formShownFields}
               conditionalState={conditionalState}
@@ -2005,6 +2009,8 @@ interface FormTabProps {
   part: PartRecord | undefined
   entry: ActivityEntry | undefined
   localValues: Record<string, any>
+  /** localValues with the dates the system follows live (round cards). */
+  liveValues: Record<string, any>
   visibleFields: FieldDefinition[]
   conditionalState: Record<string, { visible: boolean; mandatory: boolean; readOnly?: boolean; reopened?: boolean; lockNote?: string }>
   fetchState: Record<string, FetchEntry>
@@ -2032,6 +2038,7 @@ function FormTab({
   part,
   entry,
   localValues,
+  liveValues,
   visibleFields,
   conditionalState,
   fetchState,
@@ -2116,7 +2123,7 @@ function FormTab({
                       // A title that repeats on every round ("OT check") would give round n the same field names as round 1.
                       field: { ...k, label: title && k === inside[0].k && !(k.groupTitles && !k.groupTitles.next.includes('{n}') && (k.groupOffset ?? 0) > 0) ? title : k.label },
                       hideLabel: k === inside[0].k,
-                      value: localValues[k.key],
+                      value: liveValues[k.key],
                       onChange: (v) => onFieldChange(k.key, v),
                       // An earlier round's check stays open while it is not done (FieldDefinition.earlierRowsOpenUntilDone).
                       disabled: tableDisabled(k) || (g < last && !earlierRowOpen(k, rowsOf(k)[n], rowRule) && !(k.columns ?? []).some((c) => c.openInEarlierRows && (c.enteredBy ?? k.enteredBy) === currentPersona)),
@@ -2176,7 +2183,7 @@ function FormTab({
     // except this role's columns that stay open there (TableColumn.openInEarlierRows; the table gates each cell).
     const ownOpenInEarlier = (f: FieldDefinition) => (f.columns ?? []).some((c) => c.openInEarlierRows && (c.enteredBy ?? f.enteredBy) === currentPersona)
     const editor = (f: FieldDefinition, n: number, label: string, hideLabel: boolean) =>
-      getFieldRenderer('table').editor({ field: { ...f, label }, hideLabel, value: localValues[f.key], onChange: (v) => onFieldChange(f.key, v), disabled: tableDisabled(f) || (!!f.lockEarlierRows && n < rowsOf(f).length - 1 && !earlierRowOpen(f, rowsOf(f)[n], rowRule) && !ownOpenInEarlier(f)), currentPersona, entryState, allValues: localValues, rowRule, onlyRow: n })
+      getFieldRenderer('table').editor({ field: { ...f, label }, hideLabel, value: liveValues[f.key], onChange: (v) => onFieldChange(f.key, v), disabled: tableDisabled(f) || (!!f.lockEarlierRows && n < rowsOf(f).length - 1 && !earlierRowOpen(f, rowsOf(f)[n], rowRule) && !ownOpenInEarlier(f)), currentPersona, entryState, allValues: localValues, rowRule, onlyRow: n })
     return (
       <div className="space-y-3">
         {Array.from({ length: last }, (_, i) => i + 1).map((g) => {

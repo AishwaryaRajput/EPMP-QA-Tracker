@@ -547,8 +547,8 @@ const PP11: PpFieldSpec[] = [
       // Done on its target date, when the points of the round are judged: owed once the target date has come.
       // The vendor's cells stay locked until the PIC has approved every action plan of the round (REINSP_WAITS).
       // Filled by the system: the latest "Closed on" of the round's points (carry.hostLatest) — client, Dec 8 (hybrid).
-      // Client, Dec 9: filled with the latest closure date as a default; the vendor may change it (then it is kept).
-      { key: 'vendor_date', label: 'Vendor', group: 'Actual re-inspection date', type: 'date', enteredBy: 'Vendor', keepEdit: true },
+      // Client, Dec 10: the system's only — the latest "Closed on" of the round's points (on accepted plans); not editable.
+      { key: 'vendor_date', label: 'Vendor', group: 'Actual re-inspection date', type: 'date', enteredBy: 'System' },
       { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual re-inspection date', type: 'date', enteredBy: 'System' },
       { key: 'round_done', label: 'Round done', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
       // The re-inspection's result comes from the points below (each closed or not), not from one status. The vendor
