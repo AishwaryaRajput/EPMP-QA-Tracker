@@ -67,6 +67,8 @@ export interface PpFieldSpec {
   groupRowsBy?: string
   /** Table: the read-only points summary above its rounds (FieldDefinition.pointsSummary). */
   pointsSummary?: boolean
+  /** Table: the case's steps for the point-by-point view's progress bar (FieldDefinition.workspaceSteps). */
+  workspaceSteps?: { label: string; doneWhen: ConditionNode }[]
   /** Table: rows shown inside the groups of that table (FieldDefinition.showUnderGroupsOf / groupOffset). */
   showUnderGroupsOf?: string
   groupOffset?: number
@@ -343,7 +345,9 @@ const delayCols = (beyond: ConditionNode, delay: ConditionNode = ROW_DELAY): Tab
 // Client, Dec 10: the first inspection's strip asks the beyond-MRD reason and remark only when the inspection is OK
 // (explained once). When it is NG, every NG point explains its own beyond-MRD timeline, so the strip does not ask.
 const STRIP_OK = AND(eq(F('vendor_status'), K('OK')), ne(F('msil_status'), K('NG')))
-const DELAY_COLS = delayCols(AND(ROW_BEYOND_MRD, STRIP_OK))
+// Client, Dec 10: the same for a delay (target date missed within MRD): asked on the strip only for an OK inspection;
+// an NG one is explained on its points.
+const DELAY_COLS = delayCols(AND(ROW_BEYOND_MRD, STRIP_OK), AND(ROW_DELAY, STRIP_OK))
 /**
  * Re-inspection: its target date is the round's latest correction timeline, so a target beyond MRD was already explained
  * on the NG points (their own reason for beyond MRD); the round asks only when no point explains it (inspected late).
@@ -353,9 +357,12 @@ const DELAY_COLS = delayCols(AND(ROW_BEYOND_MRD, STRIP_OK))
 const REINSP_LATE = AND(filled(F('target_date')), filled(F('vendor_date')), gt(F('vendor_date'), F('target_date')))
 const REINSP_BEYOND = AND(filled(MRD), filled(F('vendor_date')), gt(F('vendor_date'), MRD), OR(blank(F('target_date')), le(F('target_date'), MRD)))
 const REINSP_DELAY = AND(REINSP_LATE, OR(blank(MRD), le(F('vendor_date'), MRD)))
-// Client, Dec 9: no reason dropdowns in the later rounds — a delay remark, or a beyond-MRD remark where that applies.
+// Client, Dec 10: no delay / beyond-MRD remark on a re-inspection strip. A re-inspection exists only for NG points,
+// and each point gives its own reason when it is late (closed after its timeline, a revised timeline, beyond MRD).
+// The column stays only to show a remark given earlier (old data), never asked.
+void REINSP_DELAY
 const REINSP_DELAY_COLS: TableColumn[] = [
-  { key: 'remark', label: 'Delay remark', altLabel: { when: REINSP_BEYOND, label: 'Beyond MRD remark' }, type: 'longText', enteredBy: 'Vendor', showRule: OR(REINSP_DELAY, REINSP_BEYOND), requiredRule: OR(REINSP_DELAY, REINSP_BEYOND) }
+  { key: 'remark', label: 'Delay remark', altLabel: { when: REINSP_BEYOND, label: 'Beyond MRD remark' }, type: 'longText', enteredBy: 'Vendor', showRule: filled(F('remark')) }
 ]
 /**
  * The vendor's re-inspection cells wait for MSIL: while a point of the round being re-inspected still has its action
@@ -522,6 +529,13 @@ const PP11: PpFieldSpec[] = [
   // (the vendor's NG keeps the case open until the PIC gives his own result, so accepted points lead to the re-inspection)
   {
     k: 'ng_rows', l: 'Correction rounds', t: 'table', by: 'Vendor', val: true, addRowsBy: ['Vendor', 'PIC'], rowNoun: 'NG point', groupRowsBy: 'round', hideRowNumber: true, pointsSummary: true,
+    // Client, Dec 10: the progress bar of the point-by-point view.
+    workspaceSteps: [
+      { label: 'Applicability', doneWhen: filled(F('inspection_applicability')) },
+      { label: 'First inspection', doneWhen: AND(filled(F('first_inspection.vendor_status')), OR(filled(F('first_inspection.msil_status')), VENDOR_FIRST_NG)) },
+      { label: 'Correcting NG points', doneWhen: eq(F('case_status'), K('Closed')) },
+      { label: 'Closed', doneWhen: eq(F('case_status'), K('Closed')) }
+    ],
     cols: POINT_COLS,
     rowReview: {
       // MSIL accepts each plan and target date; on a carried point the vendor reports closed, its ✓ / ✕ closes it or not.

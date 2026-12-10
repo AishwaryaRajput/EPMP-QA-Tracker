@@ -743,6 +743,8 @@ export interface FieldDefinition {
    * counts, quick filters, one line per point with what happened to it, and the recent activity. Changes nothing.
    */
   pointsSummary?: boolean
+  /** With pointsSummary: the case's steps for the progress bar of the point-by-point view; the first not done is current. */
+  workspaceSteps?: { label: string; doneWhen: ConditionNode }[]
   /**
    * For a `table` field: each row is shown inside a group of that table (e.g. a round), not on its own — row n in group
    * n + groupOffset, at the top of the group (e.g. the first inspection in round 1, re-inspection n in round n + 1).

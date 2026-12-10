@@ -64,6 +64,7 @@ import {
   liveHostDates,
   canSendRow,
   halfFilledRow,
+  pendingCounts,
   rowRuleFor,
   approveAllowed,
   fillAfterAcceptOpen,
@@ -84,6 +85,8 @@ import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRender
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
 import { SapRecordsLink } from '../../components/SapRecordsLink'
 import { PointsSummary } from '../../components/PointsSummary'
+import { PointWorkspace } from '../../components/PointWorkspace'
+import { NgPointsReport } from '../../components/NgPointsReport'
 import { NeedsYouGuide, jumpToNeedsYou } from '../../components/NeedsYouGuide'
 import { APP_TODAY } from '../../domain/today'
 import { NEEDS_YOU_CLS, OutsideViewContext } from '../../components/FieldExtras'
@@ -927,6 +930,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       })
       .filter((r) => r.ngTotal > 0 || r.devs > 0 || r.openActions > 0)
   }, [activity.canReferenceOtherActivities, activity.id, entries, activities, partNo])
+  // The point table worked in rounds (with its points summary), and the tables of its rounds' inspections.
+  const reportField = activity.fields.find((f) => f.pointsSummary && f.rowReview && f.type === 'table')
+  const reportHosts = reportField ? activity.fields.filter((f) => f.showUnderGroupsOf === reportField.key).sort((a, b) => (a.groupOffset ?? 0) - (b.groupOffset ?? 0)) : []
   const tabs: TabItem[] = [
     { id: 'form', label: 'Form' },
     ...(activity.trackNgRounds ? [{ id: 'ng', label: `NG rounds (${ngRounds.length})` }] : []),
@@ -935,6 +941,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     { id: 'deviations', label: `Deviations (${(entry?.deviations ?? []).length})` },
     ...(activity.canReferenceOtherActivities ? [{ id: 'refs', label: `References (${refs.length})` }] : []),
     { id: 'history', label: `History (${historyFor(entry?.history ?? [], currentPersona).length})` },
+    // Client, Dec 10: the NG points report (to read and download), where the form has a point table in rounds.
+    ...(reportField ? [{ id: 'report', label: 'NG points report' }] : []),
   ]
 
   // ── Excel template for this part's form ──
@@ -1268,6 +1276,22 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               tableIssues={tableIssues}
             />
           )}
+          {activeTab === 'report' && reportField && (() => {
+            const rowsOf = (k?: string): Record<string, any>[] => (k && Array.isArray(calculatedValues[k]) ? calculatedValues[k] : [])
+            const first = reportHosts.find((f) => (f.groupOffset ?? 0) === 0)
+            const later = reportHosts.find((f) => (f.groupOffset ?? 0) > 0)
+            const headline = activity.headline ? String(calculatedValues[activity.headline.field] ?? '') : ''
+            return (
+              <NgPointsReport
+                field={reportField}
+                rows={rowsOf(reportField.key)}
+                firstInspection={rowsOf(first?.key)[0]}
+                reinspections={rowsOf(later?.key)}
+                persona={currentPersona}
+                info={{ partNo, partName: part?.partName, model: part?.model, vendor: part?.vendorName, pic: currentPersona === 'Vendor' ? undefined : effectivePicName, mrd: extra.mrd, result: headline || undefined, caseStatus: calculatedValues.case_status ? String(calculatedValues.case_status) : undefined }}
+              />
+            )
+          })()}
           {activeTab === 'history' && (
             <HistoryTimeline part={part} history={historyFor(entry?.history ?? [], currentPersona).map((h) => (outsideAs && h.persona !== currentPersona ? { ...h, persona: outsideAs as PersonaId, actorName: undefined } : h))} />
           )}
@@ -1556,8 +1580,40 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 }
                 size="sm"
               /></span>}
+              {/* Client, Dec 10: on a form worked point by point, who has what (points pending on you / on the other
+                  side) instead of one "Task" for the whole form; a click opens those points. */}
+              {reportField && (() => {
+                const rows: Record<string, any>[] = Array.isArray(calculatedValues[reportField.key]) ? calculatedValues[reportField.key] : []
+                if (!rows.length || isNa) return null
+                const { mine, theirs } = pendingCounts(reportField, rows, currentPersona)
+                const other = currentPersona === reportField.enteredBy ? (reportField.rowReview?.outsideView?.reviewersAs ?? 'MSIL') : 'vendor'
+                const words = (c: typeof mine) => [c.reviews && `${c.reviews} to review`, c.closures && `${c.closures} to close`, c.plans && `${c.plans} plan${c.plans === 1 ? '' : 's'} to give`].filter(Boolean).join(', ')
+                const go = (side: 'mine' | 'theirs') => {
+                  setActiveTab('form')
+                  window.setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent('epmp:points-filter', { detail: side }))
+                    // Round view (no point list): the first cell waiting for this person.
+                    if (side === 'mine' && !document.querySelector('[data-testid="point-workspace"]')) {
+                      const el = document.querySelector<HTMLElement>('[data-needs-you]')
+                      if (el) jumpToNeedsYou(el)
+                    }
+                  }, 60)
+                }
+                return (
+                  <span className="inline-flex flex-none flex-wrap items-center gap-1.5 text-[12.5px] font-normal" data-testid="pending-summary">
+                    <button type="button" onClick={() => go('mine')} title={mine.points ? `Points ${mine.nos.map((n) => `#${n}`).join(', ')}: open them` : 'Nothing waits for you'}
+                      className={`rounded-md border px-2 py-0.5 ${mine.points ? 'border-amber-300 bg-amber-50 font-semibold text-amber-900 hover:border-amber-500' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+                      {mine.points ? `Pending on you: ${mine.points} point${mine.points === 1 ? '' : 's'} (${words(mine)})` : 'Nothing pending on you'}
+                    </button>
+                    <button type="button" onClick={() => go('theirs')} title={theirs.points ? `Points ${theirs.nos.map((n) => `#${n}`).join(', ')}` : ''}
+                      className="rounded-md border border-[#bfdbfe] bg-secondary px-2 py-0.5 text-primary hover:border-[var(--color-primary)]">
+                      {theirs.points ? `Pending on ${other}: ${theirs.points} point${theirs.points === 1 ? '' : 's'} (${words(theirs)})` : `Nothing pending on ${other}`}
+                    </button>
+                  </span>
+                )
+              })()}
               {/* The next step from the activity's flow (same as the Task column in My Work). */}
-              {(() => {
+              {!reportField && (() => {
                 const task = taskOf(
                   { activity, entry, part, status: entry ? entry.validationState : 'NotStarted', notApplicable: isNa },
                   { releases: partReleases, acks: partAcks }
@@ -2124,6 +2180,15 @@ function FormTab({
   const entryState = entry?.validationState ?? 'Draft'
   // Round cards: which rounds show the "Vendor | own values" comparison (per card, off by default).
   const [compareOn, setCompareOn] = useState<Record<string, boolean>>({})
+  // Client, Dec 10 (later): the point-by-point view is the default; the round view is one click away. The choice is
+  // remembered in this browser (a new key, so everyone starts on point by point).
+  const [pointView, setPointView] = useState<'points' | 'rounds'>(() => {
+    try { return window.localStorage.getItem('epmp.pointView.v2') === 'rounds' ? 'rounds' : 'points' } catch { return 'points' }
+  })
+  const choosePointView = (v: 'points' | 'rounds') => {
+    setPointView(v)
+    try { window.localStorage.setItem('epmp.pointView.v2', v) } catch { /* private mode: not remembered */ }
+  }
   // Row rules of table columns (show / mandatory per row) read the row, the entry, the MRD and the activity settings.
   const rowRule = useMemo(() => rowRuleFor(activity, localValues, extra), [activity, localValues, extra])
   // A table shown inside another table's groups (row n under group n, e.g. re-inspection n under round n).
@@ -2157,8 +2222,86 @@ function FormTab({
     const stamp = String(newRowFor(host, currentPersona, calcValues ?? localValues)[gcol] ?? '')
     const groupLabel = (host.columns ?? []).find((c) => c.key === gcol)?.label ?? ''
     const pointsLabel = host.rowNoun ? `${host.rowNoun}s` : host.label
+    // Client, Dec 10: the point-by-point view (the round view below is the default).
+    if (host.pointsSummary && host.rowReview && pointView === 'points') {
+      const formRule = rowRuleFor(activity, calcValues ?? localValues, extra)
+      const ownOpenInEarlier = (f: FieldDefinition) => (f.columns ?? []).some((c) => c.openInEarlierRows && (c.enteredBy ?? f.enteredBy) === currentPersona)
+      // The rounds' inspection rows (first inspection, re-inspections): latest first, the earlier ones folded.
+      const inspectionRows = kids.flatMap((k) => rowsOf(k).map((_, n) => ({ k, n, g: n + 1 + (k.groupOffset ?? 0) }))).sort((a, b) => b.g - a.g)
+      const titleOf = (k: FieldDefinition, n: number) => (k.groupTitles ? (n === 0 ? k.groupTitles.first : k.groupTitles.next).replace('{n}', String(n + 1)) : `${k.label}${(k.groupOffset ?? 0) > 0 ? ` ${n + 1}` : ''}`)
+      const inspections = inspectionRows.length > 0 && (
+        <section className="rounded-xl border border-[var(--color-border)] bg-white p-3" data-testid="workspace-inspections">
+          <h3 className="mb-2 text-[16px] font-semibold text-[var(--color-text)]">Inspections <span className="text-[13px] font-normal text-[var(--color-muted)]">· latest first, click an earlier one to open it</span></h3>
+          <div className="space-y-2">
+            {inspectionRows.map(({ k, n, g }, idx) => (
+              <details key={`${k.key}-${n}`} open={idx === 0} className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]/30 px-3 py-2">
+                <summary className="cursor-pointer text-[14px] font-semibold text-slate-800">{groupLabel} {g} · {titleOf(k, n)}</summary>
+                <div className="mt-2" data-testid={`nested-${k.key}-${n + 1}`}>
+                  {getFieldRenderer('table').editor({
+                    field: { ...k, label: titleOf(k, n) },
+                    hideLabel: true,
+                    value: liveValues[k.key],
+                    onChange: (v) => onFieldChange(k.key, v),
+                    disabled: tableDisabled(k) || (g < last && !earlierRowOpen(k, rowsOf(k)[n], rowRule) && !ownOpenInEarlier(k)),
+                    currentPersona,
+                    entryState,
+                    allValues: localValues,
+                    rowRule,
+                    onlyRow: n,
+                  })}
+                  {fieldErrors[k.key] && n === rowsOf(k).length - 1 && <p className="mt-0.5 text-xs text-destructive">{fieldErrors[k.key]}</p>}
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+      )
+      const canAdd = !tableDisabled(host) && canAddReviewRows(host, currentPersona, entryState)
+      return (
+        <PointWorkspace
+          field={host}
+          rows={hostRows}
+          persona={currentPersona}
+          entryState={entryState}
+          rowRule={rowRule}
+          formRule={(c) => formRule(c, {})}
+          inspections={inspections || undefined}
+          onAdd={canAdd ? () => {
+            const next = [...hostRows, newRowFor(host, currentPersona, calcValues ?? localValues)]
+            onFieldChange(host.key, next)
+            return next.length - 1
+          } : undefined}
+          onSendRows={sendRow(host)}
+          onSendDecisions={sendDecisions && !following ? (idx) => sendDecisions(host.key, idx) : undefined}
+          onClassic={() => choosePointView('rounds')}
+          renderPoint={(idx) => getFieldRenderer('table').editor({
+            field: { ...host, label: pointsLabel },
+            hideLabel: true,
+            value: localValues[host.key],
+            onChange: (v) => onFieldChange(host.key, v),
+            disabled: tableDisabled(host),
+            currentPersona,
+            entryState,
+            allValues: localValues,
+            rowRule,
+            onSendRow: sendRow(host),
+            onSendDecisions: sendDecisions && !following ? (i: number[]) => sendDecisions(host.key, i) : undefined,
+            onlyRows: idx,
+            layout: 'card',
+            hideAdd: true,
+          })}
+        />
+      )
+    }
     return (
       <div className="space-y-3">
+        {host.pointsSummary && host.rowReview && (
+          <div className="flex items-center justify-end gap-2 text-[11px]">
+            <span className="text-[var(--color-muted)]">View:</span>
+            <button type="button" onClick={() => choosePointView('points')} className="rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1 text-[13px] font-medium text-[var(--color-primary)] hover:border-[var(--color-primary)]" data-testid="switch-point-view">Point by point</button>
+            <span className="rounded-md bg-[var(--color-primary)] px-2.5 py-1 text-[13px] font-semibold text-white">Round by round</span>
+          </div>
+        )}
         {/* Client, Dec 10: the read-only summary of every point across the rounds, for the PIC and the vendor. */}
         {host.pointsSummary && host.rowReview && <PointsSummary field={host} rows={hostRows} persona={currentPersona} />}
         {Array.from({ length: last }, (_, i) => i + 1).map((g) => {

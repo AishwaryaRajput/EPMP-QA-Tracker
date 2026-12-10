@@ -49,6 +49,10 @@ export interface FieldRendererProps {
   onSendRow?: (rowIndexes: number[]) => void
   /** Row-review tables: the reviewer sends its decisions on these rows now (one, or "Send all"), the rest wait. */
   onSendDecisions?: (rowIndexes: number[]) => void
+  /** Row-review tables: only these rows (their indexes), e.g. one point's copies. */
+  onlyRows?: number[]
+  /** Row-review tables: 'card' shows each row as a short vertical form. */
+  layout?: 'table' | 'card'
   /** Tables: a new row with the cells the system fills (TableColumn.autoFill). */
   newRow?: () => Record<string, any>
   /** Review tables grouped by a column: what to show under each group (e.g. that round's re-inspection). */
@@ -411,13 +415,13 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
         </FieldWrapper>
       )
     },
-    editor: ({ field: f0, value, onChange, disabled, currentPersona, entryState, onDecideRow, allValues, rowRule, onAddToGroup, onDeleteRow, onSendRow, onSendDecisions, newRow, afterGroup, onlyRow, onlyGroup, hideAdd, hideLabel }) => {
+    editor: ({ field: f0, value, onChange, disabled, currentPersona, entryState, onDecideRow, allValues, rowRule, onAddToGroup, onDeleteRow, onSendRow, onSendDecisions, newRow, afterGroup, onlyRow, onlyGroup, hideAdd, hideLabel, onlyRows, layout }) => {
       const field = forPersona(f0, currentPersona)
       if (field.pivotSummary) return <></>
       if (usesTableRules(field)) {
         return (
           <FieldWrapper label={field.label} hideLabel={hideLabel}>
-            <ReviewTable field={field} value={value} onChange={onChange} disabled={disabled} currentPersona={currentPersona} entryState={entryState} onDecideRow={onDecideRow} allValues={allValues} rowRule={rowRule} onAddToGroup={onAddToGroup} onDeleteRow={onDeleteRow} onSendRow={onSendRow} onSendDecisions={onSendDecisions} newRow={newRow} afterGroup={afterGroup} onlyGroup={onlyGroup} hideAdd={hideAdd} />
+            <ReviewTable field={field} value={value} onChange={onChange} disabled={disabled} currentPersona={currentPersona} entryState={entryState} onDecideRow={onDecideRow} allValues={allValues} rowRule={rowRule} onAddToGroup={onAddToGroup} onDeleteRow={onDeleteRow} onSendRow={onSendRow} onSendDecisions={onSendDecisions} onlyRows={onlyRows} layout={layout} newRow={newRow} afterGroup={afterGroup} onlyGroup={onlyGroup} hideAdd={hideAdd} />
           </FieldWrapper>
         )
       }

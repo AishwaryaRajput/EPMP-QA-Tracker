@@ -55,7 +55,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 /* EPMP is a dense UI (13px body). 15px root makes Tailwind's text-sm ≈ 13px. */
-html { font-size: 14px; } /* compact: smaller type and spacing everywhere */
+html { font-size: 15px; } /* Client, Dec 10: more readable (was 14px, compact) */
 
 body {
   font-family: var(--font-sans);

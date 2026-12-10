@@ -46,6 +46,10 @@ interface Props {
   onSendRow?: (rowIndexes: number[]) => void
   /** The reviewer sends its decisions on these rows now ("Send to Vendor", "Send all to Vendor"); the others wait. */
   onSendDecisions?: (rowIndexes: number[]) => void
+  /** Only these rows (their indexes), e.g. the copies of one point. */
+  onlyRows?: number[]
+  /** 'card': each row as a short vertical form (one point at a time) instead of a table row. */
+  layout?: 'table' | 'card'
 }
 
 /** Chip colours of FieldDefinition.rowStatus tones. */
@@ -61,7 +65,7 @@ const PILL = 'inline-block px-2 py-0.5 rounded text-[11px] font-semibold'
 const INPUT = 'w-full h-8 text-xs px-2.5 rounded border border-slate-300 bg-white focus:ring-1 focus:ring-blue-500'
 const DASH = <span className="text-slate-400 font-mono">—</span>
 
-export function ReviewTable({ field, value, onChange, disabled, currentPersona = 'PIC', entryState, readOnly, rowRule, onAddToGroup, onDeleteRow, newRow, afterGroup, onlyGroup, hideAdd, onSendRow, onSendDecisions }: Props) {
+export function ReviewTable({ field, value, onChange, disabled, currentPersona = 'PIC', entryState, readOnly, rowRule, onAddToGroup, onDeleteRow, newRow, afterGroup, onlyGroup, hideAdd, onSendRow, onSendDecisions, onlyRows, layout = 'table' }: Props) {
   const persona = currentPersona
   const rows: Row[] = Array.isArray(value) ? value : []
   const rv = field.rowReview
@@ -114,6 +118,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     return rows
       .map((row, index) => ({ row, index }))
       .filter(({ row }) => onlyGroup === undefined || !groupColumn || String(row[groupColumn] ?? '').trim() === onlyGroup)
+      .filter(({ index }) => !onlyRows || onlyRows.includes(index))
       .filter(({ row }) => {
         if (!rv || idx <= 0) return true // the Vendor, Admin and the first stage (also a role holding it and later ones) see every row
         const s = rowStage(row, rv)
@@ -121,7 +126,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
         const laterSentBack = s >= 0 && s < idx && !!row._note && rv.stages.findIndex((st) => st.role === row._note.by) > idx
         return s === idx || laterSentBack || (s > idx && String(row[rv.stages[idx].decisionColumn] ?? '') !== '')
       })
-  }, [rows, rv, persona, onlyGroup, groupColumn])
+  }, [rows, rv, persona, onlyGroup, groupColumn, onlyRows])
 
   // "Send all": the rows shown here (e.g. one round's points) that are finished and can go to the reviewer now.
   const sendable = !locked && onSendRow ? visibleItems.filter(({ row }) => canSendRow(field, row, persona, entryState, rowRule)).map(({ index }) => index) : []
@@ -350,6 +355,69 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     if (c.type === 'dropdown') return <span className="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[11px]">{wordOf(c, r, String(v))}</span>
     if (c.type === 'date') return <span>{showDate(v)}</span>
     return <span>{String(v)}</span>
+  }
+
+  // Point-by-point view (client, Dec 10): one point as a short vertical form, same cells and rules as the table. Only
+  // what the row holds or asks for is shown; the cells this person must fill come first, marked.
+  if (layout === 'card') {
+    const blankV = (x: unknown) => x === undefined || x === null || x === '' || (Array.isArray(x) && x.length === 0)
+    return (
+      <div className="space-y-3 text-[14px] leading-relaxed">
+        {visibleItems.map(({ row: r, index: i }) => {
+          const s = rv ? rowStage(r, rv) : -1
+          const isDecisionCol = (c: TableColumn) => { const si = rv ? columnStage(rv, c.key) : -1; return si >= 0 && rv!.stages[si].decisionColumn === c.key }
+          const fields = cols.filter((c) => c.key !== groupColumn && !c.shareCellWith && (canFill(c, r) || cols.some((x) => x.shareCellWith === c.key && canFill(x, r)) || (columnVisible(field, c, r, persona, rowRule) && (!blankV(r[c.key]) || isDecisionCol(c) || field.rowStatus?.column === c.key))))
+          // "Your step now": the cells this person must give on this row. Chosen without looking at what is typed, so a
+          // field does not jump to another box (and lose the cursor) as soon as its first letter is entered.
+          const owes = (c: TableColumn) => canFill(c, r) && (isRequired(c, r, rowRule) || isDecisionCol(c) || (c.type === 'dropdown' && c.options?.length === 1 && !c.optionalAction))
+          const mine = fields.filter((c) => owes(c) || cols.some((x) => x.shareCellWith === c.key && owes(x)))
+          const rest = fields.filter((c) => !mine.includes(c))
+          const noteForReviewer = rv && s >= 0 && s < rv.stages.length && r._note && persona !== 'Vendor'
+          const cell = (c: TableColumn) => (
+            <div key={c.key} className="grid grid-cols-1 items-start gap-1 py-1.5 sm:grid-cols-[190px_1fr] sm:gap-3" data-needs-you={needsMe(c, r) || undefined} data-needs-you-label={needsMe(c, r) ? `${noun} ${r.point_no ?? i + 1} · ${labelOf(c, r)}` : undefined}>
+              <div className="pt-1 text-[13px] font-medium text-slate-600">{labelOf(c, r)}{isRequired(c, r, rowRule) && canFill(c, r) ? <span className="text-rose-600"> *</span> : ''}</div>
+              <div>
+                {(c.tags ?? []).some((tg) => rowRule?.(tg.when, r)) && (
+                  <div className="mb-1 flex flex-wrap gap-1">{(c.tags ?? []).filter((tg) => rowRule?.(tg.when, r)).map((tg) => <span key={tg.label} className={`${PILL} ${TONE_CLASS[tg.tone ?? 'neutral']}`}>{tg.label}</span>)}</div>
+                )}
+                {(canFill(c, r) || columnVisible(field, c, r, persona, rowRule)) && <div className={needsMe(c, r) ? `${NEEDS_YOU_CLS} -m-1 p-1` : ''}>{renderCell(c, r, i)}</div>}
+                {cols.filter((x) => x.shareCellWith === c.key && (canFill(x, r) || columnVisible(field, x, r, persona, rowRule))).map((x) => (
+                  <div key={x.key} className={`mt-1.5 ${needsMe(x, r) ? `${NEEDS_YOU_CLS} -m-1 p-1` : ''}`}>{renderCell(x, r, i)}</div>
+                ))}
+              </div>
+            </div>
+          )
+          return (
+            <section key={i} className={`rounded-xl border bg-white p-4 ${mine.length ? 'border-amber-300' : 'border-[var(--color-border)]'}`} data-testid="point-card">
+              {groupColumn && <div className="mb-2 text-[13px] font-semibold uppercase tracking-wide text-slate-500">{groupLabel} {String(r[groupColumn] ?? '')}</div>}
+              {noteForReviewer && <div className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-800">Returned by {r._note.by}: {r._note.text}</div>}
+              {mine.length > 0 && (
+                <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2">
+                  <div className="mb-1 text-[14px] font-semibold text-amber-900">Your step now</div>
+                  {mine.map(cell)}
+                </div>
+              )}
+              <div className="divide-y divide-slate-100">{rest.map(cell)}</div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {!locked && onSendRow && canSendRow(field, r, persona, entryState, rowRule) && (
+                  <button type="button" onClick={() => onSendRow([i])} className="rounded-lg border border-[var(--color-primary)] bg-[var(--color-primary)] px-4 py-1.5 text-[14px] font-semibold text-white hover:opacity-90" data-testid="send-row">Send to {sendTo}</button>
+                )}
+                {decisionReady(r) && (
+                  <button type="button" onClick={() => onSendDecisions!([i])} className="rounded-lg border border-[var(--color-primary)] bg-[var(--color-primary)] px-4 py-1.5 text-[14px] font-semibold text-white hover:opacity-90" data-testid="send-decision">Send to {decisionsTo}</button>
+                )}
+                {canRemoveRow(r) && <button type="button" onClick={() => removeRow(i)} className="ml-auto text-[11px] text-[var(--color-destructive)] hover:underline">Remove this {noun}</button>}
+              </div>
+              {trailOf(r).length > 0 && (
+                <div className="mt-2 border-t border-slate-100 pt-2">
+                  <div className="mb-1 text-[13px] font-semibold text-slate-700">What happened</div>
+                  <LatestFirst items={trailOf(r)} className="space-y-1 text-[13px] text-slate-600" hasDetail={(l) => typeof l !== 'string' && (!!l.changes?.length || !!l.text)} render={(l, _n, open) => (typeof l === 'string' ? l : <TrailEntry e={l} full={open} />)} />
+                </div>
+              )}
+            </section>
+          )
+        })}
+      </div>
+    )
   }
 
   return (

@@ -182,8 +182,9 @@ export const POINT_ROW_STATUS = {
  * The PIC's two judgments on a point, named as the client asked (Dec 8): the action plan (Accept / Send back, a remark
  * required to send back) and the point's closure (Closed / Open). Stored as Accept / Reject; only the words differ.
  */
-export const PLAN_DECISION = { label: 'PIC decision for Action Plan', optionLabels: { Accept: 'Accept', Reject: 'Send back' } }
-export const CLOSURE_DECISION = { label: 'PIC decision for Point Closure', optionLabels: { Accept: 'Closed', Reject: 'Open' } }
+// Client, Dec 10: the PIC reviews (accepts or sends back) a plan and a closure; it does not "decide" them.
+export const PLAN_DECISION = { label: 'PIC review of Action Plan', optionLabels: { Accept: 'Accept', Reject: 'Send back' } }
+export const CLOSURE_DECISION = { label: 'PIC review of Point Closure', optionLabels: { Accept: 'Closed', Reject: 'Open' } }
 /** One decision column for both: the closure on a point the vendor closed, the plan on a point that needs one. */
 export const pointDecisionCol = (needsPlan: ConditionNode): TableColumn => ({
   key: 'pic_decision', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels,
