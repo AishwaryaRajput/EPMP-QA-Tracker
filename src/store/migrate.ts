@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 196
+export const STORE_VERSION = 197
+// v197: the PIC's re-inspection date — auto (last closure judged), editable by the PIC
 // v196: the vendor's re-inspection date = the day the vendor last closed a point (whatever MSIL decided)
 // v195: the vendor's re-inspection date is the system's only (latest closure), not editable
 // v194: inspection — the PIC's date and status owed (marked) once the vendor's date is in; Add NG point marked when owed

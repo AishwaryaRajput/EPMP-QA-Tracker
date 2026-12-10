@@ -549,7 +549,8 @@ const PP11: PpFieldSpec[] = [
       // Filled by the system: the latest "Closed on" of the round's points (carry.hostLatest) — client, Dec 8 (hybrid).
       // Client, Dec 10: the system's only — the latest "Closed on" of the round's points (on accepted plans); not editable.
       { key: 'vendor_date', label: 'Vendor', group: 'Actual re-inspection date', type: 'date', enteredBy: 'System' },
-      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual re-inspection date', type: 'date', enteredBy: 'System' },
+      // Client, Dec 10: filled by the system (the day the PIC last judged a closure of the round); the PIC may change it.
+      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual re-inspection date', type: 'date', enteredBy: 'PIC', keepEdit: true },
       { key: 'round_done', label: 'Round done', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
       // The re-inspection's result comes from the points below (each closed or not), not from one status. The vendor
       // uploads one evidence file for it: owed once its target date has come or its points are all closed.

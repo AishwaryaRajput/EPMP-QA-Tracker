@@ -1192,6 +1192,27 @@ export function liveHostDates(def: Pick<ActivityDefinition, 'fields' | 'paramete
     })
     if (changed) out = { ...out, [host.key]: hosts }
   }
+  // The same for carry.hostLatestOf (e.g. the PIC's re-inspection date, the last day it judged a closure), unless changed by hand.
+  for (const host of def.fields) {
+    const c = host.nextRow?.carry
+    if (!c?.hostLatestOf?.length || !Array.isArray(out[host.key]) || !Array.isArray(out[c.table])) continue
+    const items: Record<string, any>[] = out[c.table]
+    let changed = false
+    let hosts = out[host.key] as Record<string, any>[]
+    for (const m of c.hostLatestOf) {
+      hosts = hosts.map((h, i) => {
+        if (Array.isArray(h._edited) && h._edited.includes(m.column)) return h
+        const dates = items.filter((r) => Number(r[c.roundColumn]) === i + 2 && !isBlank(r[m.from])).map((r) => String(r[m.from])).sort()
+        const latest = dates[dates.length - 1] ?? ''
+        if ((h[m.column] ?? '') === latest) return h
+        changed = true
+        const n: Record<string, any> = { ...h, [m.column]: latest }
+        if (!latest) delete n[m.column]
+        return n
+      })
+    }
+    if (changed) out = { ...out, [host.key]: hosts }
+  }
   return out
 }
 export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>, values: Record<string, any>, extra: RuleExtra): Record<string, any> {
@@ -1290,7 +1311,8 @@ export function joinRows(def: Pick<ActivityDefinition, 'fields' | 'parameters'>,
     for (const m of c.hostLatestOf ?? []) {
       hosts = hosts.map((h, i) => {
         const dates = items.filter((r) => Number(r[c.roundColumn]) === i + 2 && !isBlank(r[m.from])).map((r) => String(r[m.from])).sort()
-        const latest = dates[dates.length - 1] ?? ''
+        // A date its owner changed by hand (TableColumn.keepEdit) is kept.
+        const latest = Array.isArray(h._edited) && h._edited.includes(m.column) ? h[m.column] ?? '' : dates[dates.length - 1] ?? ''
         if ((h[m.column] ?? '') === latest) return h
         const n: Record<string, any> = { ...h, [m.column]: latest }
         if (!latest) delete n[m.column]
