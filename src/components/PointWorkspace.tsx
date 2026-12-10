@@ -184,16 +184,7 @@ export function PointWorkspace({ field, rows, persona, entryState, rowRule, form
 
       {inspections}
 
-      {/* What waits for this person. */}
-      {mineCount > 0 ? (
-        <div className="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2" data-testid="workspace-needs-you">
-          <span className="text-[16px] font-semibold text-amber-900">{mineCount} {mineCount === 1 ? `${noun} needs` : `${noun}s need`} you</span>
-          <span className="text-[13px] text-amber-800">{[...new Set(points.flatMap((p) => p.steps.filter((s) => s.mine).map((s) => s.text.replace('You: ', ''))))].join(' · ')}</span>
-          <button type="button" onClick={goNext} className="ml-auto rounded-md bg-[var(--color-primary)] px-3 py-1 text-[13px] font-semibold text-white hover:opacity-90">Go to next one →</button>
-        </div>
-      ) : points.length > 0 ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[14px] text-emerald-800">Nothing waits for you on the {noun}s right now.</div>
-      ) : null}
+      {/* (What waits for this person is said once, in the line under the form's title, with a jump to it.) */}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(280px,380px)_1fr]">
         {/* One line per point. */}
@@ -201,7 +192,10 @@ export function PointWorkspace({ field, rows, persona, entryState, rowRule, form
           <header className="border-b border-[var(--color-border)] px-3 py-2">
             <div className="mb-1.5 flex items-center">
               <h3 className="text-[16px] font-semibold text-[var(--color-text)]">{noun.charAt(0).toUpperCase()}{noun.slice(1)}s ({points.length})</h3>
-              {onAdd && <button type="button" onClick={addPoint} className="ml-auto text-[13px] font-semibold text-[var(--color-primary)] hover:underline">+ Add {noun}</button>}
+              <span className="ml-auto flex items-center gap-3">
+                {mineCount > 0 && <button type="button" onClick={goNext} className="text-[13px] font-semibold text-amber-800 hover:underline" data-testid="workspace-next-mine">Next for me ›</button>}
+                {onAdd && <button type="button" onClick={addPoint} className="text-[13px] font-semibold text-[var(--color-primary)] hover:underline">+ Add {noun}</button>}
+              </span>
             </div>
             <div className="flex flex-wrap gap-1">
               {chip('mine', 'Pending on me', mineCount)}

@@ -1571,7 +1571,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                   Not applicable
                 </span>
               )}
-              {!isNa && <span className="flex-none"><StatusPill
+              {/* Client, Dec 10: a form worked point by point shows one tag only, its result (Part inspection NG / OK). */}
+              {!isNa && !reportField && <span className="flex-none"><StatusPill
                 status={
                   entryState === 'Submitted' ? 'Submitted'
                   : entryState === 'Sent back' ? 'SentBack'
@@ -1580,38 +1581,6 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 }
                 size="sm"
               /></span>}
-              {/* Client, Dec 10: on a form worked point by point, who has what (points pending on you / on the other
-                  side) instead of one "Task" for the whole form; a click opens those points. */}
-              {reportField && (() => {
-                const rows: Record<string, any>[] = Array.isArray(calculatedValues[reportField.key]) ? calculatedValues[reportField.key] : []
-                if (!rows.length || isNa) return null
-                const { mine, theirs } = pendingCounts(reportField, rows, currentPersona)
-                const other = currentPersona === reportField.enteredBy ? (reportField.rowReview?.outsideView?.reviewersAs ?? 'MSIL') : 'vendor'
-                const words = (c: typeof mine) => [c.reviews && `${c.reviews} to review`, c.closures && `${c.closures} to close`, c.plans && `${c.plans} plan${c.plans === 1 ? '' : 's'} to give`].filter(Boolean).join(', ')
-                const go = (side: 'mine' | 'theirs') => {
-                  setActiveTab('form')
-                  window.setTimeout(() => {
-                    window.dispatchEvent(new CustomEvent('epmp:points-filter', { detail: side }))
-                    // Round view (no point list): the first cell waiting for this person.
-                    if (side === 'mine' && !document.querySelector('[data-testid="point-workspace"]')) {
-                      const el = document.querySelector<HTMLElement>('[data-needs-you]')
-                      if (el) jumpToNeedsYou(el)
-                    }
-                  }, 60)
-                }
-                return (
-                  <span className="inline-flex flex-none flex-wrap items-center gap-1.5 text-[12.5px] font-normal" data-testid="pending-summary">
-                    <button type="button" onClick={() => go('mine')} title={mine.points ? `Points ${mine.nos.map((n) => `#${n}`).join(', ')}: open them` : 'Nothing waits for you'}
-                      className={`rounded-md border px-2 py-0.5 ${mine.points ? 'border-amber-300 bg-amber-50 font-semibold text-amber-900 hover:border-amber-500' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
-                      {mine.points ? `Pending on you: ${mine.points} point${mine.points === 1 ? '' : 's'} (${words(mine)})` : 'Nothing pending on you'}
-                    </button>
-                    <button type="button" onClick={() => go('theirs')} title={theirs.points ? `Points ${theirs.nos.map((n) => `#${n}`).join(', ')}` : ''}
-                      className="rounded-md border border-[#bfdbfe] bg-secondary px-2 py-0.5 text-primary hover:border-[var(--color-primary)]">
-                      {theirs.points ? `Pending on ${other}: ${theirs.points} point${theirs.points === 1 ? '' : 's'} (${words(theirs)})` : `Nothing pending on ${other}`}
-                    </button>
-                  </span>
-                )
-              })()}
               {/* The next step from the activity's flow (same as the Task column in My Work). */}
               {!reportField && (() => {
                 const task = taskOf(
@@ -1632,7 +1601,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 const tone = h.bad?.includes(v) ? 'Red' : h.good?.includes(v) ? 'Green' : String(rygNow) === 'Red' ? 'Red' : String(rygNow) === 'Yellow' ? 'Yellow' : 'Green'
                 const cls = tone === 'Red' ? 'border-rose-200 bg-rose-50 text-rose-700' : tone === 'Yellow' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
                 return (
-                  <span className={`inline-flex flex-none items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold ${cls}`} data-testid="headline-status" title={`Current status (${tone})`}>
+                  <span className={`inline-flex flex-none items-center gap-1.5 rounded-md border font-semibold ${reportField ? 'px-2.5 py-1 text-[13px]' : 'px-2 py-0.5 text-[10.5px]'} ${cls}`} data-testid="headline-status" title={`Current status (${tone})`}>
                     <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${tone === 'Red' ? 'bg-rose-500' : tone === 'Yellow' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
                     {h.label ? `${h.label} ${v}` : v}
                   </span>
@@ -1680,6 +1649,52 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               PIC <strong className="text-[var(--color-text)]">{currentPic.name ? picLabel(currentPic.name) : 'Unassigned'}</strong>
             </span>
           </div>
+          {/* Client, Dec 10: one full line under the part details: what waits for you (with a jump to it), and what waits
+              on the other side. The result (Part inspection NG / OK) stays the only tag in the title. */}
+          {reportField && !isNa && (() => {
+            const rows: Record<string, any>[] = Array.isArray(calculatedValues[reportField.key]) ? calculatedValues[reportField.key] : []
+            if (!rows.length) return null
+            const { mine, theirs } = pendingCounts(reportField, rows, currentPersona)
+            const other = currentPersona === reportField.enteredBy ? (reportField.rowReview?.outsideView?.reviewersAs ?? 'MSIL') : 'the vendor'
+            const words = (c: typeof mine) => [
+              c.reviews && `${c.reviews} to review`,
+              c.closures && `${c.closures} to close`,
+              c.plans && `${c.plans} action plan${c.plans === 1 ? '' : 's'} to give`
+            ].filter(Boolean).join(' · ')
+            const pts = (n: number) => `${n} NG point${n === 1 ? '' : 's'}`
+            const go = (side: 'mine' | 'theirs') => {
+              setActiveTab('form')
+              window.setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('epmp:points-filter', { detail: side }))
+                // Round view (no point list): the first cell waiting for this person.
+                if (side === 'mine' && !document.querySelector('[data-testid="point-workspace"]')) {
+                  const el = document.querySelector<HTMLElement>('[data-needs-you]')
+                  if (el) jumpToNeedsYou(el)
+                }
+              }, 60)
+            }
+            return (
+              <div className="mt-2 flex flex-wrap items-stretch gap-2 text-[13px]" data-testid="pending-summary">
+                {mine.points > 0 ? (
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-amber-900">
+                    <span aria-hidden="true" className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full bg-amber-500 text-[12px] font-bold text-white">!</span>
+                    <span><strong>Your action:</strong> {pts(mine.points)} ({words(mine)})</span>
+                    <button type="button" onClick={() => go('mine')} className="ml-auto rounded-md bg-[var(--color-primary)] px-3 py-1 text-[13px] font-semibold text-white hover:opacity-90" title={`Points ${mine.nos.map((n) => `#${n}`).join(', ')}`}>Go to them →</button>
+                  </div>
+                ) : (
+                  <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-800">
+                    <span aria-hidden="true">✓</span> Nothing waits for you on the NG points.
+                  </div>
+                )}
+                <button type="button" onClick={() => go('theirs')} disabled={!theirs.points}
+                  className="flex flex-none items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-white px-3 py-1.5 text-left text-slate-700 enabled:hover:border-[var(--color-primary)] disabled:cursor-default"
+                  title={theirs.points ? `Points ${theirs.nos.map((n) => `#${n}`).join(', ')}: show them` : ''}>
+                  <span className="text-[var(--color-muted)]">Waiting on {other}:</span>
+                  <strong className="font-semibold">{theirs.points ? `${pts(theirs.points)} (${words(theirs)})` : 'nothing'}</strong>
+                </button>
+              </div>
+            )
+          })()}
           {/* Bundling: a bundled part follows its main part (or has its own data); a main part lists its bundled parts. */}
           {mainNo && (
             <div className={`mt-1.5 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1 text-[11px] ${following ? 'border-[#bfdbfe] bg-secondary text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`} data-bundle-note>
