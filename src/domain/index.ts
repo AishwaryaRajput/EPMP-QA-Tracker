@@ -66,6 +66,9 @@ export interface TableColumn {
   keepEdit?: boolean
   /** Shown inside another column's cell (its key), under that column's control, instead of a column of its own (e.g. "Revise date" beside "Mark closed"). */
   shareCellWith?: string
+  /** A status cell shown as a coloured chip, its colour by value (e.g. an action's status, as in Process audit). */
+  chipTones?: Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>
+
   /** Small coloured tags above the cell, each where its row condition holds (e.g. why a reason is asked: "Beyond MRD"). */
   tags?: { when: ConditionNode; label: string; tone?: 'danger' | 'warning' | 'accent' }[]
   halfWidth?: boolean

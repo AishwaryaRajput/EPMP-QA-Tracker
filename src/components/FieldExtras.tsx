@@ -115,6 +115,13 @@ const rowLocked = (field: FieldDefinition, i: number, n: number, row?: Record<st
  * that apply to that row are shown (a column whose row rule does not hold is left out, not shown as "—"). Calculated
  * (System) columns read as values. Same aria-labels as the grid, so either layout is filled the same way.
  */
+const CHIP_TONES: Record<string, string> = {
+  neutral: 'bg-slate-100 text-slate-700',
+  accent: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+  success: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
+  warning: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
+  danger: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
+}
 /** Marks a cell or field waiting for the person viewing (client, Dec 8: shows where the next input goes). */
 export const NEEDS_YOU_CLS = 'rounded-lg bg-amber-50/80 ring-1 ring-amber-300 shadow-[0_0_0_3px_rgba(251,191,36,0.18)]'
 export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, setCell, removeRow, onlyRow, persona }: FormRowsProps) {
@@ -156,7 +163,10 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
                   // A one-choice action owed (e.g. Mark closed), as in the grids: marked unless it is optional (TableColumn.optionalAction).
                   const owedChoice = editable && c.type === 'dropdown' && c.options?.length === 1 && !c.optionalAction && (v === undefined || v === null || v === '')
                   return { c, label, editable, required, needsYou: needsYou || owedChoice, el: (
-                    system || !editable ? (
+                    c.chipTones && !(v === undefined || v === null || v === '') ? (
+                        // A status as a coloured chip (TableColumn.chipTones), e.g. "Awaiting MSIL review".
+                        <span className={`inline-block rounded-md px-2.5 py-1 text-[13px] font-semibold ${CHIP_TONES[c.chipTones[String(v)] ?? 'neutral']}`} aria-label={label} data-testid="action-step">{String(v)}</span>
+                      ) : system || !editable ? (
                         <div className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-sm ${system ? 'bg-[var(--color-surface)] font-medium' : 'bg-[var(--color-surface)]'} text-[var(--color-text)]`} aria-label={label}>
                           {lockNote ? <span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{lockNote}</span> : v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) ? <span className={c.emptyText ? 'text-[12px] italic text-[var(--color-muted)]' : 'text-[var(--color-muted)]'}>{c.emptyText ?? '—'}</span> : c.type === 'date' ? showDate(v) : c.readLabels?.[String(v)] ?? cellText(v)}
                         </div>

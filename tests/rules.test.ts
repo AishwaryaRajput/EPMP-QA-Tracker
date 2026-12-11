@@ -2692,7 +2692,7 @@ t('PPVT (client, Dec 9): the closure date is written by the system once the cycl
   const kept = calc({ scope: 'Vendor scope', vendor_ppvt: [okRow], msil_requirement: [{}], closure_comments: 'All OK.', closure_date: '2026-10-11' })
   assert.equal(kept.closure_date, '2026-10-11')
 })
-t('PPVT actions (client, Dec 9): MSIL accepts / sends back the plan; Revise date asks a new date, comment and tagged reason, decided again; the original date kept; each NG of the next round opens when its action closes', async () => {
+t('PPVT actions (client, Dec 9–10): MSIL accepts / sends back the plan; no Revise date; each action shows its status first; the original date kept; each NG of the next round opens when its action closes', async () => {
   const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
   const { clearChangedDependents, rowsToStart, newRowFor } = await import('../src/engine')
   const vp = def.fields.find((f) => f.key === 'vendor_ppvt')!
@@ -2703,34 +2703,36 @@ t('PPVT actions (client, Dec 9): MSIL accepts / sends back the plan; Revise date
   // The original target date is kept by the system.
   const r0 = calc({ vendor_ppvt: [row] }).vendor_ppvt[0]
   assert.equal(r0.capacity_first_target, '2026-12-20')
-  // The PIC decides; the action (Closed / Revise date) opens only on an accepted plan.
+  // The PIC decides; the action (Mark closed) opens only on an accepted plan.
   assert.equal(rule({})(col('capacity_plan_decision').requiredRule!, r0), true)
   assert.equal(rule({})(col('capacity_action_status').showRule!, r0), false)
   const acc = { ...r0, capacity_plan_decision: 'Accept' }
-  assert.deepEqual([rule({})(col('capacity_action_status').showRule!, acc), rule({})(col('capacity_revise').showRule!, acc)], [true, true])
+  assert.equal(rule({})(col('capacity_action_status').showRule!, acc), true)
+  // Client, Dec 10: no Revise date.
+  for (const k of ['capacity_revise', 'capacity_revise_from', 'capacity_change_reason', 'capacity_change_comment', 'quality_revise']) assert.equal(vp.columns!.some((c) => c.key === k), false, k)
+  // Client, Dec 10 (as Process audit): each action's status first, in words, with its colour.
+  const step = (v: any, today = '2026-12-09') => calc({ vendor_ppvt: [v] }, today).vendor_ppvt[0].capacity_step
+  assert.equal(vp.columns!.findIndex((c) => c.key === 'capacity_step') < vp.columns!.findIndex((c) => c.key === 'capacity_action_plan'), true)
+  assert.ok(col('capacity_step').chipTones)
+  assert.equal(step({ ...row, capacity_action_plan: '', capacity_target_date: '' }), 'Awaiting action plan')
+  assert.equal(step(row), 'Awaiting MSIL review')
+  assert.equal(step({ ...row, capacity_plan_decision: 'Send back', capacity_plan_remark: 'too vague' }), 'Sent back: vendor to change the plan')
+  assert.equal(step({ ...row, capacity_plan_decision: 'Accept' }), 'Accepted: vendor to close')
+  assert.equal(step({ ...row, capacity_plan_decision: 'Accept' }, '2026-12-22'), 'Delayed: vendor to close')
+  assert.equal(step({ ...row, capacity_plan_decision: 'Accept', capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-12-15' }), 'Closed on time')
+  assert.equal(step({ ...row, capacity_plan_decision: 'Accept', capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-12-22' }, '2026-12-22'), 'Closed late: reason for delay owed')
+  assert.equal(step({ ...row, capacity_plan_decision: 'Accept', capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-12-22', capacity_delay_reason: 'Others', capacity_delay_remark: 'm' }, '2026-12-22'), 'Closed late')
+  assert.equal(step({ ...row, capacity_status: undefined, capacity_observed: 600 }) ?? '', '', 'capacity OK: no action')
   // Sent back: changing the plan clears the decision (open again for MSIL).
   const back = { ...r0, capacity_plan_decision: 'Send back', capacity_plan_remark: 'too vague', _sent: ['capacity_plan_decision'] }
   const edited: any = clearChangedDependents(vp, [back], [{ ...back, capacity_action_plan: 'Second shift from 15 Dec' }])
   assert.deepEqual([edited[0].capacity_plan_decision, edited[0].capacity_plan_remark, edited[0]._sent], [undefined, undefined, []])
   assert.equal(rule({})(col('capacity_action_plan').reopenWhen!, back), true, 'a plan sent back can be changed after it was submitted')
-  // Revise date: the decision is cleared; the new date, comment and reason are asked; the reason is tagged.
-  const pressed: any = (clearChangedDependents(vp, [acc], [{ ...acc, capacity_revise: 'Revise date' }]) as any[])[0]
-  assert.equal(pressed.capacity_plan_decision, undefined)
-  const rv = calc({ vendor_ppvt: [pressed] }).vendor_ppvt[0]
-  assert.equal(rv.capacity_revise_from, '2026-12-20', 'the date before the revision')
-  assert.deepEqual([rule({})(col('capacity_change_reason').requiredRule!, rv), rule({})(col('capacity_change_comment').requiredRule!, rv), rule({})(col('capacity_target_date').reopenWhen!, rv)], [true, true, true])
-  assert.deepEqual(col('capacity_change_reason').tags!.filter((tg) => rule({})(tg.when, rv)).map((tg) => tg.label), ['Timeline revised'])
-  const passed = calc({ vendor_ppvt: [pressed] }, '2026-12-22').vendor_ppvt[0]
-  assert.deepEqual(col('capacity_change_reason').tags!.filter((tg) => rowRuleFor(def, {}, { today: '2026-12-22' })(tg.when, passed)).map((tg) => tg.label), ['Timeline passed'])
-  // The decision waits for the reason and comment; MSIL accepts the new date → the revision request is cleared, the original kept.
-  const given = { ...rv, capacity_target_date: '2027-01-10', capacity_change_reason: 'Others', capacity_change_comment: 'Shift approval late' }
-  assert.equal(rule({})(col('capacity_plan_decision').showRule!, rv), false)
-  assert.equal(rule({})(col('capacity_plan_decision').showRule!, given), true)
-  const done = calc({ vendor_ppvt: [{ ...given, capacity_plan_decision: 'Accept' }] }).vendor_ppvt[0]
-  assert.deepEqual([done.capacity_revise, done.capacity_change_reason, done.capacity_target_date, done.capacity_first_target], [undefined, undefined, '2027-01-10', '2026-12-20'])
-  // Client, Dec 9: "Revise date" sits in the action status cell; once MSIL has decided every plan, accepted actions still
-  // open send the form to the vendor.
-  assert.equal(col('capacity_revise').shareCellWith, 'capacity_action_status')
+  // Sent back and given a new date: the original date is kept and shown.
+  const redone = calc({ vendor_ppvt: [{ ...r0, capacity_target_date: '2027-01-10' }] }).vendor_ppvt[0]
+  assert.deepEqual([redone.capacity_target_date, redone.capacity_first_target], ['2027-01-10', '2026-12-20'])
+  assert.equal(rule({})(col('capacity_first_target').showRule!, redone), true)
+  // Once MSIL has decided every plan, accepted actions still open send the form to the vendor.
   const { sendBackDue } = await import('../src/engine')
   assert.equal(sendBackDue(def, calc({ vendor_ppvt: [acc] }), { today: '2026-12-09' }), true, 'accepted, open: to the vendor')
   assert.equal(sendBackDue(def, calc({ vendor_ppvt: [{ ...row, quality_status: 'NG', quality_issue: 'q', rejection_pct: 1, quality_action_plan: 'f', quality_target_date: '2026-12-22', capacity_plan_decision: 'Accept' }] }), { today: '2026-12-09' }), false, 'a plan still undecided: the PIC first')

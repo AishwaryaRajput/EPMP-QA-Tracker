@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 201
+export const STORE_VERSION = 202
+// v202: PPVT (client, Dec 10) — no Revise date; each capacity / quality action shows its status first (as Process audit)
 // v201: Part inspection (client, Dec 10) — "PIC review of Action Plan / Point Closure"; delay / beyond-MRD reason on the
 // first inspection only when OK, none on re-inspections; round 1 PIC date auto-filled, PIC status NG by default;
 // point-by-point view, progress steps, NG points report

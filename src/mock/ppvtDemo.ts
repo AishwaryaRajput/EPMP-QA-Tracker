@@ -39,52 +39,60 @@ const QUAL_CM = ['Part Correction', 'Process Correction', 'Both']
 
 /**
  * A capacity / quality action (client, Dec 9 — as inspection): the vendor gives the action plan and target date; MSIL
- * accepts it or sends it back (choosing the round's requirement with the acceptance). Accepted, the vendor either marks
- * it Closed (closure remarks; dated by the system) or asks to revise the date (new target date, vendor comment and a
- * reason tagged "Timeline revised" / "Timeline passed"), which MSIL accepts or sends back again. The original target
- * date stays shown. Closed after its target date: the reason for delay. The system shows where it stands.
+ * accepts it or sends it back (choosing the round's requirement with the acceptance). Accepted, the vendor marks it
+ * Closed (closure remarks; dated by the system). Client, Dec 10: no "Revise date". Closed after its target date: the
+ * reason for delay. Its status (as in Process audit) shows first: where it stands and whose move it is.
  */
 const ACTION_STATES = ['Open', 'Delayed', 'Closed on time', 'Closed late']
+/**
+ * Client, Dec 10 (as Process audit): where the action stands and whose move it is, shown first in the action's block.
+ * The same words for the vendor and MSIL.
+ */
+export const ACTION_STEPS = ['Awaiting action plan', 'Awaiting MSIL review', 'Sent back: vendor to change the plan', 'Accepted: vendor to close', 'Delayed: vendor to close', 'Closed late: reason for delay owed', 'Closed on time', 'Closed late']
+const STEP_TONES: Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'> = {
+  'Awaiting action plan': 'warning', 'Awaiting MSIL review': 'accent', 'Sent back: vendor to change the plan': 'warning', 'Accepted: vendor to close': 'accent',
+  'Delayed: vendor to close': 'danger', 'Closed late: reason for delay owed': 'danger', 'Closed on time': 'success', 'Closed late': 'warning'
+}
 const actionFlow = (p: 'capacity' | 'quality', label: string, ng: ConditionNode, cm: TableColumn): TableColumn[] => {
   const plan = F(`${p}_action_plan`), target = F(`${p}_target_date`), status = F(`${p}_action_status`), closedOn = F(`${p}_closed_on`)
-  const dec = F(`${p}_plan_decision`), revise = F(`${p}_revise`)
+  const dec = F(`${p}_plan_decision`)
   const closed = eq(status, K('Closed'))
   const accepted = eq(dec, K('Accept'))
-  const revising = AND(ng, eq(revise, K('Revise date')))
   const lateClosed = eq(F(`${p}_action_state`), K('Closed late'))
   const plain = (c: TableColumn): TableColumn => c
   return [
+    // Client, Dec 10 (as Process audit): the action's status first, in words, with its colour.
+    { key: `${p}_step`, label: `${label} Action — status`, type: 'dropdown', options: ACTION_STEPS, enteredBy: 'System', showRule: ng, startRow: true, chipTones: STEP_TONES,
+      calc: { rules: [
+        { when: AND(ng, closed, filled(target), filled(closedOn), le(closedOn, target)), value: val('Closed on time') },
+        { when: AND(ng, closed, filled(target), filled(closedOn), OR(blank(F(`${p}_delay_reason`)), blank(F(`${p}_delay_remark`)))), value: val('Closed late: reason for delay owed') },
+        { when: AND(ng, closed), value: val('Closed late') },
+        { when: AND(ng, accepted, filled(target), gt(TODAY, target)), value: val('Delayed: vendor to close') },
+        { when: AND(ng, accepted), value: val('Accepted: vendor to close') },
+        { when: AND(ng, eq(dec, K('Send back'))), value: val('Sent back: vendor to change the plan') },
+        { when: AND(ng, filled(plan), filled(target)), value: val('Awaiting MSIL review') },
+        { when: ng, value: val('Awaiting action plan') }
+      ], else: val('') } },
     plain({ key: `${p}_action_plan`, label: `${label} Action Plan`, type: 'longText', enteredBy: 'Vendor', halfWidth: true, startRow: true, showRule: ng, requiredRule: ng,
       lockRule: OR(closed, accepted), reopenWhen: AND(ne(status, K('Closed')), ne(dec, K('Accept'))) }),
     plain({ key: `${p}_target_date`, label: `${label} Action Target Date`, type: 'date', enteredBy: 'Vendor', showRule: ng, requiredRule: ng,
       lockRule: OR(closed, accepted), reopenWhen: AND(ne(status, K('Closed')), ne(dec, K('Accept'))) }),
-    // The first target date given, kept by the system; shown once the date has been revised.
+    // The first target date given, kept by the system; shown once the date has changed (e.g. a plan sent back and given again).
     { key: `${p}_first_target`, label: `${label} Original Target Date`, type: 'date', enteredBy: 'System', showRule: AND(ng, filled(F(`${p}_first_target`)), ne(F(`${p}_first_target`), target)), stampDateWhen: AND(ng, filled(target)), stampFrom: `${p}_target_date` },
-    // Revising: the new date, why (vendor comment) and the reason, tagged with the case.
-    { key: `${p}_revise_from`, label: `${label} Target date before the revision`, type: 'date', enteredBy: 'System', visibleTo: ['System'], stampDateWhen: revising, stampFrom: `${p}_target_date` },
-    { key: `${p}_change_comment`, fillAfterSubmit: true, label: `${label} Vendor Comment`, type: 'longText', enteredBy: 'Vendor', showRule: revising, requiredRule: revising, clearWhen: accepted },
-    { key: `${p}_change_reason`, fillAfterSubmit: true, label: `${label} Reason`, type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: revising, requiredRule: revising, clearWhen: accepted,
-      tags: [
-        { when: AND(filled(F(`${p}_revise_from`)), gt(TODAY, F(`${p}_revise_from`))), label: 'Timeline passed', tone: 'warning' },
-        { when: OR(blank(F(`${p}_revise_from`)), le(TODAY, F(`${p}_revise_from`))), label: 'Timeline revised', tone: 'accent' }
-      ] },
-    // MSIL's decision on the plan and date (again after a revision): Accept, or Send back with a remark.
+    // MSIL's review of the plan and date: Accept, or Send back with a remark (client, Dec 10: no "Revise date").
     // Client, Dec 9: worded as MSIL's review of the plan and its target date (the vendor reads Accepted / Sent back /
     // Awaiting MSIL review).
     { key: `${p}_plan_decision`, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Review of ${label} Plan & Target Date`, type: 'dropdown', options: ['Accept', 'Send back'], choiceButtons: true, readLabels: { Accept: 'Accepted', 'Send back': 'Sent back' }, emptyText: 'Awaiting MSIL review', enteredBy: 'PIC',
-      showRule: AND(ng, filled(plan), filled(target), OR(ne(revise, K('Revise date')), AND(filled(F(`${p}_change_reason`)), filled(F(`${p}_change_comment`))))),
-      requiredRule: AND(ng, filled(plan), filled(target), OR(ne(revise, K('Revise date')), AND(filled(F(`${p}_change_reason`)), filled(F(`${p}_change_comment`))))),
-      clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`, `${p}_revise`] },
+      showRule: AND(ng, filled(plan), filled(target)),
+      requiredRule: AND(ng, filled(plan), filled(target)),
+      clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`] },
     { key: `${p}_plan_remark`, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Remark on ${label} Plan`, type: 'longText', enteredBy: 'PIC', showRule: AND(ng, eq(dec, K('Send back'))), requiredRule: AND(ng, eq(dec, K('Send back'))),
-      clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`, `${p}_revise`] },
+      clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`] },
     // Client, Dec 10: then the PIC classifies the countermeasure (after its review of the plan), hidden from the vendor —
     // owed (marked) once the plan and date are in.
     { ...cm, requiredRule: cm.showRule ? AND(cm.showRule, filled(plan), filled(target)) : AND(filled(plan), filled(target)) },
-    // The vendor's action on an accepted plan: Closed, or Revise date.
-    { key: `${p}_action_status`, fillAfterSubmit: true, label: `${label} Action Status`, type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: AND(ng, OR(closed, AND(accepted, ne(revise, K('Revise date'))))) },
-    // Shown in the action status cell, beside Mark closed (client, Dec 9).
-    { key: `${p}_revise`, fillAfterSubmit: true, label: `${label} Revise Target Date`, type: 'dropdown', options: ['Revise date'], optionLabels: { 'Revise date': 'Revise date' }, shareCellWith: `${p}_action_status`, enteredBy: 'Vendor', optionalAction: true,
-      showRule: AND(ng, ne(status, K('Closed')), OR(accepted, eq(revise, K('Revise date')))), clearWhen: accepted },
+    // The vendor's action on an accepted plan: Mark closed (client, Dec 10: no "Revise date").
+    { key: `${p}_action_status`, fillAfterSubmit: true, label: `${label} Action Status`, type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: AND(ng, OR(closed, accepted)) },
     // What was done to close it: given with the Closed status (required), fixed once submitted.
     { key: `${p}_closure_remarks`, fillAfterSubmit: true, label: `${label} Closure Remarks`, type: 'longText', enteredBy: 'Vendor', showRule: AND(ng, closed), requiredRule: AND(ng, closed) },
     // Dated by the system: the day the vendor marks the action Closed.
@@ -441,7 +449,7 @@ export const PPVT_DEMO: ActivityDefinition = {
   showSectionTitles: true,
   fields,
   // Back to the vendor (notified): an action plan owed for an NG the MSIL PPVT found, or a reason for a delayed action.
-  sendBackWhen: { when: OR(gt(F('plans_owed'), K(0)), gt(F('delay_reasons_owed'), K(0)), gt(F('plans_sent_back'), K(0)), AND(gt(F('actions_with_vendor'), K(0)), eq(F('plans_undecided'), K(0)))), comment: 'Action needed: close each accepted action (or revise its date), give the action plan and target date (or change the one MSIL sent back), or the reason for delay of an action closed after its target date.' },
+  sendBackWhen: { when: OR(gt(F('plans_owed'), K(0)), gt(F('delay_reasons_owed'), K(0)), gt(F('plans_sent_back'), K(0)), AND(gt(F('actions_with_vendor'), K(0)), eq(F('plans_undecided'), K(0)))), comment: 'Action needed: close each accepted action, give the action plan and target date (or change the one MSIL sent back), or the reason for delay of an action closed after its target date.' },
   // The PIC closes the activity only once the cycles have ended: every PPVT OK, or OK As It Is (an NG round needs its requirement).
   approveWhen: ne(F('cycle_status'), K('Open')),
   approveHint: 'For a round that is not OK, choose the Requirement (Re-PPVT, Counter Measure Verification or OK As It Is) first.',
