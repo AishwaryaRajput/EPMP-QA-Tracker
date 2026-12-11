@@ -229,7 +229,7 @@ export function VendorPlanningPage() {
           <div className="flex flex-wrap items-center gap-3 border-b border-[var(--color-border)] px-4 py-2.5">
             <span className="text-[12px] font-semibold text-[var(--color-text)]">{view === 'status' ? 'Part-wise planning status' : `Planning · ${shown.length} activit${shown.length === 1 ? 'y' : 'ies'}`}</span>
             <div className="inline-flex rounded-lg bg-[#eef0f4] p-0.5" role="group" aria-label="View">
-              {([['table', 'Table'], ['gantt', 'Gantt'], ['timeline', 'MSIL timeline'], ['status', 'Part status']] as const).map(([id, label]) => (
+              {([['table', 'Table'], ['gantt', 'MSIL Plan vs Vendor Plan'], ['timeline', 'Plan Vs Actual'], ['status', 'Part status']] as const).map(([id, label]) => (
                 <button key={id} type="button" onClick={() => setView(id)} aria-pressed={view === id}
                   className={`rounded-md px-2.5 py-1 text-[10.5px] font-medium ${view === id ? 'bg-white text-[#101828] shadow-sm' : 'text-[#475467]'}`}>{label}</button>
               ))}
@@ -453,7 +453,7 @@ function PlanGantt({ rows, onSet, partInfo, partActions }: {
         <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-px bg-red-500" />Today</span>
         <span className="ml-auto text-[var(--color-muted)]">Click a row to start the planned bar there (exact dates in the Table)</span>
       </div>
-      <div className="max-h-[calc(100vh-330px)] overflow-auto" role="grid" aria-label="Planning Gantt">
+      <div className="max-h-[calc(100vh-330px)] overflow-auto" role="grid" aria-label="MSIL Plan vs Vendor Plan">
         <div className="relative" style={{ width: LEFT + width }}>
           <div className="sticky top-0 z-20 flex border-b border-[var(--color-border)] bg-[#dce8fb]">
             <div className="sticky left-0 z-30 flex-none border-r border-[var(--color-border)] bg-[#dce8fb] px-3 py-1.5 text-[10.5px] font-medium text-[#344054]" style={{ width: LEFT }}>Part · Activity</div>

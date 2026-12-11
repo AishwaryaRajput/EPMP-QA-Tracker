@@ -133,7 +133,7 @@ export function PlanVsActual({ rows, models, msOrder }: { rows: PvaRow[]; models
         <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-px bg-red-500" />Today</span>
         <span className="ml-auto text-[var(--color-muted)]">{items.length} activities · {counts.done} done · {counts.late} past the plan · {counts.notStarted} not started</span>
       </div>
-      <div className="max-h-[calc(100vh-330px)] overflow-auto" role="grid" aria-label="MSIL timeline and vendor activities">
+      <div className="max-h-[calc(100vh-330px)] overflow-auto" role="grid" aria-label="Plan Vs Actual">
         <div className="relative" style={{ width: LEFT + width }}>
           {/* Months */}
           <div className="sticky top-0 z-30 flex border-b border-[var(--color-border)] bg-[var(--color-table-head)]">
