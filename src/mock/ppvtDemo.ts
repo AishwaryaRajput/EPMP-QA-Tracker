@@ -95,7 +95,7 @@ const actionFlow = (p: 'capacity' | 'quality', label: string, ng: ConditionNode,
     // Client, Dec 10: then the PIC classifies the countermeasure (after its review of the plan), hidden from the vendor —
     // owed (marked) once the plan and date are in.
     // Client, Dec 11: locked, and not asked, while the plan is sent back (it is classified once a plan is accepted or awaits review).
-    { ...cm, requiredRule: AND(...(cm.showRule ? [cm.showRule] : []), filled(plan), filled(target), ne(dec, K('Send back'))),
+    { ...cm, finalOnSave: true, requiredRule: AND(...(cm.showRule ? [cm.showRule] : []), filled(plan), filled(target), ne(dec, K('Send back'))),
       lockRule: cm.lockRule ? OR(cm.lockRule, eq(dec, K('Send back'))) : eq(dec, K('Send back')),
       lockMessage: 'Opens once the vendor gives the action plan and target date (and again after a plan sent back is given anew).' },
     // The vendor's action on an accepted plan: Mark closed (client, Dec 10: no "Revise date").
@@ -188,6 +188,11 @@ const ifVendorOk = (c: TableColumn): TableColumn => (c.enteredBy === 'System' &&
   ...c, showRule: c.showRule ? AND(c.showRule, VENDOR_NOT_NG) : VENDOR_NOT_NG,
   ...(c.required || c.requiredRule ? { required: false, requiredRule: c.requiredRule ? AND(c.requiredRule, VENDOR_NOT_NG) : VENDOR_NOT_NG } : {})
 })
+/**
+ * Client, Dec 11: what the PIC enters in the MSIL PPVT (measurements, issues, statuses, C/M categories, reviews) is final
+ * once saved: the vendor works to it, so it is never changed later (TableColumn.finalOnSave).
+ */
+const picFinal = (c: TableColumn): TableColumn => (c.calc || c.autoFill || c.enteredBy === 'System' || (c.enteredBy ?? 'PIC') !== 'PIC' ? c : { ...c, finalOnSave: true })
 const waitForVendor = (c: TableColumn): TableColumn =>
   (c.calc || c.enteredBy === 'System' ? c : { ...c, lockRule: c.lockRule ? OR(c.lockRule, VENDOR_OPEN) : VENDOR_OPEN, lockMessage: 'Waiting for the vendor: the MSIL PPVT opens once the vendor has submitted this round\'s PPVT / Re-PPVT.' })
 
@@ -290,7 +295,7 @@ const fields: FieldDefinition[] = [
       waitForVendor({ key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG }),
       ...actionFlow('quality', 'Quality', MSIL_QUAL, { ...waitForVendor({ key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: MSIL_QUAL, openInEarlierRows: true, lockRule: OR(blank(F('quality_action_plan')), blank(F('quality_target_date'))) }), lockMessage: 'Opens once the vendor gives the quality action plan and target date.' }),
       overallCol()
-    ] as TableColumn[]).map(ifVendorOk),
+    ] as TableColumn[]).map(ifVendorOk).map(picFinal),
     // Each round's MSIL PPVT sits in that round's card, under the Vendor PPVT (client, Dec 8).
     showUnderGroupsOf: 'vendor_ppvt',
     // … shown to the vendor only once MSIL has done it (both statuses in), client Dec 8.
@@ -343,7 +348,8 @@ const fields: FieldDefinition[] = [
       { key: 'action_closed', label: 'Every action of this round closed', type: 'text', enteredBy: 'System', visibleTo: ['System'],
         calc: { rules: [{ when: AND(roundActionDone('vendor_ppvt', 'capacity'), roundActionDone('vendor_ppvt', 'quality'), roundActionDone('msil_ppvt', 'capacity'), roundActionDone('msil_ppvt', 'quality')), value: val('Yes') }], else: val('') } },
       // Client, Dec 9: one per round — chosen by the PIC when accepting the vendor's plan; for an NG MSIL found, at once.
-      { key: 'requirement', label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: AND(eq(F('round_ok'), K('No')), OR(eq(F('plan_accepted'), K('Yes')), eq(F('msil_ng'), K('Yes')))) },
+      // Final once saved (client, Dec 11): the round goes on from it.
+      { key: 'requirement', finalOnSave: true, label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: AND(eq(F('round_ok'), K('No')), OR(eq(F('plan_accepted'), K('Yes')), eq(F('msil_ng'), K('Yes')))) },
     ],
     // Client, Dec 8: no re-verification fields (current status, target date, C/M actual dates): rounds only — the vendor
     // declares, the PIC verifies; not OK → Re-PPVT / Counter Measure Verification opens the next round, until all is OK.

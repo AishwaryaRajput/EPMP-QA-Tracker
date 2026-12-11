@@ -2905,6 +2905,17 @@ t('PPVT whole flow (client, Dec 11): MSIL\'s decisions final once saved; a sent-
   const mp = def.fields.find((f) => f.key === 'msil_ppvt')!
   const qi = mp.columns!.find((c) => c.key === 'quality_issue')!
   assert.deepEqual([rule({})(qi.requiredRule!, { quality_status: 'NG', vendor_overall: 'OK' }), rule({})(qi.requiredRule!, { quality_status: 'OK', vendor_overall: 'OK' })], [true, false])
+  // Client, Dec 11: what the PIC enters in the MSIL PPVT and the requirement is final once saved (the vendor works to it);
+  // a box the PIC left blank stays open; the vendor's plan in the MSIL PPVT stays the vendor's.
+  const pic = stampFinalCells(def, { msil_ppvt: [{ vendor_done: 'Yes', current_volume: 1000, other_volume: 20, capacity_observed: 1000, ppvt_actual_date: '2026-12-11', capacity_issue: 'NG issue', quality_status: 'NG', capacity_action_plan: 'vendor plan' }], msil_requirement: [{ requirement: 'Re-PPVT' }] }, 'PIC')
+  const mrow = pic.msil_ppvt[0]
+  for (const k of ['current_volume', 'other_volume', 'capacity_observed', 'ppvt_actual_date', 'capacity_issue', 'quality_status']) assert.equal(cellSubmitted(mp, k, mrow), true, `MSIL PPVT ${k}: final once saved`)
+  assert.equal(cellSubmitted(mp, 'quality_issue', { ...mrow, quality_issue: 'B' }), false, 'a box left blank stays open (no lock after one letter)')
+  assert.equal(cellSubmitted(mp, 'capacity_action_plan', mrow), false, 'the vendor\'s cell is not the PIC\'s')
+  const rq = def.fields.find((f) => f.key === 'msil_requirement')!
+  assert.equal(cellSubmitted(rq, 'requirement', pic.msil_requirement[0]), true, 'requirement final once saved')
+  // The vendor's own saves never make the vendor's entries final this way (they stay as the vendor submits them).
+  assert.equal(stampFinalCells(def, { vendor_ppvt: [{ current_volume: 5 }] }, 'Vendor').vendor_ppvt[0]._sent, undefined)
 })
 t('Part inspection (client, Dec 9): the vendor\'s re-inspection date follows each closure on an accepted plan (latest so far); not editable (client, Dec 10)', async () => {
   const { joinRows, clearChangedDependents } = await import('../src/engine')

@@ -487,11 +487,13 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     return !issues.some((i) => i.severity === 'block')
   }
   /** Saves through the store's checked path; returns false (and shows why) when a rule blocks it. */
-  function persist(input: Record<string, any>): boolean {
+  function persist(input: Record<string, any>, opts: { auto?: boolean } = {}): boolean {
     // A point updated while it waits for a decision says so in its history (RowReview.fillerEditsWhilePending).
     // … and cells filled after their row was submitted (e.g. Action status "Closed") are submitted, timestamped.
     // Client, Dec 11: decisions saved are final (TableColumn.finalOnSave, e.g. MSIL's Accept / Send back of a plan).
-    const values = stampFinalCells(activity, submitLateCells(activity, logPendingEdits(activity, input, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona)
+    // (Not on the system's own save that opens a round: only the person's save makes their entries final.)
+    const late = submitLateCells(activity, logPendingEdits(activity, input, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra))
+    const values = opts.auto ? late : stampFinalCells(activity, late, currentPersona)
     const issues = saveChecked(row.id, partNo, values, currentPersona)
     setStoreIssues(issues.map((i) => i.message))
     // Saved: the form takes what the store now holds (calculations, cleared fields, a new cycle).
@@ -515,7 +517,6 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   }, [])
   useEffect(() => {
     if (following || isNotApplicable(entry) || !entry) return
-    if (typingInBox()) return
     // Client, Dec 10: a round of a table the current role fills itself (e.g. the PIC's MSIL PPVT once the vendor's
     // Re-PPVT is OK) opens at once for that role, also on opening the form — no save needed first.
     const ownDue = rowsToStart(activity, calculatedValues, extra).filter((f) => f.enteredBy === currentPersona && currentPersona !== 'Vendor')
@@ -527,9 +528,14 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const joined = carried.length ? joinRows(activity, calculatedValues, extra) : calculatedValues
     const moved = currentPersona !== 'Vendor' ? [] : carried.filter((t) => (Array.isArray(joined[t]) ? joined[t].length : 0) !== (Array.isArray(calculatedValues[t]) ? calculatedValues[t].length : 0))
     if (!due.length && !moved.length) return
+    // Client, Dec 11: a round that carries nothing over (e.g. the Re-PPVT once both actions are closed) opens at once, also
+    // while a box is being typed in — nothing typed is held or locked by it (blank cells are never held as submitted and
+    // the typed text is kept). One that carries points over waits until the box is left, as before.
+    const waitBox = moved.length > 0 || due.some((f) => !!f.nextRow?.carry)
+    if (waitBox && typingInBox()) return
     const key = JSON.stringify([...due.map((f) => [f.key, Array.isArray(calculatedValues[f.key]) ? calculatedValues[f.key].length : 0]), ...moved.map((t) => [t, Array.isArray(joined[t]) ? joined[t].length : 0, Array.isArray(calculatedValues[t]) ? calculatedValues[t].length : 0])])
     if (autoStartKey.current === key) return
-    const t = setTimeout(() => { if (typingInBox()) return; autoStartKey.current = key; persist(localValues) }, 600)
+    const t = setTimeout(() => { if (waitBox && typingInBox()) return; autoStartKey.current = key; persist(localValues, { auto: true }) }, 600)
     return () => clearTimeout(t)
   }, [leftBox, currentPersona, following, entry, activity, calculatedValues, extra, localValues])
 
