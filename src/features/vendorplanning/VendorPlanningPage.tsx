@@ -56,7 +56,6 @@ export function VendorPlanningPage() {
   const [fVendors, setFVendors] = useState<string[]>([]) // vendor codes
   const [trial, setTrial] = useState('All')
   const [view, setView] = useState<'table' | 'gantt' | 'timeline' | 'status'>('table')
-  const [show, setShow] = useState<'all' | 'unplanned' | 'late' | 'awaiting' | 'sentback'>(() => (['awaiting', 'sentback', 'late', 'unplanned'] as const).find((x) => x === params.get('show')) ?? 'all')
   const modelOptions = [...new Set(scoped.map((p) => p.model))].sort().map((value) => ({ value }))
   const vendorOptions = [...new Map(scoped.filter((p) => p.vendorCode).map((p) => [p.vendorCode, p.vendorName])).entries()]
     .sort((a, b) => a[1].localeCompare(b[1])).map(([value, name]) => ({ value, label: `${value}: ${name}` }))
@@ -109,8 +108,7 @@ export function VendorPlanningPage() {
   // Who may type the date: the activity's owner (Admin: any).
   const editable = (r: (typeof rows)[number]) => role === 'Admin' || (r.owner === 'Vendor' ? isVendor : role === 'PIC' || role === 'SIC')
   const shown = rows.filter((r) =>
-    (trial === 'All' || r.i.row.milestoneId === trial) &&
-    (show === 'all' || (show === 'unplanned' ? !dateOf(r) || !startOf(r) : show === 'late' ? lateBy(r) !== 0 : show === 'awaiting' ? r.status === 'Submitted' : r.status === 'Sent back')))
+    trial === 'All' || r.i.row.milestoneId === trial)
   const dirty = rows.filter((r) => {
     const e = edit[key(r.i)]
     return e && ((e.date !== undefined && e.date !== (r.plan?.current.date ?? '')) || (e.start !== undefined && e.start !== (r.plan?.current.start ?? '')) || (e.remark !== undefined && e.remark !== (r.plan?.current.remark ?? '')))
@@ -207,12 +205,6 @@ export function VendorPlanningPage() {
               <option value="All">All trials</option>
               {trialOptions.map((t) => <option key={t} value={t}>{trialLabelOf(t)}</option>)}
             </select>
-            <div className="inline-flex rounded-lg bg-[#eef0f4] p-0.5" role="group" aria-label="Show">
-              {([['all', 'All'], ['unplanned', 'Not planned'], ['awaiting', `Awaiting approval (${counts.awaiting})`], ['sentback', `Sent back (${counts.sentBack})`], ['late', 'Outside window']] as const).map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setShow(id)} aria-pressed={show === id}
-                  className={`rounded-md px-2.5 py-1 text-[10.5px] font-medium ${show === id ? 'bg-white text-[#101828] shadow-sm' : 'text-[#475467]'}`}>{label}</button>
-              ))}
-            </div>
           </>
         )}
         <span className="ml-auto text-[10.5px] text-[var(--color-muted)]">{chosen.length} part{chosen.length === 1 ? '' : 's'} selected{isVendor ? ` · ${scoped.length} released to you` : ''}</span>
@@ -222,14 +214,13 @@ export function VendorPlanningPage() {
         <div className="epmp-card px-6 py-12 text-center text-[12px] text-[var(--color-muted)]">
           Select one or more <strong>parts</strong> to list their activities with the planned window calculated from the MRD, then enter your planned start and end dates against each.
           {isVendor && scoped.length === 0 && <div className="mt-2">No parts are released to you and acknowledged yet (Part Allocation).</div>}
-          <div className="mt-3"><Button variant="secondary" size="sm" onClick={() => setView('status')}>See the part-wise planning status</Button></div>
         </div>
       ) : (
         <section className="epmp-card overflow-hidden">
           <div className="flex flex-wrap items-center gap-3 border-b border-[var(--color-border)] px-4 py-2.5">
             <span className="text-[12px] font-semibold text-[var(--color-text)]">{view === 'status' ? 'Part-wise planning status' : `Planning · ${shown.length} activit${shown.length === 1 ? 'y' : 'ies'}`}</span>
             <div className="inline-flex rounded-lg bg-[#eef0f4] p-0.5" role="group" aria-label="View">
-              {([['table', 'Table'], ['gantt', 'MSIL Plan vs Vendor Plan'], ['timeline', 'Plan Vs Actual'], ['status', 'Part status']] as const).map(([id, label]) => (
+              {([['table', 'Table'], ['gantt', 'MSIL Plan vs Vendor Plan'], ['timeline', 'Plan Vs Actual']] as const).map(([id, label]) => (
                 <button key={id} type="button" onClick={() => setView(id)} aria-pressed={view === id}
                   className={`rounded-md px-2.5 py-1 text-[10.5px] font-medium ${view === id ? 'bg-white text-[#101828] shadow-sm' : 'text-[#475467]'}`}>{label}</button>
               ))}
