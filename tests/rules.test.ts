@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 200)
+  assert.equal(STORE_VERSION, 207)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2952,4 +2952,113 @@ t('Client #244 / half-done (Dec 9): a point with Revise date pressed but no new 
   assert.equal(sent._stage, 0)
   const cols = (sent._log.at(-1).changes ?? []).map((c: any) => c.column)
   assert.ok(cols.includes('Correction timeline') && cols.includes('Action plan'), 'date and comment both in the history, though saved before')
+})
+
+section('Client feedback #242–#255 (Dec 11)')
+t('Client #242: the planned dates follow the vendor\'s approved plan; a change waiting for MSIL, or rejected, keeps the dates approved before', async () => {
+  const { resolveTrackedDates } = await import('../src/engine')
+  const { approvedPlanDates } = await import('../src/domain')
+  const { PPVT_DEMO } = await import('../src/mock/ppvtDemo')
+  for (const id of ['pp-1', 'pp-2', 'pp-3', 'pp-4', 'pp-5', 'pp-6', 'pp-9', 'pp-11', 'pp-16', 'mpp-1', 'mpp-5', 'mpp-7']) assert.equal(act(id).followVendorPlan, true, id)
+  assert.equal(PPVT_DEMO.followVendorPlan, true)
+  const a = act('mpp-1')
+  const row = { id: 'tpl-x', activityId: 'mpp-1', milestoneId: 'MPP', section: 'NP1', startOffset: -60, endOffset: -30 } as any
+  const ver = (start: string, date: string) => ({ start, date, by: 'V', byRole: 'Vendor' as const, at: '2026-12-01T00:00:00Z', remark: 'Tool repair' })
+  const withPlan = (vendorPlan: any) => ({ vendorPlan } as any)
+  // No plan (and no MRD here): the system window, i.e. awaiting the MRD.
+  assert.equal(resolveTrackedDates(row, undefined, undefined, a).status, 'awaitingMrd')
+  const approved = withPlan({ status: 'Approved', current: ver('2026-10-01', '2026-11-01'), history: [] })
+  assert.deepEqual(resolveTrackedDates(row, undefined, approved, a), { status: 'resolved', start: '2026-10-01', end: '2026-11-01', source: 'vendor' })
+  // A change waiting for MSIL, then rejected: the approved dates stay in force.
+  const pending = withPlan({ status: 'Submitted', current: ver('2026-10-05', '2026-11-20'), approved: { start: '2026-10-01', date: '2026-11-01' }, history: [] })
+  assert.equal((resolveTrackedDates(row, undefined, pending, a) as any).end, '2026-11-01')
+  const rejected = withPlan({ status: 'Sent back', current: ver('2026-10-05', '2026-11-20'), approved: { start: '2026-10-01', date: '2026-11-01' }, history: [] })
+  assert.equal((resolveTrackedDates(row, undefined, rejected, a) as any).end, '2026-11-01')
+  // Accepted: the new dates.
+  const accepted = withPlan({ status: 'Approved', current: ver('2026-10-05', '2026-11-20'), approved: { start: '2026-10-05', date: '2026-11-20' }, history: [] })
+  assert.equal((resolveTrackedDates(row, undefined, accepted, a) as any).end, '2026-11-20')
+  // A first plan still waiting for MSIL: nothing approved yet, the system window.
+  assert.equal(approvedPlanDates({ status: 'Submitted', current: ver('2026-10-05', '2026-11-20'), history: [] }), undefined)
+  assert.equal(resolveTrackedDates(row, undefined, withPlan({ status: 'Submitted', current: ver('2026-10-05', '2026-11-20'), history: [] }), a).status, 'awaitingMrd')
+  // The setting off: the plan does not move the dates.
+  assert.equal(resolveTrackedDates(row, undefined, approved, { ...a, followVendorPlan: false }).status, 'awaitingMrd')
+})
+t('Client #243: OTOP — the top status shows the Non-OTOP breakup; the OTOP check row shows the overall breakup next to its status', () => {
+  const otopDef = act('mpp-1')
+  assert.equal(otopDef.headline?.detailField, 'otop_nonotop_reason')
+  assert.deepEqual(otopDef.headline?.bad, ['Non-OTOP'])
+  const col = otopDef.fields.find((f) => f.key === 'otop_check')!.columns!
+  assert.equal(col.at(-1)!.key, 'overall_breakup', 'last, after the status')
+  assert.equal(col.at(-1)!.enteredBy, 'System')
+  const of = (rows: string[]) => evaluateCalculatedFields(otopDef, { otop_check: [{}], non_otop_reasons: rows.map((b) => ({ breakup: b })) }, undefined, undefined).otop_check[0].overall_breakup ?? ''
+  assert.deepEqual([of(['Tool Not Ready']), of(['Process Not Ready', 'Process Not Ready']), of(['Tool Not Ready', 'Process Not Ready']), of([])], ['Tool Not Ready', 'Process Not Ready', 'Tool & Process Not Ready', ''])
+})
+t('Client #255 / #254: PPVT — a Re-PPVT the vendor found OK keeps the last NG at the top until MSIL has done its PPVT; the latest round\'s values for the output screen', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const c = (v: Record<string, any>) => evaluateCalculatedFields(def, v, part, undefined, '2026-12-11', { today: '2026-12-11' })
+  const ng = { current_volume: 500, capacity_observed: 400, ppvt_actual_date: '2026-12-01', quality_status: 'OK' }
+  const ok = { current_volume: 500, capacity_observed: 520, ppvt_actual_date: '2026-12-10', quality_status: 'OK' }
+  const r1 = { scope: 'MSIL scope', vendor_ppvt: [ng], msil_ppvt: [{ round_no: 1, ...ng }], msil_requirement: [{ requirement: 'Re-PPVT' }] }
+  assert.equal(c(r1).latest_overall, 'Capacity NG')
+  // Round 2: the vendor's Re-PPVT is OK, MSIL has not done its PPVT: still NG.
+  const r2 = { ...r1, vendor_ppvt: [ng, ok], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }
+  assert.equal(c(r2).latest_overall, 'Capacity NG', 'kept until MSIL confirms')
+  // MSIL's PPVT of round 2 OK: OK. NG: MSIL's NG.
+  assert.equal(c({ ...r2, msil_ppvt: [{ round_no: 1, ...ng }, { round_no: 2, ...ok }] }).latest_overall, 'OK')
+  assert.equal(c({ ...r2, msil_ppvt: [{ round_no: 1, ...ng }, { round_no: 2, ...ok, quality_status: 'NG' }] }).latest_overall, 'Quality NG')
+  // The vendor's Re-PPVT NG again: its NG.
+  assert.equal(c({ ...r2, vendor_ppvt: [ng, { ...ok, quality_status: 'NG' }] }).latest_overall, 'Quality NG')
+  // Counter Measure Verification (vendor only) and Vendor scope: the vendor's OK is the result.
+  assert.equal(c({ ...r2, msil_requirement: [{ requirement: 'Counter Measure Verification' }, {}] }).latest_overall, 'OK')
+  assert.equal(c({ scope: 'Vendor scope', vendor_ppvt: [ng, ok], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }).latest_overall, 'OK')
+  // A first round the vendor found OK, before MSIL: as before (the vendor's).
+  assert.equal(c({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_requirement: [{}] }).latest_overall, 'OK')
+  // #254: the values of the latest round: the vendor's until MSIL has done that round, then MSIL's.
+  const v2 = c(r2)
+  assert.deepEqual([v2.out_current_volume, v2.out_total_volume, v2.out_capacity_observed, v2.out_capacity_status, v2.out_quality_status, v2.out_headroom_pct, v2.out_round, v2.out_overall], [500, 500, 520, 'OK', 'OK', 4, 2, 'Capacity NG'])
+  const m2 = c({ ...r2, msil_ppvt: [{ round_no: 1, ...ng }, { round_no: 2, ...ok, capacity_observed: 510 }] })
+  assert.equal(m2.out_capacity_observed, 510)
+  assert.equal(m2.out_headroom_pct, 2)
+  const v1 = c(r1)
+  assert.equal(v1.out_shortage, 100)
+  assert.equal(v1.out_headroom_pct, -20)
+  for (const f of def.fields.filter((x) => x.key.startsWith('out_'))) {
+    assert.ok(f.showOnDashboard && f.showInPartList && f.showInDrillList && f.hiddenFromForm, f.key)
+    assert.equal(f.source, 'calculated', f.key)
+  }
+})
+t('Client #253: what is pending with the Vendor and with the PIC (the form\'s step, rows to decide / update, fields to fill, a date change)', async () => {
+  const { pendencyOf, pendencyRoles } = await import('../src/engine/pendency')
+  const fld = (key: string, enteredBy: string, extra: Record<string, any> = {}) => ({ key, label: key.toUpperCase(), type: 'text', mandatory: true, enteredBy, source: 'manual', validatedBy: null, showOnDashboard: false, ...extra })
+  const def = { id: 'g', name: 'g', scope: 'Both', ownerPersona: 'PIC', followVendorPlan: true,
+    flow: { steps: [{ stepIndex: 0, role: 'Vendor', label: 'Vendor', allowedOutcomes: ['Submit'] }, { stepIndex: 1, role: 'PIC', label: 'PIC', allowedOutcomes: ['Approve', 'Send back'] }] },
+    fields: [fld('a', 'Vendor'), fld('b', 'Vendor')] } as unknown as ActivityDefinition
+  assert.deepEqual(pendencyRoles(def, 'Vendor Submit'), ['Vendor', 'PIC'])
+  const draft = pendencyOf(def, { values: {}, validationState: 'Draft' } as any, { a: 'x' }, part as any, {}, { task: 'Vendor Submit' })
+  assert.deepEqual(draft.map((p) => [p.role, p.items.map((i) => i.text)]), [['Vendor', ['Submit', '1 field to fill']], ['PIC', []]])
+  const review = pendencyOf(def, { values: { a: 'x', b: 'y' }, validationState: 'Submitted', vendorPlan: { status: 'Submitted', current: { start: '2026-12-01', date: '2026-12-20', by: 'V', byRole: 'Vendor', at: '' }, history: [] } } as any, { a: 'x', b: 'y' }, part as any, {}, { task: 'PIC Review' })
+  assert.deepEqual(review.map((p) => [p.role, p.items.map((i) => i.text)]), [['Vendor', []], ['PIC', ['Review', '1 date change to decide']]])
+  // A reviewed table: rows awaiting the PIC's decision; rows the vendor still owes.
+  const sor = act('pp-3')
+  const rows = [{ category: 'A', requirement: 'r1', reason: 'x', _stage: 0 }, { category: 'A', requirement: '', reason: '' }]
+  const p3 = pendencyOf(sor, { values: {}, validationState: 'Submitted' } as any, { sor_categories: [{ sor_category_name: 'A', total: 2, agree: 0, disagree: 2, not_applicable: 0 }], disagreed_points: rows }, part as any, {}, { roles: ['Vendor', 'PIC'] })
+  assert.ok(p3.find((p) => p.role === 'PIC')!.items.some((i) => i.text === '1 point to decide'), JSON.stringify(p3))
+})
+t('Client #252: the form report lists the fields and every table row with its status and history, as the role may see it', async () => {
+  const { buildFormReport, reportText } = await import('../src/features/workspace/formReportModel')
+  const { fmtDate } = await import('../src/features/scope')
+  assert.equal(reportText('2026-12-05'), fmtDate('2026-12-05'))
+  assert.equal(reportText(['a', 'b']), 'a, b')
+  const sor = act('pp-3')
+  const v = { sor_categories: [{ sor_category_name: 'Alt', total: 1, agree: 0, disagree: 1, not_applicable: 0 }], disagreed_points: [{ category: 'Alt', requirement: 'Weld spec', reason: 'Not feasible', pic_decision: 'Accept', classification: 'Cost Up', pic_remark: 'ok', _stage: 1, _log: [{ at: '2026-12-01T10:00:00Z', by: 'Vendor', action: 'Submitted' }, { at: '2026-12-02T10:00:00Z', by: 'PIC', action: 'Accept', text: 'ok' }] }] }
+  const info = { partNo: 'X1', activity: sor.name }
+  const pic = buildFormReport(sor, v, {}, 'PIC', info, [])
+  const t2 = pic.tables.find((x) => x.title === sor.fields.find((f) => f.key === 'disagreed_points')!.label)!
+  assert.ok(t2.columns.includes('Classification') && t2.columns.includes('Status') && t2.columns.at(-1) === 'History')
+  assert.ok(t2.rows[0].at(-1)!.includes('Accept'), 'PIC sees the acceptance')
+  const ven = buildFormReport(sor, v, {}, 'Vendor', info, [], {}, 'MSIL')
+  const t3 = ven.tables.find((x) => x.title === t2.title)!
+  assert.equal(t3.columns.includes('Classification'), false, 'hidden from the vendor')
+  assert.equal(t3.rows[0].at(-1)!.includes('Accept'), false, 'the vendor does not see internal acceptances')
+  assert.ok(pic.head.some(([k, val]) => k === 'Part' && val === 'X1'))
 })

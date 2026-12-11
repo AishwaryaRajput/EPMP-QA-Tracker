@@ -166,6 +166,8 @@ export const PP_ACTIVITIES: ActivityDefinition[] = EPMP_ACTIVITIES.map((spec) =>
     validationRules: cfg?.validationRules,
     cascade: cfg?.cascade,
     headline: cfg?.headline,
+    // Client #242: the vendor's approved plan dates are the activity's planned dates (on for every activity).
+    followVendorPlan: cfg?.followVendorPlan ?? true,
     parameters: cfg?.parameters ?? act?.parameters,
     groupReviews: cfg?.groupReviews ?? act?.groupReviews,
     deviation: cfg?.deviation ?? act?.deviation ?? beyondMrdDeviation(fields),

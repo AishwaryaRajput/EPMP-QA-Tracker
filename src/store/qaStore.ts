@@ -33,7 +33,7 @@ import type {
   AppNotification,
 } from '../domain'
 import type { PersonaId } from './personaStore'
-import { makeEntryId, makeTemplateRowId, DELAY_REASON_OTHERS } from '../domain'
+import { approvedPlanDates, makeEntryId, makeTemplateRowId, DELAY_REASON_OTHERS } from '../domain'
 import { withDashboardExtras } from '../mock/dashboardExtras'
 import { ATTRIBUTE_CATALOGUE } from '../mock/attributeCatalogue'
 import { syncArchetype } from '../domain/governance'
@@ -1737,11 +1737,16 @@ export const useQAStore = create<QAStoreState>()(
             const version = { start: it.start, date: it.date, by: actor, byRole: by, at: now, remark: it.remark?.trim() || undefined }
             // A vendor date outside the planned window goes to the PIC for approval; inside the window it stands
             // (approved automatically), as does a date the PIC (or SIC / Admin) sets.
-            const needsPic = by === 'Vendor' && !!it.outside
+            // Client #242: the vendor keeping the dates MSIL already approved needs no new approval.
+            const was = approvedPlanDates(prior)
+            const kept = !!was && was.date === it.date && (was.start ?? '') === it.start
+            const needsPic = by === 'Vendor' && !!it.outside && !kept
             const plan = {
               current: version, history: prior ? [...prior.history, prior.current] : [],
               status: (needsPic ? 'Submitted' : 'Approved') as 'Submitted' | 'Approved',
-              decision: needsPic ? undefined : { by: by === 'Vendor' ? 'Within the planned window' : actor, at: now },
+              decision: needsPic ? undefined : { by: kept ? 'Dates approved earlier' : by === 'Vendor' ? 'Within the planned window' : actor, at: now },
+              // The dates in force: these once approved; until then the ones approved before.
+              approved: needsPic ? was : { start: it.start, date: it.date },
             }
             const log = { timestamp: now, persona: by, actorName: actor, action: prior ? `Updated planned dates to ${it.start} → ${it.date}` : `Planned dates ${it.start} → ${it.date}`, comment: it.remark?.trim() || undefined }
             if (k >= 0) entries[k] = { ...entries[k], vendorPlan: plan, history: [...entries[k].history, log], updatedAt: now, updatedBy: by }
@@ -1765,7 +1770,9 @@ export const useQAStore = create<QAStoreState>()(
             if (!ids.has(e.id) || !p || (p.status ?? 'Submitted') !== 'Submitted') return e
             n++
             const log = { timestamp: now, persona: by, actorName: actor, action: `${decision === 'Approve' ? 'Approved' : 'Sent back'} planned date${p.current.start ? 's' : ''} ${p.current.start ? `${p.current.start} → ` : ''}${p.current.date}`, comment: comment?.trim() || undefined }
-            return { ...e, vendorPlan: { ...p, status: decision === 'Approve' ? 'Approved' as const : 'Sent back' as const, decision: { by: actor, at: now, comment: comment?.trim() || undefined } }, history: [...e.history, log], updatedAt: now, updatedBy: by }
+            // Client #242: approved → these dates are in force; rejected → the dates approved before stay.
+            const approved = decision === 'Approve' ? { start: p.current.start, date: p.current.date } : approvedPlanDates(p)
+            return { ...e, vendorPlan: { ...p, status: decision === 'Approve' ? 'Approved' as const : 'Sent back' as const, decision: { by: actor, at: now, comment: comment?.trim() || undefined }, approved }, history: [...e.history, log], updatedAt: now, updatedBy: by }
           })
           return n ? { entries } : {}
         })
@@ -2243,7 +2250,7 @@ export const useQAStore = create<QAStoreState>()(
     {
       name: 'qa-tracker-store',
       // Stale data is dropped, not migrated: a persisted state of an older version (the old target store was at v48) is
-      // discarded and the seeds are used. The v47 → v200 chain in ./migrate (migrateStore) is kept for the rules tests only.
+      // discarded and the seeds are used. The v47 → v207 chain in ./migrate (migrateStore) is kept for the rules tests only.
       version: STORE_VERSION,
       migrate: () => ({})
     }

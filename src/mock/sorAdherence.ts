@@ -107,6 +107,8 @@ export const SOR_ADHERENCE: ActivityDefinition = {
   outsideView: { roles: ['Vendor'], reviewersAs: 'MSIL' },
   deviationFlow: ['PIC', 'SIC', 'DPM'],
   published: true,
+  // Client #242: the vendor's approved plan dates are the planned dates.
+  followVendorPlan: true,
   fields,
   validationRules: [
     { id: 'sora-agreed', scope: { tableField: 'adherence_summary' }, left: ['agreed_impl', 'agreed_under'], op: '=', right: ['agreed_total'], message: 'Agreed: Implemented + Under impl. ({left}) must equal Total ({right})' }

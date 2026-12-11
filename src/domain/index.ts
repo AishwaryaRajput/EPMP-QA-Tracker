@@ -963,7 +963,28 @@ export interface ActivityDefinition {
    * coloured Red / Yellow / Green: `field` holds it; `label` is put before it; `bad` / `good` list its values for Red /
    * Green (others, or none yet, follow the schedule's colour).
    */
-  headline?: { field: string; label?: string; bad?: string[]; good?: string[] }
+  headline?: {
+    field: string; label?: string; bad?: string[]; good?: string[]
+    /**
+     * Client #243: a field whose value is put after a Red status (e.g. "Non-OTOP · Tool Not Ready"). Blank, or a
+     * status not in `bad`: the status alone.
+     */
+    detailField?: string
+  }
+  /**
+   * Client #242: the planned start / end follow the vendor's approved plan (Vendor Planning) instead of the system
+   * window, and the vendor can ask for a change of those dates in the form (with a reason; the PIC accepts or rejects).
+   */
+  followVendorPlan?: boolean
+  /**
+   * Client #252: the form has a "Report" tab: everything entered (fields, every table row with its status and history)
+   * with an Excel download. Absent = on; false = off.
+   */
+  formReport?: boolean
+  /**
+   * Client #253: the "Pending with" box at the top of the form (what each role still has to do). Absent = on; false = off.
+   */
+  pendencyBox?: boolean
   /**
    * Cascading delay (client points 182, 183): the activity's dated steps in order (e.g. tool cutting start → cutting end
    * → assembly … → OT). An actual later than its plan pushes every later step not yet done by the same number of days:
@@ -1299,6 +1320,12 @@ export interface VendorTimelineVersion {
  * show the old dates struck through with who/when.
  */
 /** Who defines an activity's planned date (Vendor Planning). */
+/** Client #242: the vendor plan's dates in force: the last approved ones (undefined = none approved yet). */
+export function approvedPlanDates(plan: VendorPlan | undefined): { start?: string; date: string } | undefined {
+  if (!plan) return undefined
+  if (plan.approved?.date) return plan.approved
+  return plan.status === 'Approved' && plan.current.date ? { start: plan.current.start, date: plan.current.date } : undefined
+}
 export function plannedDateOwner(a: { plannedDateBy?: 'Vendor' | 'PIC'; flow: { steps: { role: string }[] } }): 'Vendor' | 'PIC' {
   return a.plannedDateBy ?? (a.flow.steps[0]?.role === 'Vendor' ? 'Vendor' : 'PIC')
 }
@@ -1322,6 +1349,11 @@ export interface VendorPlan {
   status?: 'Submitted' | 'Approved' | 'Sent back'
   /** The PIC's last decision. */
   decision?: { by: string; at: string; comment?: string }
+  /**
+   * The dates last approved (client #242): they stay in force while a change is waiting for the PIC or was rejected.
+   * Absent on older data: `current` when the status is Approved.
+   */
+  approved?: { start?: string; date: string }
   current: VendorPlanVersion
   /** Earlier submissions, oldest first. */
   history: VendorPlanVersion[]

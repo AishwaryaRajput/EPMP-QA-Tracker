@@ -86,6 +86,9 @@ import { SapRecordsLink } from '../../components/SapRecordsLink'
 import { PointsSummary } from '../../components/PointsSummary'
 import { PointWorkspace } from '../../components/PointWorkspace'
 import { NgPointsReport } from '../../components/NgPointsReport'
+import { FormReport } from './FormReport'
+import { PlanChangeRequest } from './PlanChangeRequest'
+import { pendencyOf } from '../../engine/pendency'
 import { NeedsYouGuide, jumpToNeedsYou } from '../../components/NeedsYouGuide'
 import { APP_TODAY } from '../../domain/today'
 import { NEEDS_YOU_CLS, OutsideViewContext } from '../../components/FieldExtras'
@@ -958,6 +961,12 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   // The point table worked in rounds (with its points summary), and the tables of its rounds' inspections.
   const reportField = activity.fields.find((f) => f.pointsSummary && f.rowReview && f.type === 'table')
   const reportHosts = reportField ? activity.fields.filter((f) => f.showUnderGroupsOf === reportField.key).sort((a, b) => (a.groupOffset ?? 0) - (b.groupOffset ?? 0)) : []
+  // Client #253: what each role still has to do on this form (the "Pending with" box at the top).
+  const headerTask = part ? taskOf({ activity, entry, part, status: entry ? entry.validationState : 'NotStarted', notApplicable: !!entry?.notApplicable }, { releases: partReleases, acks: partAcks }) : null
+  const pendency = useMemo(
+    () => (activity.pendencyBox === false || !part || entry?.notApplicable ? [] : pendencyOf(activity, entry, localValues, part, extra, { task: headerTask, fieldVisible: (f, role) => fieldVisibleToPersona(f, role as PersonaId) })),
+    [activity, entry, localValues, part, extra, headerTask]
+  )
   const tabs: TabItem[] = [
     { id: 'form', label: 'Form' },
     ...(activity.trackNgRounds ? [{ id: 'ng', label: `NG rounds (${ngRounds.length})` }] : []),
@@ -968,6 +977,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     { id: 'history', label: `History (${historyFor(entry?.history ?? [], currentPersona).length})` },
     // Client, Dec 10: the NG points report (to read and download), where the form has a point table in rounds.
     ...(reportField ? [{ id: 'report', label: 'NG points report' }] : []),
+    // Client #252: every other form has its consolidated report (fields, rows with status and history), to Excel.
+    ...(!reportField && activity.formReport !== false ? [{ id: 'formReport', label: 'Report' }] : []),
   ]
 
   // ── Excel template for this part's form ──
@@ -1320,6 +1331,24 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           {activeTab === 'history' && (
             <HistoryTimeline part={part} history={historyFor(entry?.history ?? [], currentPersona).map((h) => (outsideAs && h.persona !== currentPersona ? { ...h, persona: outsideAs as PersonaId, actorName: undefined } : h))} />
           )}
+          {activeTab === 'formReport' && (
+            <FormReport
+              activity={activity}
+              values={calculatedValues}
+              states={conditionalState}
+              persona={currentPersona}
+              reviewersAs={outsideAs}
+              extra={extra}
+              history={historyFor(entry?.history ?? [], currentPersona).map((h) => (outsideAs && h.persona !== currentPersona ? { ...h, persona: outsideAs as PersonaId, actorName: undefined } : h))}
+              info={{
+                partNo, partName: part?.partName, activity: activity.name, trial: row.milestoneId, model: part?.model, vendor: part?.vendorName,
+                pic: currentPersona === 'Vendor' ? undefined : effectivePicName, mrd: milestoneMrd || undefined,
+                planned: dates.status === 'resolved' ? `${fmtDate(dates.start)} → ${fmtDate(dates.end)}` : undefined,
+                status: activity.headline ? String(calculatedValues[activity.headline.field] ?? '') || undefined : undefined,
+                task: headerTask ?? undefined, formState: isNa ? 'Not applicable' : entryState
+              }}
+            />
+          )}
           {activeTab === 'ng' && (
             <div className="space-y-3">
               <p className="text-xs text-[var(--color-muted)]">
@@ -1629,6 +1658,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                   <span className={`inline-flex flex-none items-center gap-1.5 rounded-md border font-semibold ${reportField ? 'px-2.5 py-1 text-[13px]' : 'px-2 py-0.5 text-[10.5px]'} ${cls}`} data-testid="headline-status" title={`Current status (${tone})`}>
                     <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${tone === 'Red' ? 'bg-rose-500' : tone === 'Yellow' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
                     {h.label ? `${h.label} ${v}` : v}
+                    {/* Client #243: e.g. "Non-OTOP · Tool Not Ready" (ActivityDefinition.headline.detailField). */}
+                    {h.detailField && h.bad?.includes(v) && String(calculatedValues[h.detailField] ?? '') ? ` · ${String(calculatedValues[h.detailField])}` : ''}
                   </span>
                 )
               })()}
@@ -1674,6 +1705,37 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               PIC <strong className="text-[var(--color-text)]">{currentPic.name ? picLabel(currentPic.name) : 'Unassigned'}</strong>
             </span>
           </div>
+          {/* Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides. */}
+          <PlanChangeRequest
+            activity={activity}
+            templateRowId={row.id}
+            partNo={following ? mainNo! : partNo}
+            entry={storedEntry}
+            persona={currentPersona}
+            dates={dates}
+            actorName={currentPersona === 'Vendor' ? part.vendorName : currentPersona === 'PIC' ? effectivePicName : undefined}
+            readOnly={following || isNa}
+            reviewersAs={outsideAs}
+          />
+          {/* Client #253: what is pending with the Vendor and with the PIC, side by side. */}
+          {pendency.length > 0 && (
+            <div className="mt-1.5 inline-flex max-w-full flex-wrap items-stretch overflow-hidden rounded-md border border-[var(--color-border)] text-[11px]" data-testid="pendency-box">
+              <span className="flex items-center bg-[var(--color-surface)] px-2 font-semibold text-[var(--color-muted)]">Pending with</span>
+              {pendency.map((p) => {
+                const mine = p.role === currentPersona
+                const label = currentPersona === 'Vendor' && p.role !== 'Vendor' && outsideAs ? outsideAs : p.role
+                const text = p.items.length ? p.items.map((i) => i.text).join(' · ') : 'Nothing pending'
+                return (
+                  <span key={p.role} data-testid={`pendency-${p.role}`} className={`flex items-center gap-1 border-l border-[var(--color-border)] px-2 py-0.5 ${p.items.length ? (mine ? 'bg-amber-50 text-amber-900' : 'text-[var(--color-text)]') : 'text-[var(--color-muted)]'}`}>
+                    <strong className="font-semibold">{label}:</strong>
+                    {mine && p.items.length > 0
+                      ? <button type="button" onClick={goToFirstNeedsYou} className="text-left underline decoration-dotted underline-offset-2 hover:text-[var(--color-primary)]" title="Go to where your input is needed">{text}</button>
+                      : <span>{text}</span>}
+                  </span>
+                )
+              })}
+            </div>
+          )}
           {/* Bundling: a bundled part follows its main part (or has its own data); a main part lists its bundled parts. */}
           {mainNo && (
             <div className={`mt-1.5 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1 text-[11px] ${following ? 'border-[#bfdbfe] bg-secondary text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`} data-bundle-note>

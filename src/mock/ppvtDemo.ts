@@ -232,6 +232,34 @@ const overallCol = (): TableColumn => ({ key: 'overall_status', label: 'Overall 
 
 /** Re-PPVT / Counter Measure Verification asked and the round had a capacity (quality) action: the vendor owes its actual date. */
 
+/** Client #254: MSIL has done the PPVT of the vendor's latest round (MSIL scope): its values are the round's. */
+const MSIL_LATEST = AND(eq(F('scope'), K('MSIL scope')), filled(F('msil_ppvt.overall_status')), eq(F('msil_ppvt.round_no'), F('vendor_rounds')))
+const latestOf = (col: string): NonNullable<FieldDefinition['calc']> => ({
+  rules: [{ when: MSIL_LATEST, value: { kind: 'operand', operand: F(`msil_ppvt.${col}`) } }],
+  else: { kind: 'operand', operand: F(`vendor_ppvt.${col}`) }
+})
+/** Client #254: the latest round's PPVT values for the output screen (part list, dashboards, drill-down list). */
+const outFields = (): FieldDefinition[] => {
+  const out = (key: string, label: string, type: FieldDefinition['type'], calc: NonNullable<FieldDefinition['calc']>, options?: string[]): FieldDefinition => ({
+    ...base, key, label, type, ...(options ? { options } : {}), enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
+    visibleToVendor: true, showOnDashboard: true, showInPartList: true, showInDrillList: true, calc
+  })
+  return [
+    out('out_current_volume', 'PPVT · Current model volume / day', 'number', latestOf('current_volume')),
+    out('out_other_volume', 'PPVT · Other model volume / day', 'number', latestOf('other_volume')),
+    out('out_total_volume', 'PPVT · Total volume / day', 'number', latestOf('total_volume')),
+    out('out_capacity_observed', 'PPVT · Capacity observed / day', 'number', latestOf('capacity_observed')),
+    out('out_shortage', 'PPVT · Shortage / day', 'number', latestOf('shortage')),
+    // Spare capacity as a share of the volume needed: how much the model's volume can grow before the capacity is NG.
+    out('out_headroom_pct', 'PPVT · Capacity headroom %', 'number', { rules: [{ when: AND(filled(F('out_capacity_observed')), gt(F('out_total_volume'), K(0))), value: { kind: 'formula', expr: '({out_capacity_observed} - {out_total_volume}) / {out_total_volume} * 100', decimals: 1 } }], else: val('') }),
+    out('out_capacity_status', 'PPVT · Capacity status', 'dropdown', latestOf('capacity_status'), OK_NG),
+    out('out_quality_status', 'PPVT · Quality status', 'dropdown', latestOf('quality_status'), OK_NG),
+    out('out_rejection_pct', 'PPVT · Rejection %', 'number', latestOf('rejection_pct')),
+    out('out_overall', 'PPVT · Overall status', 'dropdown', { rules: [], else: { kind: 'operand', operand: F('latest_overall') } }, ['Both NG', 'Quality NG', 'Capacity NG', 'OK']),
+    out('out_round', 'PPVT · Round', 'number', { rules: [], else: { kind: 'operand', operand: F('vendor_rounds') } })
+  ]
+}
+
 const fields: FieldDefinition[] = [
   // The PIC marks the scope (mandatory) once the vendor's PPVT is in.
   { ...base, key: 'scope', label: 'Scope', type: 'dropdown', options: ['Vendor scope', 'MSIL scope'], enteredBy: 'PIC', section: 'Setup', mandatory: true, showOnDashboard: true, kpiRole: 'category', showInPartList: true },
@@ -348,6 +376,20 @@ const fields: FieldDefinition[] = [
         calc: { rules: [{ when: AND(roundActionDone('vendor_ppvt', 'capacity'), roundActionDone('vendor_ppvt', 'quality'), roundActionDone('msil_ppvt', 'capacity'), roundActionDone('msil_ppvt', 'quality')), value: val('Yes') }], else: val('') } },
       // Client, Dec 9: one per round — chosen by the PIC when accepting the vendor's plan; for an NG MSIL found, at once.
       // Final once saved (client, Dec 11): the round goes on from it.
+      // Client #255: the round's status for the top of the page. MSIL's PPVT of the round when done (MSIL scope), else
+      // the vendor's NG; a vendor's OK in a Re-PPVT keeps the previous round's NG until MSIL has done its PPVT.
+      {
+        key: 'shown_status', label: 'Status shown for the round', type: 'text', enteredBy: 'System', visibleTo: ['System'],
+        calc: {
+          rules: [
+            { when: AND(eq(F('scope'), K('MSIL scope')), filled(F('@msil_ppvt.overall_status'))), value: { kind: 'operand', operand: F('@msil_ppvt.overall_status') } },
+            { when: AND(filled(F('@vendor_ppvt.overall_status')), ne(F('@vendor_ppvt.overall_status'), K('OK'))), value: { kind: 'operand', operand: F('@vendor_ppvt.overall_status') } },
+            { when: AND(eq(F('scope'), K('MSIL scope')), eq(F('@msil_requirement-1.requirement'), K('Re-PPVT')), filled(F('@msil_ppvt-1.overall_status')), ne(F('@msil_ppvt-1.overall_status'), K('OK'))), value: { kind: 'operand', operand: F('@msil_ppvt-1.overall_status') } },
+            { when: AND(eq(F('scope'), K('MSIL scope')), eq(F('@msil_requirement-1.requirement'), K('Re-PPVT')), filled(F('@vendor_ppvt-1.overall_status')), ne(F('@vendor_ppvt-1.overall_status'), K('OK'))), value: { kind: 'operand', operand: F('@vendor_ppvt-1.overall_status') } }
+          ],
+          else: { kind: 'operand', operand: F('@vendor_ppvt.overall_status') }
+        }
+      },
       { key: 'requirement', finalOnSave: true, label: 'Requirement', type: 'dropdown', options: ['Re-PPVT', 'Counter Measure Verification', 'OK As It Is'], enteredBy: 'PIC', hiddenFromVendor: true, showRule: ASKED, requiredRule: AND(eq(F('round_ok'), K('No')), OR(eq(F('plan_accepted'), K('Yes')), eq(F('msil_ng'), K('Yes')))) },
     ],
     // Client, Dec 8: no re-verification fields (current status, target date, C/M actual dates): rounds only — the vendor
@@ -420,8 +462,18 @@ const fields: FieldDefinition[] = [
   // The latest round's overall status (the MSIL PPVT's when MSIL has judged it, else the vendor's): the page's headline.
   {
     ...base, key: 'latest_overall', label: 'PPVT status', type: 'dropdown', options: ['Both NG', 'Quality NG', 'Capacity NG', 'OK'], enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
-    calc: { rules: [{ when: filled(F('msil_ppvt.overall_status')), value: { kind: 'operand', operand: F('msil_ppvt.overall_status') } }], else: { kind: 'operand', operand: F('vendor_ppvt.overall_status') } }
+    calc: {
+      rules: [
+        // Client #255: the latest round's status as the round sees it (an NG kept until MSIL's own PPVT confirms).
+        { when: filled(F('msil_requirement.shown_status')), value: { kind: 'operand', operand: F('msil_requirement.shown_status') } },
+        { when: filled(F('msil_ppvt.overall_status')), value: { kind: 'operand', operand: F('msil_ppvt.overall_status') } }
+      ],
+      else: { kind: 'operand', operand: F('vendor_ppvt.overall_status') }
+    }
   },
+  // Client #254: the latest round's PPVT values on the output screen (part list, dashboards, drill-down): MSIL's PPVT
+  // when MSIL has done that round's, else the vendor's. They show the risk if the model's volume grows.
+  ...outFields(),
   // The number a new round gets (the MSIL PPVT row of that round records it).
   {
     ...base, key: 'next_round_no', label: 'Next round number', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
@@ -470,6 +522,8 @@ export const PPVT_DEMO: ActivityDefinition = {
   allowNotApplicable: true,
   // Client #251: the overall PPVT status of the latest round at the top.
   headline: { field: 'latest_overall', label: 'PPVT', bad: ['Both NG', 'Quality NG', 'Capacity NG'], good: ['OK'] },
+  // Client #242: the vendor's approved plan dates are the planned dates.
+  followVendorPlan: true,
   outsideView: { roles: ['Vendor'], reviewersAs: 'MSIL' },
   deviationFlow: ['PIC', 'SIC', 'DPM'],
   published: true,

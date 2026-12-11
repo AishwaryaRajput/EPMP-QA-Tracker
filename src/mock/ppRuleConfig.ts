@@ -839,7 +839,9 @@ const MPP1: PpFieldSpec[] = [
     cols: [
       { key: 'planned_end', label: 'OTOP planned end', type: 'date', enteredBy: 'System', calc: { rules: [{ when: filled(OTOP_PLAN), value: { kind: 'operand', operand: OTOP_PLAN } }], else: val('') } },
       { key: 'actual_end', label: 'OTOP actual end', type: 'date', enteredBy: 'System', calc: { rules: [{ when: filled(OTOP_ACTUAL), value: { kind: 'operand', operand: OTOP_ACTUAL } }], else: val('') } },
-      ...OTOP_STATUS_COLS
+      ...OTOP_STATUS_COLS,
+      // Client #243: next to the status, the overall Non-OTOP breakup of the reasons (Tool / Process / Tool & Process Not Ready).
+      { key: 'overall_breakup', label: 'Overall Non-OTOP breakup', type: 'text', enteredBy: 'System', calc: { rules: [{ when: filled(F('otop_nonotop_reason')), value: { kind: 'operand', operand: F('otop_nonotop_reason') } }], else: val('') } }
     ]
   },
   { k: 'otop_revised_rows', l: 'Revised OTOP rows', t: 'number', by: 'System', src: 'calculated', hidden: true, calc: OTOP_COUNT('otop_revised') },
@@ -970,7 +972,8 @@ const MPP1: PpFieldSpec[] = [
 ]
 
 export const MPP1_CONFIG: PpActivityConfig = {
-  headline: { field: 'otop_status', bad: ['Non-OTOP'], good: ['OTOP'] },
+  // Client #243: a Non-OTOP status shows its overall breakup, e.g. "Non-OTOP · Tool Not Ready".
+  headline: { field: 'otop_status', bad: ['Non-OTOP'], good: ['OTOP'], detailField: 'otop_nonotop_reason' },
   name: 'OTOP status',
   fields: MPP1,
   // Client, Dec 9: a late OTOP start puts its end at risk (as OT's tool steps); OT's late steps show here too (OT downstream).

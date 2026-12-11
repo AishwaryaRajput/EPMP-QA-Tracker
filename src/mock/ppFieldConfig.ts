@@ -108,6 +108,8 @@ export interface PpActivityConfig {
   cascade?: ActivityDefinition['cascade']
   /** The status shown at the top of the page (ActivityDefinition.headline). */
   headline?: ActivityDefinition['headline']
+  /** Client #242: planned dates follow the vendor's approved plan (ActivityDefinition.followVendorPlan). Absent = on. */
+  followVendorPlan?: boolean
   /** Allow the vendor to give a planned timeline for the activity. */
   vendorTimeline?: boolean
   /** PIC can mark a submission NG; resubmission rounds are tracked. */

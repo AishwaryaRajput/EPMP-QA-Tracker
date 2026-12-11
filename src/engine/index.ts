@@ -1,7 +1,7 @@
 import { mainPartOf } from '../domain/bundling'
 import type { PersonaId } from '../store/personaStore'
 import { picLabel, SIC_BY_SECTION, vendorLabel } from '../domain/people'
-import { isLiveActivity, makeEntryId } from '../domain'
+import { approvedPlanDates, isLiveActivity, makeEntryId } from '../domain'
 import { subTypeMrdKey, deriveTechnicalCategory } from '../domain/timelineCatalog'
 import { buildRuleCtx, evalCondition, applyCalcFields, cascadeRisk, deviationPending, deviationStage, evaluateFieldStates, raisedAnswers, RULE_TODAY, type CascadeRisk, type DeviationStage } from './rules'
 import type { RuleExtra } from './rules'
@@ -157,6 +157,12 @@ export function resolveTrackedDates(
   const vt = entry?.vendorTimeline?.current
   if (vt && vt.start && vt.end) {
     return { status: 'resolved', start: vt.start, end: vt.end, source: 'vendor' }
+  }
+  // Client #242: the vendor's approved plan (Vendor Planning) is the planned start / end; a change still waiting for
+  // the PIC, or rejected, leaves the dates approved before in force.
+  if (activity?.followVendorPlan) {
+    const ap = approvedPlanDates(entry?.vendorPlan)
+    if (ap?.start && ap.date && ap.start <= ap.date) return { status: 'resolved', start: ap.start, end: ap.date, source: 'vendor' }
   }
   return resolveInstanceDates(row, model, activity, part)
 }
