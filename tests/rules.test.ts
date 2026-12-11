@@ -973,8 +973,9 @@ t('Part inspection (client, Dec 8): the first inspection stays as submitted, als
   assert.equal(cellSubmitted(fi, 'vendor_date', v.first_inspection[0]), true)
   assert.equal(cellSubmitted(fi, 'vendor_date', reopenSubmittedCells(pi, v).first_inspection[0]), true, 'kept locked when sent back')
   // Client, Dec 9: a cell submitted blank stays open, so a reason asked later (e.g. beyond MRD) can be filled — and is marked.
-  assert.equal(v.first_inspection[0]._sent.includes('mrd_reason'), true)
-  assert.equal(cellSubmitted(fi, 'mrd_reason', v.first_inspection[0]), false)
+  // (Client, Dec 11: a blank cell is not held as submitted at all, so typing into it later never locks it after one letter.)
+  assert.equal(v.first_inspection[0]._sent.includes('mrd_reason'), false)
+  assert.equal(cellSubmitted(fi, 'mrd_reason', { ...v.first_inspection[0], mrd_reason: 'E' }), false)
   const ap = pi.fields.find((f) => f.key === 'inspection_applicability')!
   assert.equal(canEditField(ap, 'Vendor', { validationState: 'Draft', history: [] } as any, {}), true)
   assert.equal(canEditField(ap, 'Vendor', { validationState: 'Sent back', history: [{ action: 'Submitted' }] } as any, {}), false)
@@ -2506,7 +2507,8 @@ t('PPVT: once submitted, the vendor\'s entries stay as submitted; only cells not
   assert.ok(sent._sent.includes('capacity_action_plan') && sent._sent.includes('current_volume'))
   assert.ok(!sent._sent.includes('capacity_cm_category'), 'the PIC\'s cells are not the vendor\'s')
   assert.ok(!sent._sent.includes('capacity_action_status'), 'a closure cell is filled after the submit')
-  assert.ok(sent._sent.includes('other_volume'), 'a measurement left blank is submitted too')
+  // Client, Dec 11: a cell left blank is not submitted (it stays open; stamped blank, it locked after one letter).
+  assert.ok(!sent._sent.includes('other_volume'), 'a measurement left blank stays open')
   assert.equal(stampSubmittedCells(def, { vendor_ppvt: [{}] }, 'Vendor').vendor_ppvt[0]._sent, undefined, 'an empty new round is not submitted')
   // With the PIC: submitted cells read-only, blank ones (closure) open.
   assert.equal(cellSubmitted(vp, 'capacity_action_plan', sent, 0, 1, 'Submitted'), true)
@@ -2810,13 +2812,99 @@ t('PPVT (client, Dec 11): no delay-reason dropdown; C/M category locked while a 
     assert.equal(rule(v2)(vp.columns!.find((c) => c.key === `${p}_plan_decision`)!.requiredRule!, v2.vendor_ppvt[0]), true, 'MSIL reviews it again')
     assert.equal(v2.plans_sent_back, 0)
   }
-  // (d) A closure typed letter by letter in an earlier round (the next round already open) never locks the row.
+  // (d2) A closure typed letter by letter in an earlier round (the next round already open) never locks the row.
   const closedAcc = { ...sent, capacity_plan_decision: 'Accept', quality_plan_decision: 'Accept', capacity_action_status: 'Closed', quality_action_status: 'Closed', quality_closure_remarks: 'done' }
   for (const typed of ['', 'S', 'Se', 'Second shift running']) {
     const r = calc({ vendor_ppvt: [{ ...closedAcc, capacity_closure_remarks: typed }, {}] }).vendor_ppvt[0]
     assert.equal(earlierRowOpen(vp, r, rule({ vendor_ppvt: [r, {}] })), true, `typing "${typed}"`)
     assert.equal(cellSubmitted(vp, 'capacity_closure_remarks', r), false)
   }
+})
+t('PPVT whole flow (client, Dec 11): MSIL\'s decisions final once saved; a sent-back plan must be changed and is reviewed again (marked for the PIC); Re-PPVT only once both actions are closed with remarks; nothing in the Re-PPVT locks after one letter; MSIL\'s quality NG needs its issue', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const { clearChangedDependents, stampSubmittedCells, stampFinalCells, cellSubmitted, reopenSubmittedCells, rowsToStart, newRowFor, validateSave } = await import('../src/engine')
+  const today = '2026-12-11'
+  const ex = { today }
+  const calc = (v: any) => evaluateCalculatedFields(def, { scope: 'Vendor scope', ...v }, part, undefined, today, ex)
+  const rule = (x: any) => rowRuleFor(def, x, ex)
+  const vp = def.fields.find((f) => f.key === 'vendor_ppvt')!
+  const col = (k: string) => vp.columns!.find((c) => c.key === k)!
+  // The form's cell rules (as FormRows): submitted / locked / reopened.
+  const editable = (x: any, i: number, k: string, persona: string) => {
+    const r = x.vendor_ppvt[i]; const c = col(k)
+    if ((c.enteredBy ?? vp.enteredBy) !== persona || c.calc) return false
+    if (c.showRule && !rule(x)(c.showRule, r)) return false
+    if (c.lockRule && rule(x)(c.lockRule, r)) return false
+    return !(cellSubmitted(vp, k, r) && !(c.reopenWhen && rule(x)(c.reopenWhen, r)))
+  }
+  const marked = (x: any, i: number, k: string, persona: string) => {
+    const r = x.vendor_ppvt[i]; const c = col(k)
+    const blank = r[k] === undefined || r[k] === null || r[k] === ''
+    return editable(x, i, k, persona) && ((blank && !!c.requiredRule && rule(x)(c.requiredRule, r)) || (!!c.needsYouWhen && rule(x)(c.needsYouWhen, r)))
+  }
+  const issues = (x: any, persona: string) => validateSave(def, { validationState: 'Sent back' } as any, x, part, ex, { persona, mandatory: true }).issues.map((i) => i.message).join(' | ')
+  const edit = (x: any, i: number, patch: any) => { const before = x.vendor_ppvt; const after = before.map((r: any, j: number) => (j === i ? { ...r, ...patch } : r)); return calc({ ...x, vendor_ppvt: clearChangedDependents(vp, before, after) }) }
+  const set = (x: any, i: number, patch: any) => calc({ ...x, vendor_ppvt: x.vendor_ppvt.map((r: any, j: number) => (j === i ? { ...r, ...patch } : r)) })
+
+  // Round 1: the vendor declares both NG with both plans, submits.
+  let x = calc({ vendor_ppvt: [{ current_volume: 1000, capacity_observed: 500, ppvt_actual_date: '2026-12-10', quality_status: 'NG', capacity_issue: 'short', quality_issue: 'burr', rejection_pct: 10,
+    capacity_action_plan: 'Action 1', capacity_target_date: '2026-12-20', quality_action_plan: 'Action 2', quality_target_date: '2026-12-19' }], msil_requirement: [{}] })
+  x = stampSubmittedCells(def, x, 'Vendor')
+  // The PIC: quality accepted, capacity sent back; saved → final.
+  assert.equal(marked(x, 0, 'capacity_plan_decision', 'PIC'), true, 'the PIC is asked to review')
+  x = set(x, 0, { quality_plan_decision: 'Accept', capacity_plan_decision: 'Send back', capacity_plan_remark: 'capacity not ok', quality_cm_category: 'Part Correction' })
+  assert.equal(rule(x)(col('capacity_cm_category').lockRule!, x.vendor_ppvt[0]), true, 'C/M locked while sent back')
+  x = calc({ ...x, msil_requirement: [{ requirement: 'Re-PPVT' }] })
+  x = stampFinalCells(def, x, 'PIC')
+  for (const k of ['capacity_plan_decision', 'quality_plan_decision', 'capacity_plan_remark']) assert.equal(editable(x, 0, k, 'PIC'), false, `${k}: final once saved`)
+  // The PIC's send-back of the form does not reopen them.
+  x = calc(reopenSubmittedCells(def, x))
+  assert.equal(editable(x, 0, 'capacity_plan_decision', 'PIC'), false, 'still final after the send-back')
+  // The vendor: the status says what to do; the plan is marked; Submit waits for a change.
+  assert.equal(x.vendor_ppvt[0].capacity_step, 'Sent back: vendor to change the plan')
+  assert.equal(marked(x, 0, 'capacity_action_plan', 'Vendor'), true)
+  assert.match(issues(x, 'Vendor'), /change the Capacity Action Plan/)
+  // The vendor closes quality (with its remarks): no Re-PPVT yet, capacity is still open.
+  x = set(x, 0, { quality_action_status: 'Closed', quality_closure_remarks: 'ISSUE fixed' })
+  assert.deepEqual(rowsToStart(def, x, ex).map((f) => f.key), [], 'quality closed, capacity sent back: no Re-PPVT')
+  // A new capacity plan and date: MSIL's review clears and is asked again (marked for the PIC).
+  x = edit(x, 0, { capacity_action_plan: 'Action 1 (second shift)' })
+  x = edit(x, 0, { capacity_target_date: '2026-12-22' })
+  assert.deepEqual([x.vendor_ppvt[0].capacity_plan_decision, x.vendor_ppvt[0].capacity_step], [undefined, 'Awaiting MSIL review'])
+  assert.doesNotMatch(issues(x, 'Vendor'), /change the/)
+  x = stampSubmittedCells(def, x, 'Vendor')
+  assert.equal(marked(x, 0, 'capacity_plan_decision', 'PIC'), true, 'marked for the PIC: review the new plan')
+  assert.equal(editable(x, 0, 'capacity_plan_decision', 'PIC'), true)
+  assert.equal(x.vendor_ppvt[0].capacity_first_target, '2026-12-20', 'the original date kept')
+  // The PIC accepts; final.
+  x = stampFinalCells(def, set(x, 0, { capacity_plan_decision: 'Accept', capacity_cm_category: '5. process optimisation' }), 'PIC')
+  assert.equal(editable(x, 0, 'capacity_plan_decision', 'PIC'), false)
+  // The vendor closes capacity: Re-PPVT once its closure remarks are in, not before.
+  x = set(x, 0, { capacity_action_status: 'Closed' })
+  assert.deepEqual(rowsToStart(def, x, ex).map((f) => f.key), [], 'closure remarks still owed')
+  x = set(x, 0, { capacity_closure_remarks: 'Second shift running' })
+  const st = rowsToStart(def, x, ex).map((f) => f.key).sort()
+  assert.deepEqual(st, ['msil_requirement', 'vendor_ppvt'])
+  for (const k of st) x[k] = [...x[k], newRowFor(def.fields.find((f) => f.key === k)!, 'System', x)]
+  x = stampSubmittedCells(def, calc(x), 'Vendor')
+  // Round 2 (Re-PPVT): every box open; typed letter by letter, nothing locks — also after a save with some boxes blank.
+  assert.deepEqual([x.vendor_ppvt[1].prev_cap_open ?? '', x.vendor_ppvt[1].prev_qual_open ?? ''], ['', ''])
+  x = stampSubmittedCells(def, set(x, 1, { current_volume: 1000, ppvt_actual_date: '2026-12-18' }), 'Vendor')
+  for (const typed of ['1', '10', '100', '1000']) {
+    x = set(x, 1, { capacity_observed: Number(typed) })
+    assert.equal(editable(x, 1, 'capacity_observed', 'Vendor'), true, `capacity observed "${typed}"`)
+  }
+  x = set(x, 1, { capacity_observed: 900 })
+  for (const typed of ['s', 'sh', 'short by 100']) {
+    x = set(x, 1, { capacity_issue: typed })
+    assert.equal(editable(x, 1, 'capacity_issue', 'Vendor'), true, `capacity issue "${typed}"`)
+  }
+  // Round 1's decisions stay final.
+  assert.equal(editable(x, 0, 'quality_plan_decision', 'PIC'), false)
+  // MSIL's quality NG: the quality issue is mandatory.
+  const mp = def.fields.find((f) => f.key === 'msil_ppvt')!
+  const qi = mp.columns!.find((c) => c.key === 'quality_issue')!
+  assert.deepEqual([rule({})(qi.requiredRule!, { quality_status: 'NG', vendor_overall: 'OK' }), rule({})(qi.requiredRule!, { quality_status: 'OK', vendor_overall: 'OK' })], [true, false])
 })
 t('Part inspection (client, Dec 9): the vendor\'s re-inspection date follows each closure on an accepted plan (latest so far); not editable (client, Dec 10)', async () => {
   const { joinRows, clearChangedDependents } = await import('../src/engine')

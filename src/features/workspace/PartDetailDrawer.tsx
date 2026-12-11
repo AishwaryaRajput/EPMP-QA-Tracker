@@ -3,10 +3,10 @@ import { TrialName } from '../trialLabel'
 import { Icon as FbIcon } from '../../components/Icon'
 import { toast } from '../../components/Toast'
 import { picLabel } from '../../domain/people'
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
 import type { ActivityDefinition, FieldDefinition, ActivityEntry, TemplateRow, PartRecord, GroupReview } from '../../domain'
 import type { RuleExtra } from '../../engine'
-import { earlierRowOpen, resolveEnteredBy, stampSubmittedCells } from '../../engine/rules'
+import { earlierRowOpen, resolveEnteredBy, stampFinalCells, stampSubmittedCells } from '../../engine/rules'
 import { makeEntryId } from '../../domain'
 import { MAIN_PART_CLS, bundledPartsOf, mainPartOf } from '../../domain/bundling'
 import { showDate } from '../../components/showDate'
@@ -490,7 +490,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   function persist(input: Record<string, any>): boolean {
     // A point updated while it waits for a decision says so in its history (RowReview.fillerEditsWhilePending).
     // … and cells filled after their row was submitted (e.g. Action status "Closed") are submitted, timestamped.
-    const values = submitLateCells(activity, logPendingEdits(activity, input, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra))
+    // Client, Dec 11: decisions saved are final (TableColumn.finalOnSave, e.g. MSIL's Accept / Send back of a plan).
+    const values = stampFinalCells(activity, submitLateCells(activity, logPendingEdits(activity, input, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona)
     const issues = saveChecked(row.id, partNo, values, currentPersona)
     setStoreIssues(issues.map((i) => i.message))
     // Saved: the form takes what the store now holds (calculations, cleared fields, a new cycle).
@@ -539,7 +540,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       .filter((f) => !f.dataOnly && (canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)) || (!!f.rowReview?.fillerEditsWhilePending && f.enteredBy === currentPersona)))
       .some((f) => JSON.stringify(blankToNull(localValues[f.key])) !== JSON.stringify(blankToNull(entry?.values?.[f.key])))
     if (unsaved) {
-      const issues = saveChecked(row.id, partNo, submitLateCells(activity, logPendingEdits(activity, localValues, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona)
+      const issues = saveChecked(row.id, partNo, stampFinalCells(activity, submitLateCells(activity, logPendingEdits(activity, localValues, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona), currentPersona)
       toast(issues.length === 0 ? `${activity.name} · ${partNo}: your changes were saved as a draft.` : `${activity.name} · ${partNo}: not saved, a rule blocks it (${issues[0].message}).`)
     }
     onClose()
@@ -879,7 +880,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       setLocalValues(values)
     } else if (JSON.stringify(localValues) !== JSON.stringify(storeValues ?? {})) {
       // What the PIC entered before sending back (e.g. MSIL verification: Not implemented) goes with it.
-      saveValuesOnly(localValues)
+      saveValuesOnly(stampFinalCells(activity, localValues, currentPersona))
     }
     transitionEntryState(entryId, 'Send back', sendBackComment, currentPersona)
     setSendBackComment('')
@@ -2379,6 +2380,19 @@ function FormTab({
     // An earlier row of a table that keeps only its latest row open (lockEarlierRows) is history in its card: read-only,
     // except this role's columns that stay open there (TableColumn.openInEarlierRows; the table gates each cell).
     const ownOpenInEarlier = (f: FieldDefinition) => (f.columns ?? []).some((c) => c.openInEarlierRows && (c.enteredBy ?? f.enteredBy) === currentPersona)
+    /** A table inside a round, under its own title (same size for each), with whose it is (Vendor / MSIL). */
+    const blockTitled = (f: FieldDefinition, title: string, body: ReactNode) => {
+      const vendor = f.enteredBy === 'Vendor'
+      return (
+        <div className={`rounded-lg border-l-4 pl-3 ${vendor ? 'border-l-blue-500' : 'border-l-violet-500'}`}>
+          <h4 className="mb-2 flex flex-wrap items-center gap-2 text-[15px] font-semibold text-[var(--color-text)]" data-testid={`block-title-${f.key}`}>
+            {title}
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${vendor ? 'bg-blue-50 text-blue-700' : 'bg-violet-50 text-violet-700'}`}>{vendor ? 'Vendor' : f.enteredBy === 'PIC' ? 'MSIL (PIC)' : String(f.enteredBy ?? '')}</span>
+          </h4>
+          {body}
+        </div>
+      )
+    }
     const editor = (f: FieldDefinition, n: number, label: string, hideLabel: boolean) =>
       getFieldRenderer('table').editor({ field: { ...f, label }, hideLabel, value: liveValues[f.key], onChange: (v) => onFieldChange(f.key, v), disabled: tableDisabled(f) || (!!f.lockEarlierRows && n < rowsOf(f).length - 1 && !earlierRowOpen(f, rowsOf(f)[n], rowRule) && !ownOpenInEarlier(f)), currentPersona, entryState, allValues: localValues, rowRule, onlyRow: n })
     return (
@@ -2441,13 +2455,14 @@ function FormTab({
                     </table>
                   </div>
                 )}
-                {has(host, n) && !cmp && <div data-testid={`nested-${host.key}-${g}`}>{editor(host, n, titleOf(g), true)}</div>}
+                {has(host, n) && !cmp && <div data-testid={`nested-${host.key}-${g}`}>{inside.length || skipped.length ? blockTitled(host, titleOf(g), editor(host, n, titleOf(g), true)) : editor(host, n, titleOf(g), true)}</div>}
                 {skipped.filter((k) => k.rowSkippedNote).map((k) => (
                   <p key={k.key} className="rounded border border-dashed border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-muted)]" data-testid={`skipped-${k.key}-${g}`}>{k.rowSkippedNote}</p>
                 ))}
                 {inside.map(({ k, m }) => (
                   <div key={k.key} data-testid={`nested-${k.key}-${m + 1}`}>
-                    {editor(k, m, k.label, false)}
+                    {/* Client, Dec 11: each table of the round (e.g. Vendor PPVT, MSIL PPVT) titled alike, same size, whose it is. */}
+                    {blockTitled(k, k.groupTitles ? (g === 1 ? k.groupTitles.first : k.groupTitles.next.replace('{n}', String(g - 1))) : k.label, editor(k, m, k.label, true))}
                     {fieldErrors[k.key] && m === rowsOf(k).length - 1 && <p className="mt-0.5 text-xs text-destructive">{fieldErrors[k.key]}</p>}
                   </div>
                 ))}

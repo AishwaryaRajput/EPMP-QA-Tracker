@@ -116,6 +116,9 @@ export function validateSave(
       // earlier one that is still open (earlierRowsOpenWhile, e.g. an action's closure or delay reason owed).
       const bad = rows.map((r, i) => ({ sl: r?._sl ?? i + 1, miss: isBlankExtraRow(f, r, i) || (f.lockEarlierRows && i < rows.length - 1 && !(f.earlierRowsOpenWhile && rowRule(f.earlierRowsOpenWhile, r))) ? [] : mine.filter((c) => reqOn(c, r) && isBlank(r?.[c.key])).map((c) => (c.group ? `${c.group} ${c.label}` : c.label)) })).filter((x) => x.miss.length)
       if (bad.length) issues.push({ field: f.key, message: `${f.label}: fill ${bad[0].miss.join(', ')} on row ${bad.map((x) => x.sl).join(', ')}`, severity: 'block' })
+      // TableColumn.needsYouWhen: still to be changed by its owner (e.g. a plan MSIL sent back): no submit before (client, Dec 11).
+      const change = rows.map((r, i) => ({ sl: r?._sl ?? i + 1, cols: (f.columns ?? []).filter((c) => c.needsYouWhen && (c.enteredBy ?? f.enteredBy) === opts.persona && (!c.showRule || rowRule(c.showRule, r)) && rowRule(c.needsYouWhen, r)).map((c) => c.label) })).filter((x) => x.cols.length)
+      if (change.length) issues.push({ field: f.key, message: `${f.label}: change the ${change[0].cols.join(' / ')} MSIL sent back on row ${change.map((x) => x.sl).join(', ')}`, severity: 'block' })
     }
   }
   if (!only) {

@@ -16,7 +16,9 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 203
+export const STORE_VERSION = 204
+// v204: PPVT (client, Dec 11) — MSIL's Accept / Send back final once saved; quality issue mandatory on MSIL's quality NG;
+// a blank cell is never held as submitted (one letter no longer locks it); a sent-back plan must be changed to submit
 // v203: PPVT (client, Dec 11) — no delay-reason dropdown (the reason in words); Re-PPVT opens once every action of the
 // round is closed; C/M category locked while a plan is sent back; a sent-back plan marked for the vendor to change
 // v202: PPVT (client, Dec 10) — no Revise date; each capacity / quality action shows its status first (as Process audit)

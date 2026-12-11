@@ -84,11 +84,13 @@ const actionFlow = (p: 'capacity' | 'quality', label: string, ng: ConditionNode,
     // MSIL's review of the plan and date: Accept, or Send back with a remark (client, Dec 10: no "Revise date").
     // Client, Dec 9: worded as MSIL's review of the plan and its target date (the vendor reads Accepted / Sent back /
     // Awaiting MSIL review).
-    { key: `${p}_plan_decision`, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Review of ${label} Plan & Target Date`, type: 'dropdown', options: ['Accept', 'Send back'], choiceButtons: true, readLabels: { Accept: 'Accepted', 'Send back': 'Sent back' }, emptyText: 'Awaiting MSIL review', enteredBy: 'PIC',
+    // Client, Dec 11: final once the PIC saves it (no turning an Accept into a Send back later); a new plan or date from the
+    // vendor clears it (clearWhenChanged) for a new review.
+    { key: `${p}_plan_decision`, finalOnSave: true, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Review of ${label} Plan & Target Date`, type: 'dropdown', options: ['Accept', 'Send back'], choiceButtons: true, readLabels: { Accept: 'Accepted', 'Send back': 'Sent back' }, emptyText: 'Awaiting MSIL review', enteredBy: 'PIC',
       showRule: AND(ng, filled(plan), filled(target)),
       requiredRule: AND(ng, filled(plan), filled(target)),
       clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`] },
-    { key: `${p}_plan_remark`, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Remark on ${label} Plan`, type: 'longText', enteredBy: 'PIC', showRule: AND(ng, eq(dec, K('Send back'))), requiredRule: AND(ng, eq(dec, K('Send back'))),
+    { key: `${p}_plan_remark`, finalOnSave: true, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Remark on ${label} Plan`, type: 'longText', enteredBy: 'PIC', showRule: AND(ng, eq(dec, K('Send back'))), requiredRule: AND(ng, eq(dec, K('Send back'))),
       clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`] },
     // Client, Dec 10: then the PIC classifies the countermeasure (after its review of the plan), hidden from the vendor —
     // owed (marked) once the plan and date are in.
@@ -283,7 +285,8 @@ const fields: FieldDefinition[] = [
       ...actionFlow('capacity', 'Capacity', MSIL_CAP, { ...waitForVendor({ key: 'capacity_cm_category', label: 'Capacity NG C/M Category', type: 'dropdown', options: CAP_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: MSIL_CAP, openInEarlierRows: true, lockRule: OR(blank(F('capacity_action_plan')), blank(F('capacity_target_date'))) }), lockMessage: 'Opens once the vendor gives the capacity action plan and target date.' }),
       // Then quality: the PIC's status, issue, C/M category and rejection %; the vendor's plan and date.
       waitForVendor(qualityStatusCol()),
-      waitForVendor({ key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG }),
+      // Client, Dec 11: MSIL's quality NG says what the issue is (mandatory), so the vendor knows what to plan for.
+      waitForVendor({ key: 'quality_issue', label: 'Quality Issue', type: 'longText', showRule: QUAL_NG, requiredRule: QUAL_NG }),
       waitForVendor({ key: 'rejection_pct', label: 'Rejection %', type: 'number', showRule: QUAL_NG }),
       ...actionFlow('quality', 'Quality', MSIL_QUAL, { ...waitForVendor({ key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: MSIL_QUAL, openInEarlierRows: true, lockRule: OR(blank(F('quality_action_plan')), blank(F('quality_target_date'))) }), lockMessage: 'Opens once the vendor gives the quality action plan and target date.' }),
       overallCol()

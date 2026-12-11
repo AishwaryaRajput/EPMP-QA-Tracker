@@ -70,6 +70,8 @@ export interface TableColumn {
   chipTones?: Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>
   /** Marked as waiting for its owner while this row condition holds, even when filled (e.g. a plan MSIL sent back to change). */
   needsYouWhen?: ConditionNode
+  /** Final once its owner saves it (e.g. MSIL's Accept / Send back of a plan): read-only after, unless cleared by clearWhenChanged. */
+  finalOnSave?: boolean
 
   /** Small coloured tags above the cell, each where its row condition holds (e.g. why a reason is asked: "Beyond MRD"). */
   tags?: { when: ConditionNode; label: string; tone?: 'danger' | 'warning' | 'accent' }[]

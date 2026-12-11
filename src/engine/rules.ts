@@ -1074,8 +1074,9 @@ export function stampSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, val
       const had: string[] = Array.isArray(r?._sent) ? r._sent : []
       // A row with nothing of this role in it (e.g. a new round just opened) is not submitted yet.
       if (!mine.some((c) => !isBlank(r?.[c.key]))) return r
-      // Every cell of this role is submitted, filled or not; a fill-after-submit column only once it is filled.
-      const add = mine.filter((c) => (!c.fillAfterSubmit || !isBlank(r?.[c.key])) && !had.includes(c.key)).map((c) => c.key)
+      // Client, Dec 11: only the cells filled now are submitted. A cell left blank stays open for its owner: stamped while
+      // blank, it locked after the first letter typed into it later (e.g. Capacity observed / day in a Re-PPVT).
+      const add = mine.filter((c) => !isBlank(r?.[c.key]) && !had.includes(c.key)).map((c) => c.key)
       if (!add.length) return r
       changed = true
       return { ...r, _sent: [...had, ...add] }
@@ -1092,7 +1093,30 @@ export function stampSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, val
 export function cellSubmitted(field: FieldDefinition, key: string, row: Record<string, any> | undefined, _index?: number, _rowCount?: number, _entryState?: string): boolean {
   // A cell left blank is never held as submitted (client, Dec 9): when it is asked for later (e.g. a reason once the date
   // goes beyond MRD), its owner can fill it, and it is marked for them.
-  return !!field.lockSubmittedCells && Array.isArray(row?._sent) && row!._sent.includes(key) && !isBlank(row![key])
+  const held = !!field.lockSubmittedCells || !!field.columns?.some((c) => c.key === key && c.finalOnSave)
+  return held && Array.isArray(row?._sent) && row!._sent.includes(key) && !isBlank(row![key])
+}
+/**
+ * TableColumn.finalOnSave: the cells of `persona` in such columns, filled, are final once saved (kept in the row's
+ * `_sent`), e.g. MSIL's Accept / Send back of a plan (client, Dec 11). Cleared by clearWhenChanged (a new plan) they open
+ * again. Returns the same object when nothing changes.
+ */
+export function stampFinalCells(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any>, persona: string): Record<string, any> {
+  let out = values
+  for (const f of def.fields) {
+    const cols = (f.columns ?? []).filter((c) => c.finalOnSave && (c.enteredBy ?? f.enteredBy) === persona)
+    if (f.type !== 'table' || !cols.length || !Array.isArray(values[f.key])) continue
+    let changed = false
+    const rows = (values[f.key] as Record<string, any>[]).map((r) => {
+      const had: string[] = Array.isArray(r?._sent) ? r._sent : []
+      const add = cols.filter((c) => !isBlank(r?.[c.key]) && !had.includes(c.key)).map((c) => c.key)
+      if (!add.length) return r
+      changed = true
+      return { ...r, _sent: [...had, ...add] }
+    })
+    if (changed) out = { ...out, [f.key]: rows }
+  }
+  return out
 }
 /**
  * TableColumn.clearWhenChanged: after an edit of a table (before → after), the cells whose row changed one of their listed
@@ -1134,8 +1158,9 @@ export function reopenSubmittedCells(def: Pick<ActivityDefinition, 'fields'>, va
     const rows = values[f.key]
     if (!f.lockSubmittedCells || f.keepSubmittedOnSendBack || !Array.isArray(rows) || !rows.length || !Array.isArray(rows[rows.length - 1]?._sent)) continue
     const { _sent, ...last } = rows[rows.length - 1]
-    void _sent
-    out = { ...out, [f.key]: [...rows.slice(0, -1), last] }
+    // Final decisions (TableColumn.finalOnSave) stay final.
+    const keep = (_sent as string[]).filter((k) => (f.columns ?? []).some((c) => c.key === k && c.finalOnSave))
+    out = { ...out, [f.key]: [...rows.slice(0, -1), keep.length ? { ...last, _sent: keep } : last] }
   }
   return out
 }
