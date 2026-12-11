@@ -113,7 +113,7 @@ export function PlanChangeRequest({ activity, templateRowId, partNo, entry, pers
   }
   if (!body) return null
   return (
-    <div className="mt-1.5" data-plan-change>
+    <div className="min-w-0" data-plan-change>
       {body}
       <Modal open={open} onClose={() => setOpen(false)} title="Request a change of the planned dates" size="sm"
         footer={<>

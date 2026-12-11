@@ -3,7 +3,7 @@ import { TrialName } from '../trialLabel'
 import { Icon as FbIcon } from '../../components/Icon'
 import { toast } from '../../components/Toast'
 import { picLabel } from '../../domain/people'
-import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
 import type { ActivityDefinition, FieldDefinition, ActivityEntry, TemplateRow, PartRecord, GroupReview } from '../../domain'
 import type { RuleExtra } from '../../engine'
 import { earlierRowOpen, resolveEnteredBy, stampFinalCells, stampSubmittedCells } from '../../engine/rules'
@@ -1679,33 +1679,52 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               </button>
             </div>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[var(--color-muted)]" data-form-meta>
-            <span className="text-[#344054]" title={`${part.partName} · ${part.partNo}`}>
-              <strong className="font-semibold">{part.partName}</strong>{' '}
-              <span className={`font-mono ${bundled.length ? MAIN_PART_CLS : ''}`}>{part.partNo}</span>
-            </span>
-            {bundled.length > 0 && (
-              <button type="button" onClick={() => setBundleOpen((v) => !v)} aria-expanded={bundleOpen} data-bundle-toggle
-                className="rounded border border-[var(--color-border)] px-1.5 py-0 font-semibold text-[var(--color-accent)] hover:bg-[var(--color-surface)]">
-                {bundleOpen ? '−' : '+'} Bundled ({bundled.length + 1})
-              </button>
-            )}
-            <span>{part.type === 'NewPart' ? 'New Part' : 'ECN'}</span>
-            <span>
-              <TrialName id={row.milestoneId} /> MRD <strong className="text-[var(--color-text)]">{milestoneMrd ? fmtDate(milestoneMrd) : 'Awaiting MRD'}</strong>
-            </span>
-            <span>
-              Planned <strong className="text-[var(--color-text)]">
-                {dates.status === 'resolved' ? `${fmtDate(dates.start)} → ${fmtDate(dates.end)}` : 'Awaiting MRD'}
-              </strong>
-            </span>
-            <span className="inline-flex items-center gap-0.5">Model <strong className="text-[var(--color-text)]">{part.model}</strong><ModelTimelineButton model={part.model} /></span>
-            <span>Vendor <strong className="text-[var(--color-text)]">{part.vendorName}</strong></span>
-            <span>{part.department} / {part.section}</span>
-            <span title={currentPic.assignment ? `Assigned from ${fmtDate(currentPic.assignment.effectiveFrom)}` : undefined}>
-              PIC <strong className="text-[var(--color-text)]">{currentPic.name ? picLabel(currentPic.name) : 'Unassigned'}</strong>
-            </span>
+          {/* Client, Dec 11: the part's details as a small table — each value under its name, two lines at most. */}
+          <div className="mt-1.5 overflow-x-auto" data-form-meta>
+            <table className="w-full min-w-[760px] table-fixed border-collapse overflow-hidden rounded-md border border-[var(--color-border)] text-[11px]">
+              <thead>
+                <tr className="bg-[var(--color-surface)] text-left text-[10px] font-medium uppercase tracking-wide text-[var(--color-muted)]">
+                  {['Part name', 'Part no.', 'Part type', 'MRD', 'Planned', 'Model', 'Vendor', 'Dept / Section', 'PIC'].map((h, i) => (
+                    <th key={h} className={`border-r border-[var(--color-border)] px-2 py-0.5 font-medium last:border-r-0 ${['w-[14%]', 'w-[11%]', 'w-[6%]', 'w-[9%]', 'w-[18%]', 'w-[7%]', 'w-[13%]', 'w-[9%]', 'w-[13%]'][i]}`}>
+                      {h === 'MRD' ? <><TrialName id={row.milestoneId} /> MRD</> : h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="align-middle text-[var(--color-text)]">
+                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1 font-semibold" title={part.partName}>{part.partName}</td>
+                  <td className="border-r border-t border-[var(--color-border)] px-2 py-1">
+                    <span className="flex items-center gap-1">
+                      <span className={`truncate font-mono ${bundled.length ? MAIN_PART_CLS : ''}`} title={part.partNo}>{part.partNo}</span>
+                      {bundled.length > 0 && (
+                        <button type="button" onClick={() => setBundleOpen((v) => !v)} aria-expanded={bundleOpen} data-bundle-toggle title={`Bundled (${bundled.length + 1})`}
+                          className="flex-none rounded border border-[var(--color-border)] px-1 py-0 text-[10px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-surface)]">
+                          {bundleOpen ? '−' : '+'}{bundled.length + 1}
+                        </button>
+                      )}
+                    </span>
+                  </td>
+                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1">{part.type === 'NewPart' ? 'New Part' : 'ECN'}</td>
+                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1 font-semibold">{milestoneMrd ? fmtDate(milestoneMrd) : 'Awaiting MRD'}</td>
+                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1 font-semibold" title={dates.status === 'resolved' ? `${fmtDate(dates.start)} → ${fmtDate(dates.end)}` : undefined}>
+                    {dates.status === 'resolved' ? `${fmtDate(dates.start)} → ${fmtDate(dates.end)}` : 'Awaiting MRD'}
+                  </td>
+                  <td className="border-r border-t border-[var(--color-border)] px-2 py-1">
+                    <span className="flex items-center gap-0.5"><span className="truncate font-semibold" title={part.model}>{part.model}</span><ModelTimelineButton model={part.model} /></span>
+                  </td>
+                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1" title={part.vendorName}>{part.vendorName}</td>
+                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1" title={`${part.department} / ${part.section}`}>{part.department} / {part.section}</td>
+                  <td className="truncate border-t border-[var(--color-border)] px-2 py-1"
+                    title={[currentPic.name ? picLabel(currentPic.name) : 'Unassigned', currentPic.assignment ? `assigned from ${fmtDate(currentPic.assignment.effectiveFrom)}` : ''].filter(Boolean).join(' · ')}>
+                    {currentPic.name ? picLabel(currentPic.name) : 'Unassigned'}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
+          {/* Client, Dec 11 (space): the pending box and the date-change line share one row under the details. */}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 empty:hidden">
           {/* Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides. */}
           <PlanChangeRequest
             activity={activity}
@@ -1720,7 +1739,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           />
           {/* Client #253: what is pending with the Vendor and with the PIC, side by side. */}
           {pendency.length > 0 && (
-            <div className="mt-1.5 inline-flex max-w-full flex-wrap items-stretch overflow-hidden rounded-md border border-[var(--color-border)] text-[11px]" data-testid="pendency-box">
+            <div className="order-first inline-flex max-w-full flex-wrap items-stretch overflow-hidden rounded-md border border-[var(--color-border)] text-[11px]" data-testid="pendency-box">
               <span className="flex items-center bg-[var(--color-surface)] px-2 font-semibold text-[var(--color-muted)]">Pending with</span>
               {pendency.map((p) => {
                 const mine = p.role === currentPersona
@@ -1737,6 +1756,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               })}
             </div>
           )}
+          </div>
           {/* Bundling: a bundled part follows its main part (or has its own data); a main part lists its bundled parts. */}
           {mainNo && (
             <div className={`mt-1.5 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1 text-[11px] ${following ? 'border-[#bfdbfe] bg-secondary text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`} data-bundle-note>
@@ -2608,15 +2628,18 @@ function FormTab({
     return out
   }, [entry])
 
+  // Client, Dec 11 (space): short fields (dates, dropdowns, numbers, short text) sit side by side, two or three to a
+  // row as the width allows; tables, long text and cards take the whole row. Order and behaviour are unchanged.
+  const COMPACT_TYPES = new Set(['text', 'number', 'percent', 'date', 'yesNo', 'dropdown', 'multiSelect', 'flag', 'derived', 'file'])
   return (
-    <div className="space-y-3" data-form-fields>
+    <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3" data-form-fields>
       {visibleFields.map((field, fieldIdx) => {
         // Round cards: drawn once, where the first of their tables sits on the form.
         const rounds = roundHost(field)
         if (rounds) {
           if (!rounds.here) return null
           return (
-            <div key={`rounds-${rounds.host.key}`}>
+            <div key={`rounds-${rounds.host.key}`} className="col-span-full">
               {roundCards(rounds.host)}
               {fieldErrors[rounds.host.key] && <p className="text-xs text-destructive mt-0.5">{fieldErrors[rounds.host.key]}</p>}
               {(tableIssues[rounds.host.key] ?? []).length > 0 && <p role="alert" className="mt-0.5 text-xs font-medium text-rose-600">{tableIssues[rounds.host.key].join(' · ')}</p>}
@@ -2631,9 +2654,11 @@ function FormTab({
             : conditionalState[tf.key]?.visible === false ? `Set the audit status to NG to add ${tf.rowNoun ?? 'row'}s from here.`
             : !canAddReviewRows(tf, currentPersona, entryState) ? `${tf.label} cannot be added to now.` : undefined
           return (
-            <SapRecordsLink key={field.key} field={field} part={part as unknown as Record<string, any>} values={localValues}
-              onChange={onFieldChange} persona={currentPersona} readOnly={following || !currentPersona || entryState === 'Approved'}
-              newRow={tf ? () => newRowFor(tf, currentPersona, calcValues ?? localValues) : undefined} addBlocked={addBlocked} />
+            <div key={field.key} className="col-span-full">
+              <SapRecordsLink field={field} part={part as unknown as Record<string, any>} values={localValues}
+                onChange={onFieldChange} persona={currentPersona} readOnly={following || !currentPersona || entryState === 'Approved'}
+                newRow={tf ? () => newRowFor(tf, currentPersona, calcValues ?? localValues) : undefined} addBlocked={addBlocked} />
+            </div>
           )
         }
         const fieldState = conditionalState[field.key]
@@ -2681,7 +2706,7 @@ function FormTab({
           for (let j = fieldIdx; j < visibleFields.length && visibleFields[j].tile && (j === fieldIdx || visibleFields[j].section === field.section); j++) run.push(visibleFields[j])
           // Tiles have no field label of their own: the run carries its section as title (in the field-label style).
           return (
-            <div key={field.key}>
+            <div key={field.key} className="col-span-full">
               {title ?? (field.section ? <div className="mb-1 text-xs font-medium uppercase tracking-wide text-[var(--color-muted)]">{field.section}</div> : null)}
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="kpi-tiles">
                 {run.map((t) => {
@@ -2702,9 +2727,12 @@ function FormTab({
           )
         }
 
+        // A short field shares its row; a table, long text, a review panel or a field with extra lines takes the row.
+        const compact = COMPACT_TYPES.has(field.type) && !field.pivotSummary && !(groupHere && !following) && !field.override && !notifyReasonNeeded
         return (
-          <div key={field.key} className={isMandatory ? 'req-field' : undefined}>
-            {title}
+          <Fragment key={field.key}>
+          {title && <div className="col-span-full">{title}</div>}
+          <div className={`${compact ? '' : 'col-span-full'} min-w-0 ${isMandatory ? 'req-field' : ''}`}>
             {groupHere && !following && (
               <GroupReviewPanel g={groupHere} activity={activity} entry={entry} templateRowId={templateRowId} partNo={partNo} persona={currentPersona} localValues={localValues} conditionalState={conditionalState as any} saveValues={saveValues} part={part} extra={extra} />
             )}
@@ -2846,17 +2874,18 @@ function FormTab({
               </p>
             )}
           </div>
+          </Fragment>
         )
       })}
 
       {visibleFields.length === 0 && (
         activity.fields.length > 0 && activity.fields.every((f) => f.dataOnly) ? (
-          <div className="rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-6 text-center">
+          <div className="col-span-full rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-6 text-center">
             <p className="text-sm font-medium text-[var(--color-text)]">No input needed for this activity</p>
             <p className="mt-1 text-xs text-[var(--color-muted)]">Its data comes from the system (SAP / ENOVIA / E-Doc) and is shown on the activity dashboard. Input fields can be added in the Activity Builder.</p>
           </div>
         ) : (
-          <p className="text-sm text-[var(--color-muted)] text-center py-8">No fields applicable for this entry.</p>
+          <p className="col-span-full text-sm text-[var(--color-muted)] text-center py-8">No fields applicable for this entry.</p>
         )
       )}
     </div>
