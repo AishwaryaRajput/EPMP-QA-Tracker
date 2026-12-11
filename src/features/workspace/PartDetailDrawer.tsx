@@ -140,6 +140,22 @@ function needsYouField(f: FieldDefinition, editable: boolean, mandatory: boolean
   return !!mandatory || (f.type === 'date' && (f.rules ?? []).some((r) => r.action === 'makeReadOnly' && !!r.message))
 }
 
+/**
+ * The calculated value of a field, without undoing what was typed since the calculation was made from `based`: table
+ * cells (and plain values) that changed since then keep the typed value.
+ */
+function keepTyped(prev: unknown, based: unknown, calc: unknown): unknown {
+  if (!Array.isArray(calc)) return prev !== based && prev !== undefined ? prev : calc
+  if (!Array.isArray(prev) || !Array.isArray(based) || prev.length !== calc.length) return calc
+  return calc.map((row, i) => {
+    const p = prev[i], b = based[i]
+    if (!p || !row || typeof p !== 'object' || typeof row !== 'object' || p === b) return row
+    let out = row
+    for (const key of Object.keys(p)) if (p[key] !== b?.[key] && out[key] !== p[key]) out = { ...out, [key]: p[key] }
+    return out
+  })
+}
+
 /** Focus is in a box being typed into (text, number, date or a long text), not a button or a dropdown. */
 function typingInBox(): boolean {
   const a = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null
@@ -270,7 +286,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       let changed = false
       for (const k of keys) {
         if (calculatedValues[k] !== undefined) {
-          if (JSON.stringify(next[k]) !== JSON.stringify(calculatedValues[k])) { next[k] = calculatedValues[k]; changed = true }
+          // Client, Dec 11: what was typed after this calculation was made (e.g. the next letters of a closure remark)
+          // stays as typed; only the calculated cells are taken. It is recalculated with them on the next render.
+          const cv = keepTyped(prev[k], localValues[k], calculatedValues[k])
+          if (JSON.stringify(next[k]) !== JSON.stringify(cv)) { next[k] = cv; changed = true }
         } else if (k in next && (k.endsWith('__system') || k.endsWith('__override') || activity.fields.find((f) => f.key === k)?.calc)) {
           delete next[k]; changed = true
         }

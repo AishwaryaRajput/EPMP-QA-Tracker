@@ -162,7 +162,9 @@ export function FormRows({ field, rows, rowRule, colEditable, cellSubmitted, set
                   const needsYou = editable && !!required && (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0))
                   // A one-choice action owed (e.g. Mark closed), as in the grids: marked unless it is optional (TableColumn.optionalAction).
                   const owedChoice = editable && c.type === 'dropdown' && c.options?.length === 1 && !c.optionalAction && (v === undefined || v === null || v === '')
-                  return { c, label, editable, required, needsYou: needsYou || owedChoice, el: (
+                  // TableColumn.needsYouWhen: filled but theirs to change (e.g. a plan MSIL sent back).
+                  const toChange = editable && !!c.needsYouWhen && !!rowRule?.(c.needsYouWhen, r)
+                  return { c, label, editable, required, needsYou: needsYou || owedChoice || toChange, el: (
                     c.chipTones && !(v === undefined || v === null || v === '') ? (
                         // A status as a coloured chip (TableColumn.chipTones), e.g. "Awaiting MSIL review".
                         <span className={`inline-block rounded-md px-2.5 py-1 text-[13px] font-semibold ${CHIP_TONES[c.chipTones[String(v)] ?? 'neutral']}`} aria-label={label} data-testid="action-step">{String(v)}</span>

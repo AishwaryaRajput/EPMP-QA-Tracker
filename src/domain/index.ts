@@ -68,6 +68,8 @@ export interface TableColumn {
   shareCellWith?: string
   /** A status cell shown as a coloured chip, its colour by value (e.g. an action's status, as in Process audit). */
   chipTones?: Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>
+  /** Marked as waiting for its owner while this row condition holds, even when filled (e.g. a plan MSIL sent back to change). */
+  needsYouWhen?: ConditionNode
 
   /** Small coloured tags above the cell, each where its row condition holds (e.g. why a reason is asked: "Beyond MRD"). */
   tags?: { when: ConditionNode; label: string; tone?: 'danger' | 'warning' | 'accent' }[]

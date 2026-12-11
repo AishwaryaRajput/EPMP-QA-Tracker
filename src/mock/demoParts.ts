@@ -955,8 +955,8 @@ const ppvtRow = (m: Meas, ng: { capIssue?: string; capCm?: string; capPlan?: str
 const CAP = { capIssue: 'Line short of the daily volume on the bottleneck station.', capCm: '2.Additional Working Hours but not three shift', capPlan: 'Second shift on the bottleneck station.', capDate: '2026-11-10' }
 const QUAL = { qIssue: 'Dimensional variation on 6 of 200 parts.', qCm: 'Process Correction', qPlan: 'Fixture re-set; hourly check for 3 lots.', rej: 3, qDate: '2026-11-12' }
 /** The vendor's closure of an action: closed on a date, or still open with the reason for delay. */
-const CAP_DONE = (on: string, why?: string) => ({ capacity_action_status: 'Closed', capacity_closure_remarks: 'Second shift running; daily volume met for a week.', capacity_closed_on: on, ...(why ? { capacity_delay_reason: why, capacity_delay_remark: 'Second shift operator training took a week longer.' } : {}) })
-const QUAL_DONE = (on: string, why?: string) => ({ quality_action_status: 'Closed', quality_closure_remarks: 'Countermeasure in place and verified on the line.', quality_closed_on: on, ...(why ? { quality_delay_reason: why, quality_delay_remark: 'Fixture spares came late from the tool room.' } : {}) })
+const CAP_DONE = (on: string, why?: string) => ({ capacity_action_status: 'Closed', capacity_closure_remarks: 'Second shift running; daily volume met for a week.', capacity_closed_on: on, ...(why ? { capacity_delay_remark: 'Second shift operator training took a week longer.' } : {}) })
+const QUAL_DONE = (on: string, why?: string) => ({ quality_action_status: 'Closed', quality_closure_remarks: 'Countermeasure in place and verified on the line.', quality_closed_on: on, ...(why ? { quality_delay_remark: 'Fixture spares came late from the tool room.' } : {}) })
 /** The PIC's MSIL PPVT measurements (total volume, capacity observed, date, quality). */
 const msilRow = (cur: number, obs: number, date: string, quality: string) => ({ current_volume: cur, capacity_observed: obs, ppvt_actual_date: date, quality_status: quality })
 const SENT_NEXT = 'Next verification cycle: repeat the PPVT and enter the fresh results.'
