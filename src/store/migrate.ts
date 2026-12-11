@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 205
+export const STORE_VERSION = 206
+// v206: PPVT (client, Dec 11) — a Re-PPVT's measurements are owed (marked for the vendor) as soon as it opens
 // v205: PPVT (client, Dec 11) — the PIC's MSIL PPVT entries and requirement final once saved; the Re-PPVT opens as soon
 // as both actions are closed (no Submit needed)
 // v204: PPVT (client, Dec 11) — MSIL's Accept / Send back final once saved; quality issue mandatory on MSIL's quality NG;

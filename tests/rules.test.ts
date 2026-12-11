@@ -2840,7 +2840,7 @@ t('PPVT whole flow (client, Dec 11): MSIL\'s decisions final once saved; a sent-
   const marked = (x: any, i: number, k: string, persona: string) => {
     const r = x.vendor_ppvt[i]; const c = col(k)
     const blank = r[k] === undefined || r[k] === null || r[k] === ''
-    return editable(x, i, k, persona) && ((blank && !!c.requiredRule && rule(x)(c.requiredRule, r)) || (!!c.needsYouWhen && rule(x)(c.needsYouWhen, r)))
+    return editable(x, i, k, persona) && ((blank && (!!c.required || (!!c.requiredRule && rule(x)(c.requiredRule, r)))) || (!!c.needsYouWhen && rule(x)(c.needsYouWhen, r)))
   }
   const issues = (x: any, persona: string) => validateSave(def, { validationState: 'Sent back' } as any, x, part, ex, { persona, mandatory: true }).issues.map((i) => i.message).join(' | ')
   const edit = (x: any, i: number, patch: any) => { const before = x.vendor_ppvt; const after = before.map((r: any, j: number) => (j === i ? { ...r, ...patch } : r)); return calc({ ...x, vendor_ppvt: clearChangedDependents(vp, before, after) }) }
@@ -2889,6 +2889,10 @@ t('PPVT whole flow (client, Dec 11): MSIL\'s decisions final once saved; a sent-
   x = stampSubmittedCells(def, calc(x), 'Vendor')
   // Round 2 (Re-PPVT): every box open; typed letter by letter, nothing locks — also after a save with some boxes blank.
   assert.deepEqual([x.vendor_ppvt[1].prev_cap_open ?? '', x.vendor_ppvt[1].prev_qual_open ?? ''], ['', ''])
+  // Client, Dec 11: the moment the Re-PPVT opens, its measurements are marked for the vendor (before anything is typed).
+  for (const k of ['current_volume', 'capacity_observed', 'ppvt_actual_date', 'quality_status']) assert.equal(marked(x, 1, k, 'Vendor'), true, `Re-PPVT ${k} marked at once`)
+  assert.equal(marked(x, 1, 'other_volume', 'Vendor'), false, 'optional: not marked')
+  assert.match(issues(x, 'Vendor'), /Vendor PPVT: fill Current model volume \/ day, Capacity observed \/ day, PPVT Actual Date, Quality Status on row 2/)
   x = stampSubmittedCells(def, set(x, 1, { current_volume: 1000, ppvt_actual_date: '2026-12-18' }), 'Vendor')
   for (const typed of ['1', '10', '100', '1000']) {
     x = set(x, 1, { capacity_observed: Number(typed) })

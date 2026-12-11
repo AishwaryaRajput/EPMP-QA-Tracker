@@ -198,16 +198,15 @@ const waitForVendor = (c: TableColumn): TableColumn =>
 
 /** The measurements, the same for the Vendor and the PIC, in blocks (client, Dec 8: capacity together, then quality). */
 /**
- * A later round opens as soon as one action closes (client, Dec 9), so its measurements are owed only once the vendor
- * starts it: until then the vendor can still send the rest (e.g. a changed plan) without it.
+ * Client, Dec 11: a later round (Re-PPVT) opens only once every action of the round before is closed, so its
+ * measurements are owed (and marked for the vendor) from the moment it opens, before anything is typed into it.
  */
-const MEASURE_OWED = OR(ne(F('is_rerun'), K('Yes')), filled(F('current_volume')), filled(F('capacity_observed')), filled(F('ppvt_actual_date')), filled(F('quality_status')))
 const volumeCols = (): TableColumn[] => [
-  { key: 'current_volume', label: 'Current model volume / day', type: 'number', requiredRule: MEASURE_OWED },
+  { key: 'current_volume', label: 'Current model volume / day', type: 'number', required: true },
   { key: 'other_volume', label: 'Other model volume / day (shared line)', type: 'number' },
   { key: 'total_volume', label: 'Total volume / day', type: 'number', enteredBy: 'System', calc: formula('{current_volume} + {other_volume}', 0) },
-  { key: 'capacity_observed', label: 'Capacity observed / day', type: 'number', requiredRule: MEASURE_OWED, lockRule: eq(F('prev_cap_open'), K('Yes')), lockMessage: 'Opens once the capacity action of the previous round is closed.' },
-  { key: 'ppvt_actual_date', label: 'PPVT Actual Date', type: 'date', requiredRule: MEASURE_OWED }
+  { key: 'capacity_observed', label: 'Capacity observed / day', type: 'number', required: true, lockRule: eq(F('prev_cap_open'), K('Yes')), lockMessage: 'Opens once the capacity action of the previous round is closed.' },
+  { key: 'ppvt_actual_date', label: 'PPVT Actual Date', type: 'date', required: true }
 ]
 const capacityCols = (): TableColumn[] => [
   // Blank until the capacity observed is in (not NG before anything is measured).
@@ -215,7 +214,7 @@ const capacityCols = (): TableColumn[] => [
   { key: 'capacity_issue', label: 'Capacity NG Issue', type: 'longText', showRule: CAP_NG, requiredRule: CAP_NG },
   { key: 'shortage', label: 'Shortage / Day', type: 'number', enteredBy: 'System', showRule: CAP_NG, calc: formula('{total_volume} - {capacity_observed}') }
 ]
-const qualityStatusCol = (): TableColumn => ({ key: 'quality_status', label: 'Quality Status', type: 'dropdown', options: OK_NG, requiredRule: MEASURE_OWED, lockRule: eq(F('prev_qual_open'), K('Yes')), lockMessage: 'Opens once the quality action of the previous round is closed.' })
+const qualityStatusCol = (): TableColumn => ({ key: 'quality_status', label: 'Quality Status', type: 'dropdown', options: OK_NG, required: true, lockRule: eq(F('prev_qual_open'), K('Yes')), lockMessage: 'Opens once the quality action of the previous round is closed.' })
 /**
  * Client, Dec 9: in the next round, the capacity (quality) re-check opens once the previous round's capacity (quality)
  * action is closed; the round is complete when both are in.
