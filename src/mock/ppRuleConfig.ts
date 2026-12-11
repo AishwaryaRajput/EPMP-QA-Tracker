@@ -813,7 +813,9 @@ const PROCESS_NR = 'Process Not Ready'
 const MPP1: PpFieldSpec[] = [
   // The vendor's OTOP plan is mandatory; the actual dates follow it.
   ...gateChain(otopDates.fields.filter((f) => /_(planned|actual)_(start|end)_date$/.test(f.key)).map(toSpec).map((s) => (/_planned_/.test(s.k) ? { ...s, req: true } : s)), [['otop_actual_start_date', 'otop_planned_start_date'], ['otop_actual_end_date', 'otop_planned_end_date']])
+    // Client #242: the planned start / end come from the vendor's approved plan (Vendor Planning) when there is one.
     .map((s) => ({ ...s, alwaysEditable: true, notify: OTOP_DATE_NOTIFY,
+      ...(s.k === 'otop_planned_start_date' ? { fromPlan: 'start' as const } : s.k === 'otop_planned_end_date' ? { fromPlan: 'end' as const } : {}),
       ...(s.k === 'otop_actual_end_date' ? { frules: (s.frules ?? []).map((r) => (r.action === 'makeReadOnly' ? { ...r, message: 'Enter the OTOP actual start date first.' } : r)) } : {}),
       // The actual start waits for the plan dates (stage 1 before stage 2).
       ...(s.k === 'otop_actual_start_date' ? { frules: [...(s.frules ?? []), { when: OR(blank(F('otop_planned_start_date')), blank(OTOP_PLAN)), action: 'makeReadOnly' as const, message: 'Enter the OTOP planned start and end dates first.' }] } : {}) })),

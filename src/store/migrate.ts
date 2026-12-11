@@ -16,7 +16,9 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 207
+export const STORE_VERSION = 208
+// v208: client #242 — the form's planned-date fields (OTOP, Spec meeting, Tier-2, Mizenboshi, Process audit) are filled
+// from the vendor's approved plan and locked (a change by date-change request)
 // v207: client feedback #242–#255 — planned dates follow the vendor's approved plan (date-change request in the form);
 // OTOP headline shows the Non-OTOP breakup and the OTOP check row its overall breakup; PPVT keeps a Re-PPVT's NG at
 // the top until MSIL's PPVT and shows the latest round's values on the output screen

@@ -5,6 +5,7 @@
  * Nothing here knows an activity id or a field key.
  */
 import type { ActivityDefinition, ActivityEntry, GroupReview, ModelRecord, PartRecord, TemplateRow } from '../domain'
+import { approvedPlanDates } from '../domain'
 import {
   canEditField, detectNotifyChanges, evaluateFieldChecks, evaluateFieldStates, fieldMissing, groupFieldKeys, isBlank, overrideRemovesDeviation, ruleExtra,
   isBlankExtraRow, rowRuleFor,
@@ -33,6 +34,8 @@ export function ruleContext(
 ): RuleExtra {
   const mrd = getMilestoneMrd(model, row.milestoneId)
   const dates = row.id ? resolveTrackedDates(row as TemplateRow, model, entry as ActivityEntry | undefined, activity, part) : undefined
+  // Client #242: the vendor's approved plan fills the form's planned-date fields (FieldDefinition.fromVendorPlan).
+  const plan = activity.followVendorPlan ? approvedPlanDates((entry as ActivityEntry | undefined)?.vendorPlan) : undefined
   return {
     ...ruleExtra(activity, entry, {
       mrd,
@@ -41,6 +44,7 @@ export function ruleContext(
       plannedStart: dates?.status === 'resolved' ? dates.start : undefined,
       plannedEnd: dates?.status === 'resolved' ? dates.end : undefined
     }),
+    ...(plan?.date ? { vendorPlan: { start: plan.start, end: plan.date } } : {}),
     savedValues: entry?.values
   }
 }

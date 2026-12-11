@@ -53,6 +53,8 @@ export interface PpFieldSpec {
   alsoBy?: PersonaId[]
   optionsFrom?: string
   alwaysEditable?: boolean
+  /** Client #242: filled from the vendor's approved plan (FieldDefinition.fromVendorPlan). */
+  fromPlan?: 'start' | 'end'
   edocFrom?: string
   /** Table: start a new row when … (FieldDefinition.nextRow). */
   nextRow?: FieldDefinition['nextRow']
@@ -195,7 +197,7 @@ const PP2: PpFieldSpec[] = [
   { k: ENOVIA_SPEC, l: 'Enovia spec meeting status', t: 'dropdown', o: ['Initiated', 'Pending', 'Approved'], by: 'System', src: 'enovia', dash: true, dataOnly: true },
   { k: 'planned_start_date', l: 'Planned start date', t: 'date', by: 'System', src: 'enovia', frules: showWhen(SPEC_APPLICABLE) },
   // MSIL PIC gives the target date to the vendor.
-  { k: 'planned_finish_date', l: 'Planned finish date', t: 'date', by: 'PIC', frules: [...showWhen(SPEC_APPLICABLE), { when: SPEC_APPLICABLE, action: 'makeMandatory' }] },
+  { k: 'planned_finish_date', l: 'Planned finish date', t: 'date', by: 'PIC', fromPlan: 'end', frules: [...showWhen(SPEC_APPLICABLE), { when: SPEC_APPLICABLE, action: 'makeMandatory' }] },
   { k: 'actual_start_date', l: 'Actual start date', t: 'date', by: 'System', src: 'sap', frules: showWhen(SPEC_APPLICABLE) },
   { k: 'sap_actual_end_date', l: 'SAP actual end date', t: 'date', by: 'System', src: 'sap', frules: showWhen(SPEC_APPLICABLE) },
   { k: 'enovia_actual_end_date', l: 'Enovia actual end date', t: 'date', by: 'System', src: 'enovia', frules: showWhen(SPEC_APPLICABLE) },
@@ -268,7 +270,7 @@ const PP3: PpFieldSpec[] = [
 // The Tier-2 supplier list comes from SAP and is data-only (dashboards), so it is not on the input form. Any field can
 // be put back on the form, or new ones added, in the Activity Builder (untick "Data-only").
 const PP4: PpFieldSpec[] = [
-  { k: 'planned_bom_upload_date', l: 'Planned BOM upload date', t: 'date', by: 'Vendor', val: true, req: true, dash: true, list: true },
+  { k: 'planned_bom_upload_date', l: 'Planned BOM upload date', t: 'date', by: 'Vendor', val: true, req: true, dash: true, list: true, fromPlan: 'end' },
   {
     k: 'tier_2_suppliers', l: 'Tier-2 suppliers', t: 'table', by: 'System', src: 'sap', dash: true, dataOnly: true,
     derived: { from: 'sap' },
@@ -624,8 +626,8 @@ const PP6: PpFieldSpec[] = [
   { k: 'count_pending', l: 'Count of points pending reply from Engineering', t: 'number', by: 'System', src: 'calculated', dash: true, hidden: true, sumRows: { tableField: MIZ_TABLE, column: 'pending' } },
   // Optional: shown only when something was rejected.
   { k: 'remark_reason_for_rejection', l: 'Remark – reason for rejection', t: 'longText', by: 'PIC', frules: [{ when: anyRejected, action: 'show' }] },
-  { k: 'planned_start_date', l: 'Planned start date', t: 'date', by: 'PIC' },
-  { k: 'planned_end_date', l: 'Planned end date', t: 'date', by: 'PIC' },
+  { k: 'planned_start_date', l: 'Planned start date', t: 'date', by: 'PIC', fromPlan: 'start' },
+  { k: 'planned_end_date', l: 'Planned end date', t: 'date', by: 'PIC', fromPlan: 'end' },
   { k: 'actual_start_date', l: 'Actual start date', t: 'date', by: 'PIC' },
   { k: 'actual_end_date', l: 'Actual end date', t: 'date', by: 'PIC' }
 ]
@@ -650,7 +652,7 @@ const MPP5: PpFieldSpec[] = [
     addTo: { table: 'ng_observations', column: 'observation', fromColumns: ['counter_measure_occurrence', 'countermeasure_outflow'], refColumn: 'sap_ref', by: 'PIC' },
     mark: { label: 'Implemented', on: 'Implemented', off: 'Not implemented', by: 'PIC' }
   } },
-  { k: 'audit_planned_date', l: 'Audit planned date', t: 'date', by: 'PIC', vendor: true },
+  { k: 'audit_planned_date', l: 'Audit planned date', t: 'date', by: 'PIC', vendor: true, fromPlan: 'end' },
   { k: 'audit_actual_date', l: 'Audit actual date', t: 'date', by: 'PIC', vendor: true },
   {
     k: 'audit_completed_pending', l: 'Audit completed / pending', t: 'dropdown', o: ['Completed', 'Pending'], by: 'System', src: 'calculated', vendor: true, dash: true, list: true,

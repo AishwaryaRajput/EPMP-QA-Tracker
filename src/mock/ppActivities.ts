@@ -100,6 +100,7 @@ function toField(s0: PpFieldSpec): FieldDefinition {
     alsoEditableBy: s.alsoBy,
     optionsFrom: s.optionsFrom,
     alwaysEditable: s.alwaysEditable || undefined,
+    fromVendorPlan: s.fromPlan,
     edocFrom: s.edocFrom,
     nextRow: s.nextRow,
     rowStatus: s.rowStatus,

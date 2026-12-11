@@ -283,7 +283,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   )
 
   useEffect(() => {
-    const keys = activity.fields.filter((f) => f.source === 'calculated' || f.calc || f.columns?.some((c) => c.calc)).flatMap((f) => [f.key, `${f.key}__system`, `${f.key}__override`])
+    // Client #242: planned dates filled from the vendor's approved plan are taken in as well (FieldDefinition.fromVendorPlan).
+    const keys = activity.fields.filter((f) => f.source === 'calculated' || f.calc || f.columns?.some((c) => c.calc) || (f.fromVendorPlan && extra.vendorPlan?.[f.fromVendorPlan])).flatMap((f) => [f.key, `${f.key}__system`, `${f.key}__override`])
     setLocalValues((prev) => {
       const next = { ...prev }
       let changed = false

@@ -403,6 +403,14 @@ export function evaluateCalculatedFields(
       updatedValues[key] = rows.reduce((t, r) => t + (Number(r?.[s.column]) || 0), 0)
     }
   }
+  // Client #242: planned dates from the vendor's approved plan (FieldDefinition.fromVendorPlan), before the
+  // calculations that read them (delays, status).
+  if (extra?.vendorPlan) {
+    for (const field of def.fields) {
+      const d = field.fromVendorPlan ? extra.vendorPlan[field.fromVendorPlan] : undefined
+      if (d) updatedValues[field.key] = d
+    }
+  }
 
 
   return applyCalcFields(def, updatedValues, { ...extra, mrd: milestoneMrd, today: currentDate ?? extra?.today, part: part as unknown as Record<string, any> })

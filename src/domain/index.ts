@@ -858,6 +858,12 @@ export interface FieldDefinition {
   }
   /** Editable by its role even after the form was submitted / approved (still subject to rules and group locks). */
   alwaysEditable?: boolean
+  /**
+   * Client #242: a planned-date field filled from the vendor's approved plan (Vendor Planning): its start or end. While
+   * an approved plan exists the field shows those dates and is read-only (a change is asked for with "Request date
+   * change"); without one it is entered as configured. Only on activities with followVendorPlan.
+   */
+  fromVendorPlan?: 'start' | 'end'
   /** C7: a dropdown / multi-select takes its options from this master list (MasterList.id) instead of `options`. */
   optionsFrom?: string
   /** Insights: this field holds a delay reason (text or { reason, remark }); the Lessons view groups delays by it. */

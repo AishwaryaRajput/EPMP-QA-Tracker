@@ -50,6 +50,8 @@ export interface RuleExtra {
   today?: string
   plannedStart?: string
   plannedEnd?: string
+  /** Client #242: the vendor's approved plan (start / end) that fills the fields with FieldDefinition.fromVendorPlan. */
+  vendorPlan?: { start?: string; end?: string }
   part?: Record<string, any>
   params?: Record<string, number>
   groupReviews?: GroupReview[]
@@ -390,6 +392,8 @@ export function evaluateFieldStates(
       else if (rule.action === 'makeReadOnly') { st.readOnly = true; if (rule.message) st.lockNote = rule.message }
       else if (rule.action === 'makeEditable') st.reopened = true
     }
+    // Client #242: a planned date taken from the vendor's approved plan is changed only by a date-change request.
+    if (f.fromVendorPlan && extra.vendorPlan?.[f.fromVendorPlan]) { st.readOnly = true; st.lockNote = 'From the approved vendor plan (Vendor Planning). To change it, use "Request date change" at the top.' }
     // Hidden from some roles (e.g. the Vendor's values from the PIC while the PIC enters their own).
     if (f.hiddenFrom && (!f.hiddenFrom.when || evalCondition(f.hiddenFrom.when, ctx))) st.hiddenFor = [...f.hiddenFrom.roles]
   }

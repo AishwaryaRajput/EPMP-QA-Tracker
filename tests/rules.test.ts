@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 207)
+  assert.equal(STORE_VERSION, 208)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3061,4 +3061,31 @@ t('Client #252: the form report lists the fields and every table row with its st
   assert.equal(t3.columns.includes('Classification'), false, 'hidden from the vendor')
   assert.equal(t3.rows[0].at(-1)!.includes('Accept'), false, 'the vendor does not see internal acceptances')
   assert.ok(pic.head.some(([k, val]) => k === 'Part' && val === 'X1'))
+})
+t('Client #242 (Dec 11): the form\'s planned-date fields are filled from the vendor\'s approved plan and locked; without one they are entered as before', async () => {
+  const { ruleContext, evaluateRules, canEditField } = await import('../src/engine')
+  const otopDef = act('mpp-1')
+  const row = { id: 'tpl-x', activityId: 'mpp-1', milestoneId: 'MPP', section: 'NP1', startOffset: -60, endOffset: -30 } as any
+  const plan = { status: 'Approved', current: { start: '2026-10-01', date: '2026-11-01', by: 'V', byRole: 'Vendor', at: '' }, history: [] }
+  const extra = ruleContext(otopDef, row, part as any, { values: {}, vendorPlan: plan } as any, undefined)
+  assert.deepEqual(extra.vendorPlan, { start: '2026-10-01', end: '2026-11-01' })
+  const { values, states } = evaluateRules(otopDef, { otop_planned_start_date: '2026-09-01' }, part as any, extra)
+  assert.equal(values.otop_planned_start_date, '2026-10-01', 'the approved plan replaces what was there')
+  assert.equal(values.otop_planned_end_date, '2026-11-01')
+  const f = otopDef.fields.find((x) => x.key === 'otop_planned_end_date')!
+  assert.equal(canEditField(f, 'Vendor', { validationState: 'Draft' }, states[f.key]), false, 'changed only by a date-change request')
+  // A change waiting for MSIL keeps the approved dates; no approved plan: entered by hand as before.
+  const pend = ruleContext(otopDef, row, part as any, { values: {}, vendorPlan: { ...plan, status: 'Submitted', current: { ...plan.current, date: '2026-11-20' }, approved: { start: '2026-10-01', date: '2026-11-01' } } } as any, undefined)
+  assert.equal(evaluateRules(otopDef, {}, part as any, pend).values.otop_planned_end_date, '2026-11-01')
+  const none = ruleContext(otopDef, row, part as any, { values: {} } as any, undefined)
+  assert.equal(none.vendorPlan, undefined)
+  const hand = evaluateRules(otopDef, { otop_planned_end_date: '2026-09-15' }, part as any, none)
+  assert.equal(hand.values.otop_planned_end_date, '2026-09-15')
+  assert.equal(canEditField(f, 'Vendor', { validationState: 'Draft' }, hand.states[f.key]), true)
+  // The other activities' planned dates follow too.
+  const fp = (id: string) => act(id).fields.filter((x) => x.fromVendorPlan).map((x) => `${x.key}:${x.fromVendorPlan}`)
+  assert.deepEqual(fp('pp-2'), ['planned_finish_date:end'])
+  assert.deepEqual(fp('pp-4'), ['planned_bom_upload_date:end'])
+  assert.deepEqual(fp('pp-6'), ['planned_start_date:start', 'planned_end_date:end'])
+  assert.deepEqual(fp('mpp-5'), ['audit_planned_date:end'])
 })
