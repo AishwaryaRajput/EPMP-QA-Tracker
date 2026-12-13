@@ -28,6 +28,7 @@ import {
   enteredDates,
   getPicOn,
   taskOf,
+  flowTasks,
   actionRyg,
   calculateRYG,
   isNotApplicable,
@@ -89,6 +90,8 @@ import { NgPointsReport } from '../../components/NgPointsReport'
 import { FormReport } from './FormReport'
 import { PlanChangeRequest } from './PlanChangeRequest'
 import { pendencyOf } from '../../engine/pendency'
+import { statusModel } from '../../engine/statusModel'
+import { StatusHeader, type StatusStep } from '../../components/StatusHeader'
 import { NeedsYouGuide, jumpToNeedsYou } from '../../components/NeedsYouGuide'
 import { APP_TODAY } from '../../domain/today'
 import { NEEDS_YOU_CLS, OutsideViewContext } from '../../components/FieldExtras'
@@ -1043,6 +1046,30 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     }
   }
   const visibleFields = formFields.filter((f) => !f.dataOnly && conditionalState[f.key]?.visible !== false && !(conditionalState[f.key] as { hiddenFor?: string[] } | undefined)?.hiddenFor?.includes(currentPersona) && fieldVisibleToPersona(f, currentPersona))
+  // Client, Dec 12: the one status strip at the top (StatusHeader) — what waits for the viewer, what is with the other
+  // side and since when, what happened last, and the step bar. Read from pendencyOf, the history and the activity's
+  // steps (FieldDefinition.workspaceSteps where a shown table has them, else the flow's tasks); it decides nothing.
+  const statusNow = statusModel({ pending: pendency, role: currentPersona, history: historyFor(entry?.history ?? [], currentPersona), closed: entryState === 'Approved', notApplicable: isNa })
+  const statusSteps: StatusStep[] = (() => {
+    if (isNa || !part) return []
+    const stepField = visibleFields.find((f) => (f.workspaceSteps ?? []).length > 0)
+    if (stepField) {
+      const rule = rowRuleFor(activity, calculatedValues, extra)
+      const list = stepField.workspaceSteps!
+      const at = list.findIndex((s) => !rule(s.doneWhen, {}))
+      return list.map((s, i) => ({ label: s.label, state: at < 0 || i < at ? 'done' : i === at ? 'current' : 'pending' }))
+    }
+    const tasks = flowTasks({ activity, entry, part, status: entry ? entry.validationState : 'NotStarted', notApplicable: isNa, dates }, { releases: partReleases, acks: partAcks })
+    if (!tasks.length) return []
+    const closed = entryState === 'Approved'
+    return [...tasks.map((t): StatusStep => ({ label: t.label, state: t.state === 'done' || t.state === 'current' ? t.state : 'pending' })), { label: 'Closed', state: closed ? 'done' : 'pending' }]
+  })()
+  /** How a role is named to the viewer: the vendor sees MSIL's roles as one name (outsideView), else "MSIL". */
+  const statusName = (role: string, actor?: string) =>
+    role === 'System' ? 'the system'
+      : currentPersona === 'Vendor' && role !== 'Vendor' ? (outsideAs ?? 'MSIL')
+        : role === 'Vendor' ? (actor || 'Vendor')
+          : actor ? `${actor} (${role})` : role
   // Fields this role enters: its own, ones it may also edit, and tables with a column of its own (never calculated ones).
   const isMine = (f: FieldDefinition) => f.source !== 'calculated' && f.enteredBy !== 'System' && (
     f.enteredBy === currentPersona || !!f.alsoEditableBy?.includes(currentPersona as PersonaId) ||
@@ -1636,18 +1663,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 }
                 size="sm"
               /></span>}
-              {/* The next step from the activity's flow (same as the Task column in My Work). */}
-              {!reportField && (() => {
-                const task = taskOf(
-                  { activity, entry, part, status: entry ? entry.validationState : 'NotStarted', notApplicable: isNa },
-                  { releases: partReleases, acks: partAcks }
-                )
-                return task ? (
-                  <span className="inline-flex flex-none items-center gap-1 rounded-md border border-[#bfdbfe] bg-secondary px-2 py-0.5 text-[10.5px] font-normal text-primary" title="Next step in this activity's flow">
-                    <span className="text-[var(--color-muted)]">Task</span> <strong className="font-semibold">{task}</strong>
-                  </span>
-                ) : null
-              })()}
+              {/* (The next step from the flow, once a "Task" chip here, is in the status strip below: client, Dec 12.) */}
               {/* Client #251: the activity's current status, Red / Yellow / Green (ActivityDefinition.headline). */}
               {activity.headline && !isNa && (() => {
                 const h = activity.headline
@@ -1723,7 +1739,11 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               </tbody>
             </table>
           </div>
-          {/* Client, Dec 11 (space): the pending box and the date-change line share one row under the details. */}
+          {/* Client, Dec 12: one status strip (steps, your action, with the other side since when, last event). It replaces
+              the "Pending with" box (#253), the Task chip and the "awaiting your decision" banners. */}
+          <StatusHeader model={statusNow} viewer={currentPersona} nameOf={statusName} steps={statusSteps} today={APP_TODAY}
+            onGoToMine={statusNow.tone === 'yours' && !following ? goToFirstNeedsYou : undefined} showPending={activity.pendencyBox !== false} />
+          {/* Client #242: the date-change line under the status strip. */}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 empty:hidden">
           {/* Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides. */}
           <PlanChangeRequest
@@ -1737,25 +1757,6 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
             readOnly={following || isNa}
             reviewersAs={outsideAs}
           />
-          {/* Client #253: what is pending with the Vendor and with the PIC, side by side. */}
-          {pendency.length > 0 && (
-            <div className="order-first inline-flex max-w-full flex-wrap items-stretch overflow-hidden rounded-md border border-[var(--color-border)] text-[11px]" data-testid="pendency-box">
-              <span className="flex items-center bg-[var(--color-surface)] px-2 font-semibold text-[var(--color-muted)]">Pending with</span>
-              {pendency.map((p) => {
-                const mine = p.role === currentPersona
-                const label = currentPersona === 'Vendor' && p.role !== 'Vendor' && outsideAs ? outsideAs : p.role
-                const text = p.items.length ? p.items.map((i) => i.text).join(' · ') : 'Nothing pending'
-                return (
-                  <span key={p.role} data-testid={`pendency-${p.role}`} className={`flex items-center gap-1 border-l border-[var(--color-border)] px-2 py-0.5 ${p.items.length ? (mine ? 'bg-amber-50 text-amber-900' : 'text-[var(--color-text)]') : 'text-[var(--color-muted)]'}`}>
-                    <strong className="font-semibold">{label}:</strong>
-                    {mine && p.items.length > 0
-                      ? <button type="button" onClick={goToFirstNeedsYou} className="text-left underline decoration-dotted underline-offset-2 hover:text-[var(--color-primary)]" title="Go to where your input is needed">{text}</button>
-                      : <span>{text}</span>}
-                  </span>
-                )
-              })}
-            </div>
-          )}
           </div>
           {/* Bundling: a bundled part follows its main part (or has its own data); a main part lists its bundled parts. */}
           {mainNo && (
@@ -1910,41 +1911,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               </div>
             )
           })()}
-          {activeTab === 'form' && !isNa && currentPersona === 'Vendor' && reviewField && (() => {
-            // Client, Dec 9: the vendor's own summary of where its points stand (as the PIC's "awaiting your decision"):
-            // each point counted once, by its latest row (a point carried into later rounds is one point).
-            const rv = reviewField.rowReview!
-            const rows: Array<Record<string, any>> = calculatedValues[reviewField.key] ?? []
-            if (!rows.length) return null
-            const latest = new Map<string, Record<string, any>>()
-            rows.forEach((r, i) => latest.set(r.point_no !== undefined ? String(r.point_no) : `#${i}`, r))
-            let withYou = 0, withMsil = 0, closed = 0
-            for (const r of latest.values()) {
-              const st = rowStage(r, rv)
-              if (r.pic_judgment === 'Accept') closed++
-              else if (st >= 0 && st < rv.stages.length) withMsil++
-              else if (st >= rv.stages.length) closed++
-              else withYou++
-            }
-            const noun = (n: number) => `${n} ${reviewField.rowNoun ?? 'item'}${n === 1 ? '' : 's'}`
-            const to = outsideAs ?? 'MSIL'
-            return (
-              <div className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900" data-testid="vendor-summary">
-                <span className="font-semibold">Where your {reviewField.rowNoun ?? 'item'}s stand:</span>{' '}
-                {[withYou ? `${noun(withYou)} with you` : '', withMsil ? `${noun(withMsil)} with ${to} for decision` : '', closed ? `${noun(closed)} done` : ''].filter(Boolean).join(' · ') || 'nothing open'}.
-                {/* Client #245: one click to where the vendor's input is needed. */}
-                {withYou > 0 && <button type="button" data-testid="summary-go" onClick={goToFirstNeedsYou} className="ml-2 rounded-md bg-[var(--color-primary)] px-2 py-0.5 text-[11px] font-semibold text-white hover:opacity-90">Go to first ›</button>}
-              </div>
-            )
-          })()}
-          {activeTab === 'form' && !isNa && currentPersona !== 'Vendor' && reviewField && decisionInfo.awaiting.length > 0 && (
-            // What waits for this reviewer now, in the words of the task in the header (client, Dec 8), not an older send-back.
-            <div className="mb-3 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-xs text-[#1e3a8a]" data-testid="awaiting-you-banner">
-              <span className="font-semibold">Submitted by the vendor, awaiting your decision:</span> {decisionInfo.awaiting.length} {reviewField.rowNoun ?? 'item'}{decisionInfo.awaiting.length === 1 ? '' : 's'} (highlighted below).
-              {/* Client #245: one click to the first of them. */}
-              <button type="button" data-testid="summary-go" onClick={goToFirstNeedsYou} className="ml-2 rounded-md bg-[var(--color-primary)] px-2 py-0.5 text-[11px] font-semibold text-white hover:opacity-90">Go to first ›</button>
-            </div>
-          )}
+          {/* (The vendor's "where your points stand" and the PIC's "awaiting your decision" banners are in the status strip at
+              the top now: client, Dec 12.) */}
           {activeTab === 'form' && entryState === 'Sent back' && !isNa && !(currentPersona !== 'Vendor' && reviewField && decisionInfo.awaiting.length > 0) && (() => {
             // Why the form came back: the last send-back, with its comment, so the correction can be made and resubmitted.
             // Handed back just now by the form's own values (ActivityDefinition.sendBackWhen): its configured reason.
@@ -2039,12 +2007,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
             </p>
           )}
 
-          {/* Waiting for vendor notice */}
-          {isWaitingForVendor && (
-            <p className="text-xs text-[var(--color-muted)]">
-              Waiting for vendor submission
-            </p>
-          )}
+          {/* (Waiting for the vendor is said once, in the status strip at the top: client, Dec 12.) */}
 
           {/* Vendor / entering persona actions */}
           {(canVendorEdit || canPicEnter) && (
@@ -2351,6 +2314,7 @@ function FormTab({
           onSendRows={sendRow(host)}
           onSendDecisions={sendDecisions && !following ? (idx) => sendDecisions(host.key, idx) : undefined}
           onClassic={() => choosePointView('rounds')}
+          hideSteps
           renderPoint={(idx) => getFieldRenderer('table').editor({
             field: { ...host, label: pointsLabel },
             hideLabel: true,

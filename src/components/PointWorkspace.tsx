@@ -62,9 +62,11 @@ export interface PointWorkspaceProps {
   onSendDecisions?: (indexes: number[]) => void
   /** The other layout. */
   onClassic: () => void
+  /** The step bar is drawn elsewhere (the status strip at the top of the form, client Dec 12). */
+  hideSteps?: boolean
 }
 
-export function PointWorkspace({ field, rows, persona, entryState, rowRule, formRule, renderPoint, inspections, onAdd, onSendRows, onSendDecisions, onClassic }: PointWorkspaceProps) {
+export function PointWorkspace({ field, rows, persona, entryState, rowRule, formRule, renderPoint, inspections, onAdd, onSendRows, onSendDecisions, onClassic, hideSteps }: PointWorkspaceProps) {
   const rv = field.rowReview!
   const noun = field.rowNoun ?? 'point'
   const filler = field.enteredBy
@@ -151,7 +153,7 @@ export function PointWorkspace({ field, rows, persona, entryState, rowRule, form
   const decided = onSendDecisions && reviewer ? decisionStatus(field, rows, persona) : undefined
   const readyDecisions = decided && !decided.missing ? decided.decided : decided ? decided.decided.filter((i) => decisionStatus(field, [rows[i]], persona).missing === '') : []
 
-  const steps = field.workspaceSteps ?? []
+  const steps = hideSteps ? [] : field.workspaceSteps ?? []
   const doneUpTo = steps.findIndex((s) => !(formRule?.(s.doneWhen) ?? false))
   const at = doneUpTo < 0 ? steps.length : doneUpTo
 
