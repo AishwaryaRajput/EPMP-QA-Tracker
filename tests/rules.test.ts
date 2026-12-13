@@ -3044,6 +3044,55 @@ t('Client #253: what is pending with the Vendor and with the PIC (the form\'s st
   const p3 = pendencyOf(sor, { values: {}, validationState: 'Submitted' } as any, { sor_categories: [{ sor_category_name: 'A', total: 2, agree: 0, disagree: 2, not_applicable: 0 }], disagreed_points: rows }, part as any, {}, { roles: ['Vendor', 'PIC'] })
   assert.ok(p3.find((p) => p.role === 'PIC')!.items.some((i) => i.text === '1 point to decide'), JSON.stringify(p3))
 })
+t('Client, Dec 12: one status for the top of the screen (what waits for the viewer, who has the form since when, what happened last)', async () => {
+  const { statusModel } = await import('../src/engine/statusModel')
+  const line = (role: string, ...items: string[]) => ({ role, items: items.map((text) => ({ text })) })
+  const h = (action: string, persona: string, timestamp: string, extra: Record<string, any> = {}) => ({ action, persona, timestamp, ...extra }) as any
+  const sub1 = h('Submitted', 'Vendor', '2026-12-01T10:00:00Z')
+  const back = h('Sent back', 'PIC', '2026-12-02T10:00:00Z', { comment: 'Gauge reading over limit', actorName: 'R. Sharma' })
+  const sub2 = h('Submitted', 'Vendor', '2026-12-03T10:00:00Z')
+  // Vendor submitted, PIC to review: nothing for the vendor, who is waiting on the PIC since the submission.
+  const v1 = statusModel({ pending: [line('Vendor'), line('PIC', 'Review')], role: 'Vendor', history: [sub1] })
+  assert.equal(v1.tone, 'waiting')
+  assert.deepEqual(v1.yours.items, [])
+  assert.deepEqual(v1.others, [{ role: 'PIC', items: ['Review'], since: sub1.timestamp }])
+  assert.deepEqual(v1.last, { kind: 'submitted', role: 'Vendor', at: sub1.timestamp })
+  // Sent back: the vendor has it again since the send-back, with the reason; it is not a resubmission.
+  const v2 = statusModel({ pending: [line('Vendor', '2 fields to fill'), line('PIC')], role: 'Vendor', history: [sub1, back] })
+  assert.equal(v2.tone, 'yours')
+  assert.deepEqual(v2.yours, { role: 'Vendor', items: ['2 fields to fill'], since: back.timestamp })
+  assert.deepEqual(v2.last, { kind: 'sentBack', role: 'PIC', name: 'R. Sharma', at: back.timestamp, comment: 'Gauge reading over limit' })
+  // Submitted again after the send-back: a resubmission, with the PIC since then.
+  const p3 = statusModel({ pending: [line('Vendor'), line('PIC', 'Review')], role: 'PIC', history: [sub1, back, sub2] })
+  assert.equal(p3.tone, 'yours')
+  assert.deepEqual(p3.yours, { role: 'PIC', items: ['Review'], since: sub2.timestamp })
+  assert.equal(p3.last!.kind, 'resubmitted')
+  assert.equal(p3.last!.comment, undefined, 'only a send-back carries its reason')
+  // Rows the vendor sent one by one: the vendor's own later submission means it is no longer "since the send-back".
+  const v4 = statusModel({ pending: [line('Vendor', '1 point to update'), line('PIC')], role: 'Vendor', history: [sub1, back, sub2] })
+  assert.equal(v4.yours.since, undefined)
+  // Nothing for anyone; approved (closed); not applicable; no history yet; a viewer who is not one of the roles.
+  assert.equal(statusModel({ pending: [line('Vendor'), line('PIC')], role: 'PIC', history: [] }).tone, 'clear')
+  const done = statusModel({ pending: [line('Vendor'), line('PIC')], role: 'Vendor', history: [sub1, h('Approved', 'PIC', '2026-12-04T10:00:00Z')], closed: true })
+  assert.equal(done.tone, 'closed')
+  assert.equal(done.last!.kind, 'approved')
+  assert.equal(statusModel({ pending: [], role: 'Vendor', history: [], notApplicable: true }).tone, 'na')
+  const none = statusModel({ pending: [line('Vendor', 'x')], role: 'Vendor', history: [] })
+  assert.equal(none.last, undefined)
+  assert.equal(none.yours.since, undefined)
+  const sic = statusModel({ pending: [line('Vendor', 'x'), line('PIC', 'y')], role: 'SIC', history: [] })
+  assert.deepEqual(sic.yours.items, [])
+  assert.equal(sic.tone, 'waiting')
+  // A send-back, a resubmission, then a PIC approval and a reopening: a later submission is a plain one again.
+  const re = statusModel({ pending: [], role: 'PIC', history: [sub1, back, sub2, h('Approved', 'PIC', '2026-12-04T10:00:00Z'), h('Reopened', 'System', '2026-12-05T10:00:00Z'), h('Submitted', 'Vendor', '2026-12-06T10:00:00Z')] })
+  assert.equal(re.last!.kind, 'submitted')
+  // Real forms: the status reads the same on a real activity's pending lines.
+  const { pendencyOf } = await import('../src/engine/pendency')
+  const sor = act('pp-3')
+  const lines = pendencyOf(sor, { values: {}, validationState: 'Submitted' } as any, {}, part as any, {}, { roles: ['Vendor', 'PIC'] })
+  const real = statusModel({ pending: lines, role: 'PIC', history: [sub1] })
+  assert.deepEqual(real.yours.items, lines.find((l) => l.role === 'PIC')!.items.map((i) => i.text))
+})
 t('Client #252: the form report lists the fields and every table row with its status and history, as the role may see it', async () => {
   const { buildFormReport, reportText } = await import('../src/features/workspace/formReportModel')
   const { fmtDate } = await import('../src/features/scope')
