@@ -1242,6 +1242,44 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     </>
   )
 
+  // Client, Dec 13 (space): the form's tools — applicability, Excel and the field filter — share the tab row instead of
+  // taking a line of their own; Excel is one small menu (download the template, upload it).
+  const showExcel = excelColumns.length > 0 && excelCanFill
+  const closeMenu = (e: { currentTarget: HTMLElement }) => e.currentTarget.closest('details')?.removeAttribute('open')
+  const formToolbar = activeTab === 'form' && ((activity.showApplicability && !isNa) || showExcel || (!(isNa && activity.showApplicability) && canFilterMine)) ? (
+    <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] text-[var(--color-muted)]" data-form-toolbar>
+      {activity.showApplicability && !isNa && (
+        <span className="inline-flex items-center gap-1" data-testid="applicability-line" title="Set on the Applicability screen">
+          Applicability <span className="rounded-full bg-[#dcfce7] px-2 py-0.5 font-semibold text-[#166534]">Yes</span>
+        </span>
+      )}
+      {showExcel && (
+        <details className="relative" data-excel-menu>
+          <summary className="cursor-pointer list-none rounded-md border border-[var(--color-border)] bg-white px-2 py-0.5 font-medium text-[var(--color-text)] hover:border-[var(--color-primary)] [&::-webkit-details-marker]:hidden"
+            title="Fill this form from Excel: download the template, fill it in, upload it, then review and submit.">Excel ▾</summary>
+          <div className="absolute right-0 z-30 mt-1 flex w-44 flex-col rounded-md border border-[var(--color-border)] bg-white p-1 text-[12px] text-[var(--color-text)] shadow-lg">
+            <button type="button" disabled={excelBusy} onClick={(e) => { closeMenu(e); downloadExcelTemplate() }} className="rounded px-2 py-1 text-left hover:bg-[var(--color-surface)] disabled:opacity-50">Download template</button>
+            <button type="button" disabled={excelBusy} onClick={(e) => { closeMenu(e); excelInput.current?.click() }} className="rounded px-2 py-1 text-left hover:bg-[var(--color-surface)] disabled:opacity-50">Upload Excel</button>
+          </div>
+        </details>
+      )}
+      {showExcel && <input ref={excelInput} type="file" accept=".xlsx" className="hidden" aria-label="Upload filled Excel template" onChange={(e) => uploadExcel(e.target.files?.[0])} />}
+      {!(isNa && activity.showApplicability) && canFilterMine && (
+        <span className="inline-flex items-center gap-1.5" data-my-fields-filter>
+          Show
+          <span role="group" aria-label="Fields shown" className="inline-flex overflow-hidden rounded-md border border-[var(--color-border)]">
+            {([[false, `All fields (${visibleFields.length})`], [true, `Fields I fill (${mineKeys.size})`]] as const).map(([on, label]) => (
+              <button key={String(on)} type="button" aria-pressed={myFieldsOnly === on} onClick={() => setMyFieldsOnly(on)}
+                className={`px-2 py-0.5 ${myFieldsOnly === on ? 'bg-[var(--color-primary)] text-white' : 'bg-white text-[var(--color-text)] hover:bg-[var(--color-surface)]'}`}>
+                {label}
+              </button>
+            ))}
+          </span>
+        </span>
+      )}
+    </div>
+  ) : null
+
   // The content of the active tab (also used on its own when embedded in another drawer).
   const tabBody = (
     <>
@@ -1256,37 +1294,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               open={!isNa}
             />
           )}
-          {/* One toolbar: applicability, Excel fill and the field filter. */}
-          {activeTab === 'form' && ((activity.showApplicability && !isNa) || (excelColumns.length > 0 && excelCanFill) || (!(isNa && activity.showApplicability) && canFilterMine)) && (
-            <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--color-muted)]" data-form-toolbar>
-              {activity.showApplicability && !isNa && (
-                <span className="inline-flex items-center gap-1" data-testid="applicability-line" title="Set on the Applicability screen">
-                  Applicability <span className="rounded-full bg-[#dcfce7] px-2 py-0.5 font-semibold text-[#166534]">Yes</span>
-                </span>
-              )}
-              {excelColumns.length > 0 && excelCanFill && (
-                <span className="inline-flex items-center gap-1.5" title="Download the template, fill it in, upload it, then review and submit.">
-                  Excel
-                  <Button variant="secondary" size="sm" disabled={excelBusy} onClick={downloadExcelTemplate}>Download template</Button>
-                  <Button variant="secondary" size="sm" disabled={excelBusy} onClick={() => excelInput.current?.click()}>Upload Excel</Button>
-                  <input ref={excelInput} type="file" accept=".xlsx" className="hidden" aria-label="Upload filled Excel template" onChange={(e) => uploadExcel(e.target.files?.[0])} />
-                </span>
-              )}
-              {!(isNa && activity.showApplicability) && canFilterMine && (
-                <span className="ml-auto inline-flex items-center gap-1.5" data-my-fields-filter>
-                  Show
-                  <span role="group" aria-label="Fields shown" className="inline-flex overflow-hidden rounded-md border border-[var(--color-border)]">
-                    {([[false, `All fields (${visibleFields.length})`], [true, `Fields I fill (${mineKeys.size})`]] as const).map(([on, label]) => (
-                      <button key={String(on)} type="button" aria-pressed={myFieldsOnly === on} onClick={() => setMyFieldsOnly(on)}
-                        className={`px-2 py-0.5 ${myFieldsOnly === on ? 'bg-[var(--color-primary)] text-white' : 'bg-white text-[var(--color-text)] hover:bg-[var(--color-surface)]'}`}>
-                        {label}
-                      </button>
-                    ))}
-                  </span>
-                </span>
-              )}
-            </div>
-          )}
+          {/* The form's tools sit on the tab row (formToolbar); embedded, they stay above the form. */}
+          {embedTab && formToolbar}
           {activeTab === 'form' && excelReport && <UploadReport summary={excelReport} onClose={() => setExcelReport(null)} />}
           {/* Where this person's input is needed, with a jump to each place (client, Dec 9: many points over many rounds). */}
           {activeTab === 'form' && !isNa && <NeedsYouGuide ready={readyToSend} />}
@@ -1742,22 +1751,22 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           {/* Client, Dec 12: one status strip (steps, your action, with the other side since when, last event). It replaces
               the "Pending with" box (#253), the Task chip and the "awaiting your decision" banners. */}
           <StatusHeader model={statusNow} viewer={currentPersona} nameOf={statusName} steps={statusSteps} today={APP_TODAY}
-            onGoToMine={statusNow.tone === 'yours' && !following ? goToFirstNeedsYou : undefined} showPending={activity.pendencyBox !== false} />
-          {/* Client #242: the date-change line under the status strip. */}
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 empty:hidden">
-          {/* Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides. */}
-          <PlanChangeRequest
-            activity={activity}
-            templateRowId={row.id}
-            partNo={following ? mainNo! : partNo}
-            entry={storedEntry}
-            persona={currentPersona}
-            dates={dates}
-            actorName={currentPersona === 'Vendor' ? part.vendorName : currentPersona === 'PIC' ? effectivePicName : undefined}
-            readOnly={following || isNa}
-            reviewersAs={outsideAs}
-          />
-          </div>
+            onGoToMine={statusNow.tone === 'yours' && !following ? goToFirstNeedsYou : undefined} showPending={activity.pendencyBox !== false}
+            // Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides.
+            // Client, Dec 13 (space): in the status row, not on a line of its own.
+            aside={(
+              <PlanChangeRequest
+                activity={activity}
+                templateRowId={row.id}
+                partNo={following ? mainNo! : partNo}
+                entry={storedEntry}
+                persona={currentPersona}
+                dates={dates}
+                actorName={currentPersona === 'Vendor' ? part.vendorName : currentPersona === 'PIC' ? effectivePicName : undefined}
+                readOnly={following || isNa}
+                reviewersAs={outsideAs}
+              />
+            )} />
           {/* Bundling: a bundled part follows its main part (or has its own data); a main part lists its bundled parts. */}
           {mainNo && (
             <div className={`mt-1.5 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1 text-[11px] ${following ? 'border-[#bfdbfe] bg-secondary text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`} data-bundle-note>
@@ -1803,7 +1812,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
 
         {/* Tabs */}
         <div className="px-4 pt-1 flex-shrink-0 border-b border-[var(--color-border)] max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-sm:px-3">
-          <Tabs items={tabs} activeId={activeTab} onChange={setActiveTab} size="sm" className="max-lg:flex-nowrap" />
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1"><Tabs items={tabs} activeId={activeTab} onChange={setActiveTab} size="sm" className="max-lg:flex-nowrap" /></div>
+            {formToolbar && <div className="flex-none pb-1">{formToolbar}</div>}
+          </div>
         </div>
 
         {/* Body */}
