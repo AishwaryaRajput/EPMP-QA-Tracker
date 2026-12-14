@@ -23,6 +23,7 @@ import { EMPTY_FILTERS } from '../dashboard/drill'
 import { MultiSelect } from '../intake/MultiSelect'
 import { isUpcoming, useUpcomingOnly, UpcomingToggle } from '../upcoming'
 import { EMPTY_PART_FILTERS, ExceptionFilterBar, useExcMatcher } from '../exceptions/exceptionFilters'
+import { EMPTY_PART_FILTER_SEL, PartFilterBar, matchPartFilters, type PartFilterSel } from '../partFilterBar'
 import type { PartFilters } from '../exceptions/exceptionFilters'
 
 /** One activity section for the selected part: its template row, definition and the primary part's entry. */
@@ -76,9 +77,12 @@ export function PartWorkspacePage() {
   const [trialFilter, setTrialFilter] = useState('All')
   const [partNo, setPartNo] = useState<string>(searchParams.get('part') ?? '')
 
+  // Client, Dec 14: the vendor, part name and Dom/Export filters of every input screen (Part Category / Fuel Type are in
+  // the bar above, the part picker and the Trial buttons below).
+  const [pf, setPf] = useState<PartFilterSel>(EMPTY_PART_FILTER_SEL)
   const candidateParts = useMemo(
-    () => scopeParts.filter((p) => matchPart(p)),
-    [scopeParts, matchPart]
+    () => scopeParts.filter((p) => matchPart(p) && matchPartFilters(p, pf)),
+    [scopeParts, matchPart, pf]
   )
 
   // Default the selected part to the first candidate when filters change and current selection falls out of range.
@@ -338,6 +342,7 @@ export function PartWorkspacePage() {
 
       {/* ── Primary filters + part picker (fixed) ────────────────────────── */}
       <ExceptionFilterBar value={partFilters} onChange={setPartFilters} />
+      <PartFilterBar className="mb-3" parts={scopeParts} value={pf} onChange={setPf} hide={['attrs', 'partNo', 'trial']} />
       <section className="epmp-card mb-4 flex-none px-4 py-3.5">
         <div className="grid grid-cols-1 gap-3">
           <div className="block">

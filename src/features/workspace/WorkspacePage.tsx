@@ -3,7 +3,7 @@ import { TrialName, trialLabelOf } from '../trialLabel'
 import { Icon as FbIcon } from '../../components/Icon'
 import { PendingRoleChip } from '../pendency'
 import { BackButton } from '../../components/BackButton'
-import { PART_ATTR_FIELDS } from '../partAttrFilters'
+import { EMPTY_PART_FILTER_SEL, PartFilterBar, matchPartFilters, partFilterCount, type PartFilterSel } from '../partFilterBar'
 import { useState, useMemo } from 'react'
 import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { useQAStore } from '../../store/qaStore'
@@ -48,34 +48,21 @@ export function WorkspacePage() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const modelFilter = searchParams.get('model') || 'All'
-  const vendorFilter = searchParams.get('vendor') || 'All'
   const typeFilter = (searchParams.get('type') as TypeFilter) || 'All'
   const statusFilter = (searchParams.get('status') as StatusFilter) || 'All'
   const rygFilter = searchParams.get('ryg') || 'All'
   const applicabilityFilter = (searchParams.get('applicability') as ApplicabilityFilter) || 'All'
-  // Part Category / Fuel Type (Part Intake attributes), in the URL as ?part_category=…&fuel_type=…
-  const attrFilter = (k: string) => searchParams.get(k) || 'All'
-  const setAttrFilter = (k: string, val: string) =>
-    setSearchParams((prev) => {
-      if (val === 'All') prev.delete(k)
-      else prev.set(k, val)
-      return prev
-    })
-  const partCategoryFilter = attrFilter('part_category')
-  const fuelTypeFilter = attrFilter('fuel_type')
+  // Client, Dec 14: the eight part filters of every input screen (this screen is for one trial). A link may still set
+  // the vendor name, Part Category or Fuel Type (?vendor=…&part_category=…&fuel_type=…), read once on opening.
+  const [pf, setPf] = useState<PartFilterSel>(() => {
+    const one = (k: string) => { const v = searchParams.get(k); return v && v !== 'All' ? [v] : [] }
+    return { ...EMPTY_PART_FILTER_SEL, vendorName: one('vendor'), attrs: { part_category: one('part_category'), fuel_type: one('fuel_type') } }
+  })
 
   const setModelFilter = (val: string) => {
     setSearchParams((prev) => {
       if (val === 'All') prev.delete('model')
       else prev.set('model', val)
-      return prev
-    })
-  }
-
-  const setVendorFilter = (val: string) => {
-    setSearchParams((prev) => {
-      if (val === 'All') prev.delete('vendor')
-      else prev.set('vendor', val)
       return prev
     })
   }
@@ -181,7 +168,6 @@ export function WorkspacePage() {
 
   // Unique models + vendors for filter dropdowns
   const models = useMemo(() => Array.from(new Set(applicableParts.map((p) => p.model))).sort(), [applicableParts])
-  const vendors = useMemo(() => Array.from(new Set(applicableParts.map((p) => p.vendorName))).sort(), [applicableParts])
 
   // Entry lookup
   const entryMap = useMemo(() => {
@@ -219,10 +205,8 @@ export function WorkspacePage() {
       if (more.pic.length && !more.pic.includes(getPicOn(p, picAssignments, DEMO_TODAY).name)) return false
       if (hasExtra(more.extra) && !matchExtra(p, more.extra, modelRecords, picAssignments)) return false
       if (modelFilter !== 'All' && p.model !== modelFilter) return false
-      if (vendorFilter !== 'All' && p.vendorName !== vendorFilter) return false
+      if (!matchPartFilters(p, pf)) return false
       if (typeFilter !== 'All' && p.type !== typeFilter) return false
-      if (partCategoryFilter !== 'All' && (p.attrs?.part_category ?? '') !== partCategoryFilter) return false
-      if (fuelTypeFilter !== 'All' && (p.attrs?.fuel_type ?? '') !== fuelTypeFilter) return false
       // PIC default: only parts whose activity is due or starting in the next 30 days.
       if (upcomingOnly) {
         const d = datesByPart.get(p.partNo)
@@ -251,7 +235,7 @@ export function WorkspacePage() {
       }
       return true
     })
-  }, [applicableParts, modelFilter, vendorFilter, typeFilter, partCategoryFilter, fuelTypeFilter, applicabilityFilter, statusFilter, rygFilter, entryMap, datesByPart, today, upcomingOnly, more, modelRecords, picAssignments])
+  }, [applicableParts, modelFilter, pf, typeFilter, applicabilityFilter, statusFilter, rygFilter, entryMap, datesByPart, today, upcomingOnly, more, modelRecords, picAssignments])
 
   // RYG summary
   const rygSummary = useMemo(() => {
@@ -367,7 +351,7 @@ export function WorkspacePage() {
     return dates ? toRygStatus(calculateRYG(dates, state, today)) : 'grey'
   }
 
-  const hasFilters = moreCount > 0 || partCategoryFilter !== 'All' || fuelTypeFilter !== 'All' || modelFilter !== 'All' || vendorFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || rygFilter !== 'All' || applicabilityFilter !== 'All'
+  const hasFilters = moreCount > 0 || partFilterCount(pf) > 0 || modelFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || rygFilter !== 'All' || applicabilityFilter !== 'All'
 
   return (
     <div className="max-w-[1600px]">
@@ -449,8 +433,6 @@ export function WorkspacePage() {
       <div className="flex flex-wrap gap-2 mb-3 items-center max-sm:grid max-sm:grid-cols-2 max-sm:[&>select]:w-full max-sm:[&>button]:col-span-2 max-sm:[&>button]:text-left max-sm:[&>span]:col-span-2 max-sm:[&>span]:text-right">
         <SearchSelect value={modelFilter} onChange={setModelFilter} ariaLabel="Filter by model" allLabel="All Models"
           options={models.map((m) => ({ value: m }))} className="border border-[var(--color-border)] rounded px-3 py-1.5 text-sm bg-white text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]" />
-        <SearchSelect value={vendorFilter} onChange={setVendorFilter} ariaLabel="Filter by vendor" allLabel="All Vendors"
-          options={vendors.map((v) => ({ value: v }))} className="border border-[var(--color-border)] rounded px-3 py-1.5 text-sm bg-white text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]" />
         <select
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
@@ -461,18 +443,8 @@ export function WorkspacePage() {
           <option value="NewPart">New Part</option>
           <option value="ECN">ECN</option>
         </select>
-        {PART_ATTR_FIELDS.map((f) => (
-          <select
-            key={f.key}
-            value={attrFilter(f.key)}
-            onChange={(e) => setAttrFilter(f.key, e.target.value)}
-            aria-label={`Filter by ${f.label.toLowerCase()}`}
-            className="border border-[var(--color-border)] rounded px-3 py-1.5 text-sm bg-white text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
-          >
-            <option value="All">All {f.label === 'Fuel Type' ? 'Fuel Types' : 'Part Categories'}</option>
-            {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        ))}
+
+        <PartFilterBar parts={applicableParts} value={pf} onChange={setPf} fixedTrial={row.milestoneId} />
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
@@ -517,7 +489,7 @@ export function WorkspacePage() {
         </button>
         {hasFilters && (
           <button
-            onClick={() => { setSearchParams((prev) => { const keep = new URLSearchParams(); const p = prev.get('part'); if (p) keep.set('part', p); return keep }); setMore({ extra: EMPTY_EXTRA, partNo: [], vendorCode: [], activity: [], pic: [] }) }}
+            onClick={() => { setSearchParams((prev) => { const keep = new URLSearchParams(); const p = prev.get('part'); if (p) keep.set('part', p); return keep }); setMore({ extra: EMPTY_EXTRA, partNo: [], vendorCode: [], activity: [], pic: [] }); setPf(EMPTY_PART_FILTER_SEL) }}
             className="text-sm text-[var(--color-accent)] hover:underline"
           >
             Clear filters

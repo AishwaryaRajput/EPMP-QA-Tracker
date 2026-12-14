@@ -18,6 +18,7 @@ import { BulkFillDialog } from '../bulk/BulkFillDialog'
 import { DEMO_TODAY } from '../scope'
 import { isUpcoming, useUpcomingOnly, UpcomingToggle } from '../upcoming'
 import { EMPTY_PART_FILTERS, ExceptionFilterBar, useExcMatcher } from '../exceptions/exceptionFilters'
+import { EMPTY_PART_FILTER_SEL, PartFilterBar, matchPartFilters, matchTrial, type PartFilterSel } from '../partFilterBar'
 import type { PartFilters } from '../exceptions/exceptionFilters'
 import { UploadReport } from '../excel/UploadReport'
 import type { UploadSummary } from '../excel/UploadReport'
@@ -27,7 +28,6 @@ import { downloadBlob } from '../excel/xlsxIO'
 import { excelFillable } from '../excel/cellValues'
 import { actorLabel } from '../excel/audit'
 
-const selCls = 'h-9 w-full rounded-lg border border-[var(--color-border)] bg-[#f9fafb] px-3 text-[11.5px] text-[#344054]'
 
 /** One activity's contribution to the flat column list: its definition + the PIC-entered fields. */
 interface ActivityCols {
@@ -50,33 +50,30 @@ export function BulkEntryPage() {
   // ── Filters ────────────────────────────────────────────────────────────────
   const [partFilters, setPartFilters] = useState<PartFilters>(EMPTY_PART_FILTERS)
   const matchPart = useExcMatcher(partFilters)
-  const [milestoneFilter, setMilestoneFilter] = useState('All')
-  const [partFilter, setPartFilter] = useState('All')
+  // Client, Dec 14: the vendor, part, Dom/Export and trial stage filters of every input screen (Part Category / Fuel
+  // Type are in the bar above).
+  const [pf, setPf] = useState<PartFilterSel>(EMPTY_PART_FILTER_SEL)
 
   const scopeParts = useMemo(
     () => parts.filter((p) => !p.supersededBy && (!scope.section || p.section === scope.section) && (!scope.vendor || p.vendorName === scope.vendor)),
     [parts, scope.section, scope.vendor]
   )
-  const milestoneOpts = useMemo(() => Array.from(new Set(templateRows.map((r) => r.milestoneId))).sort(), [templateRows])
-  const partOpts = useMemo(
-    () => scopeParts.filter((p) => matchPart(p)).sort((a, b) => a.partNo.localeCompare(b.partNo)),
-    [scopeParts, matchPart]
-  )
+  const milestoneOpts = useMemo(() => Array.from(new Set(templateRows.map((r) => r.milestoneId))).sort((a, b) => (['PP', 'MPP', 'SOP'].indexOf(a) + 1 || 99) - (['PP', 'MPP', 'SOP'].indexOf(b) + 1 || 99)), [templateRows])
+  const partOpts = useMemo(() => scopeParts.filter((p) => matchPart(p)), [scopeParts, matchPart])
 
   const filters = useMemo<GlobalFilters>(
-    () => ({ ...EMPTY_FILTERS, milestone: milestoneFilter, section: scope.section ?? 'All' }),
-    [milestoneFilter, scope.section]
+    () => ({ ...EMPTY_FILTERS, section: scope.section ?? 'All' }),
+    [scope.section]
   )
 
   // All (part × activity) instances for the current filters.
   const instances = useMemo<FilteredInstance[]>(() => {
     let out = getFilteredData(entries, activities, parts, templateRows, models, filters, 'overview', DEMO_TODAY)
-      .filter((i) => matchPart(i.part) && !followsMainPart(i))
-    if (partFilter !== 'All') out = out.filter((i) => i.part.partNo === partFilter)
+      .filter((i) => matchPart(i.part) && !followsMainPart(i) && matchPartFilters(i.part, pf) && matchTrial(i.row.milestoneId, pf))
     // PIC default: only activities due or starting in the next 30 days (the checkbox turns this off).
     if (upcomingOnly) out = out.filter((i) => isUpcoming(i.dates))
     return out
-  }, [entries, activities, parts, templateRows, models, filters, partFilter, upcomingOnly, matchPart])
+  }, [entries, activities, parts, templateRows, models, filters, pf, upcomingOnly, matchPart])
 
   const order = ['PP', 'MPP', 'SOP']
 
@@ -314,24 +311,9 @@ export function BulkEntryPage() {
       {/* Primary filters (shared bar) */}
       <ExceptionFilterBar value={partFilters} onChange={setPartFilters} />
 
-      {/* Milestone / part narrowing specific to this grid */}
-      <section className="epmp-card mb-4 px-4 py-3.5">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <label className="block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Milestone</span>
-            <select value={milestoneFilter} onChange={(e) => setMilestoneFilter(e.target.value)} className={selCls}>
-              <option value="All">All milestones</option>
-              {milestoneOpts.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Part</span>
-            <select value={partFilter} onChange={(e) => setPartFilter(e.target.value)} className={selCls}>
-              <option value="All">All parts</option>
-              {partOpts.map((p) => <option key={p.partNo} value={p.partNo}>{p.partNo}</option>)}
-            </select>
-          </label>
-        </div>
+      {/* Vendor, part, Dom/Export and trial stage (the same filters on every input screen) */}
+      <section className="epmp-card mb-4 px-4 py-3">
+        <PartFilterBar parts={partOpts} value={pf} onChange={setPf} hide={['attrs']} trials={milestoneOpts} />
       </section>
 
       {/* Toolbar */}
