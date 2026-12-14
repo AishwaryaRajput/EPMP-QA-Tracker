@@ -9,6 +9,7 @@ import type { FieldDefinition, RowLogEntry } from '../domain'
 import { outsideLog, rowLog, type Row } from '../engine/rowReview'
 import { pendingByPoint, stepWords } from '../engine/pointOwnership'
 import { showDate } from './showDate'
+import { writeSummaries, type PointsSummaryModel } from './pointsSummaryModel'
 
 export interface NgReportInfo {
   partNo: string
@@ -158,7 +159,7 @@ export function buildNgReport(field: FieldDefinition, rows: Row[], firstInspecti
 }
 
 /** The report as an Excel file: the NG points, then the rounds. */
-export async function downloadNgReport(info: NgReportInfo, report: ReturnType<typeof buildNgReport>, firstInspection: Row | undefined) {
+export async function downloadNgReport(info: NgReportInfo, report: ReturnType<typeof buildNgReport>, firstInspection: Row | undefined, summaries: PointsSummaryModel[] = []) {
   const { Workbook } = await import('exceljs')
   const wb = new Workbook()
   const head = (ws: import('exceljs').Worksheet) => {
@@ -180,7 +181,9 @@ export async function downloadNgReport(info: NgReportInfo, report: ReturnType<ty
   if (info.result) wsum.addRow(['Result', info.result])
   if (info.caseStatus) wsum.addRow(['Case', info.caseStatus])
   for (const [k, v] of report.summary) wsum.addRow([k, v])
-  wsum.columns.forEach((c, i) => { c.width = [40, 50][i] ?? 14 })
+  // Client, Dec 13: then the points summary (counts, one line per point, recent activity), as on the Summary tab.
+  writeSummaries(wsum, summaries)
+  wsum.columns.forEach((c, i) => { c.width = [40, 50, 40, 24, 36, 14][i] ?? 14 })
   style(wsum, 5)
   const ws = wb.addWorksheet('NG points')
   head(ws)
@@ -217,7 +220,7 @@ export async function downloadNgReport(info: NgReportInfo, report: ReturnType<ty
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function NgPointsReport({ field, rows, firstInspection, reinspections, persona, info }: { field: FieldDefinition; rows: Row[]; firstInspection?: Row; reinspections: Row[]; persona: string; info: NgReportInfo }) {
+export function NgPointsReport({ field, rows, firstInspection, reinspections, persona, info, summaries = [] }: { field: FieldDefinition; rows: Row[]; firstInspection?: Row; reinspections: Row[]; persona: string; info: NgReportInfo; summaries?: PointsSummaryModel[] }) {
   const report = useMemo(() => buildNgReport(field, rows, firstInspection, reinspections, persona), [field, rows, firstInspection, reinspections, persona])
   const [round, setRound] = useState<number | null>(null)
   const [openPoint, setOpenPoint] = useState<string | null>(null)
@@ -228,7 +231,7 @@ export function NgPointsReport({ field, rows, firstInspection, reinspections, pe
   const tone = (s: string) => (/^Closed on time|^Closed$/.test(s) ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : /^Closed late|Overdue|rejected/i.test(s) ? 'bg-rose-50 text-rose-800 border-rose-200' : /awaiting|With MSIL/i.test(s) ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-amber-50 text-amber-900 border-amber-200')
   const download = async () => {
     setBusy(true); setError('')
-    try { await downloadNgReport(info, report, firstInspection) } catch (e) { setError(`Could not create the file: ${(e as Error).message}`) } finally { setBusy(false) }
+    try { await downloadNgReport(info, report, firstInspection, summaries) } catch (e) { setError(`Could not create the file: ${(e as Error).message}`) } finally { setBusy(false) }
   }
   const Fact = ({ label, value, strong }: { label: string; value: string; strong?: string }) => (
     <div className="min-w-[120px]">
@@ -241,7 +244,7 @@ export function NgPointsReport({ field, rows, firstInspection, reinspections, pe
     <div className="space-y-4 text-[14px] leading-relaxed text-[var(--color-text)]" data-testid="ng-report">
       <header className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--color-border)] bg-white p-4">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[17px] font-semibold">NG points report</h2>
+          <h2 className="text-[17px] font-semibold">Full report</h2>
           <p className="text-[13px] text-[var(--color-muted)]">{[info.partNo, info.partName, info.model, info.vendor && `Vendor ${info.vendor}`, info.pic && `PIC ${info.pic}`].filter(Boolean).join(' · ')}</p>
         </div>
         <button type="button" onClick={download} disabled={busy} className="rounded-lg bg-[var(--color-primary)] px-4 py-2 text-[14px] font-semibold text-white hover:opacity-90 disabled:opacity-60" data-testid="ng-report-download">
@@ -260,7 +263,7 @@ export function NgPointsReport({ field, rows, firstInspection, reinspections, pe
 
       {/* Client, Dec 13: the summary (also the first sheet of the Excel). */}
       <section className="rounded-xl border border-[var(--color-border)] bg-white p-4" data-testid="ng-report-summary">
-        <h3 className="mb-2 text-[15px] font-semibold">Summary</h3>
+        <h3 className="mb-2 text-[15px] font-semibold">{summaries.length ? 'Totals' : 'Summary'}</h3>
         <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
           {report.summary.map(([k, v]) => (
             <div key={k} className="flex justify-between gap-3 border-b border-[var(--color-border)] py-1 text-[13px]">

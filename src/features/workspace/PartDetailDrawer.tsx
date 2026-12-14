@@ -85,14 +85,15 @@ import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRender
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
 import { SapRecordsLink } from '../../components/SapRecordsLink'
 import { PointsSummary } from '../../components/PointsSummary'
+import { buildPointsSummary, pointRisks, PLAN_RESEND_DAYS, type PointRisk, type PointsSummaryModel } from '../../components/pointsSummaryModel'
 import { PointWorkspace } from '../../components/PointWorkspace'
 import { NgPointsReport } from '../../components/NgPointsReport'
 import { FormReport } from './FormReport'
 import { PlanChangeRequest } from './PlanChangeRequest'
 import { pendencyOf } from '../../engine/pendency'
 import { statusModel } from '../../engine/statusModel'
-import { StatusHeader, type StatusStep } from '../../components/StatusHeader'
-import { NeedsYouGuide, jumpToNeedsYou } from '../../components/NeedsYouGuide'
+import { StatusHeader, type RiskReason, type StatusStep } from '../../components/StatusHeader'
+import { NeedsYouGuide, jumpToNeedsYou, type GuideIdle } from '../../components/NeedsYouGuide'
 import { APP_TODAY } from '../../domain/today'
 import { NEEDS_YOU_CLS, OutsideViewContext } from '../../components/FieldExtras'
 import { PersonaSwitcher } from '../../components/PersonaSwitcher'
@@ -231,6 +232,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const [ngTarget, setNgTarget] = useState('')
   const [showDeviation, setShowDeviation] = useState(false)
   const [activeTab, setActiveTab] = useState(embedTab ?? 'form')
+  // Client, Dec 14: the list of risk reasons (opened from the "At risk" tag or a risk chip).
+  const [riskOpen, setRiskOpen] = useState(false)
   // Form filter: only the fields the signed-in role fills (kept across parts and sessions).
   const [myFieldsOnly, setMyFieldsOnlyState] = useState(() => { try { return localStorage.getItem('form-my-fields') === '1' } catch { return false } })
   const setMyFieldsOnly = (on: boolean) => { setMyFieldsOnlyState(on); try { localStorage.setItem('form-my-fields', on ? '1' : '0') } catch { /* private mode */ } }
@@ -971,18 +974,26 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     () => (activity.pendencyBox === false || !part || entry?.notApplicable ? [] : pendencyOf(activity, entry, localValues, part, extra, { task: headerTask, fieldVisible: (f, role) => fieldVisibleToPersona(f, role as PersonaId) })),
     [activity, entry, localValues, part, extra, headerTask]
   )
+  // Client, Dec 13: the Summary tab (second, after Form) on every form: first the points summary of each reviewed table
+  // with rows (NG points, SOR points, observations, Non-OT / Non-OTOP reasons), then the full report; all in the Excel.
+  const hasSummaryTab = !!reportField || activity.formReport !== false
+  const pointSummaries = useMemo(
+    // (Also read by the risk reasons, so built whether or not the tab is shown.)
+    () => reviewFields(activity)
+      .filter((f) => fieldVisibleToPersona(f, currentPersona) && conditionalState[f.key]?.visible !== false)
+      .map((f) => buildPointsSummary(f, Array.isArray(calculatedValues[f.key]) ? calculatedValues[f.key] : [], currentPersona))
+      .filter((s): s is PointsSummaryModel => !!s),
+    [activity, currentPersona, conditionalState, calculatedValues]
+  )
   const tabs: TabItem[] = [
     { id: 'form', label: 'Form' },
+    ...(hasSummaryTab ? [{ id: 'summary', label: 'Summary' }] : []),
     ...(activity.trackNgRounds ? [{ id: 'ng', label: `NG rounds (${ngRounds.length})` }] : []),
     { id: 'documents', label: `Documents (${documents.filter((d) => d.entryId === entryId && (currentPersona !== 'Vendor' || d.uploadedBy === 'Vendor')).length})` },
     { id: 'actions', label: `Actions (${actions.length})` },
     { id: 'deviations', label: `Deviations (${(entry?.deviations ?? []).length})` },
     ...(activity.canReferenceOtherActivities ? [{ id: 'refs', label: `References (${refs.length})` }] : []),
     { id: 'history', label: `History (${historyFor(entry?.history ?? [], currentPersona).length})` },
-    // Client, Dec 10: the NG points report (to read and download), where the form has a point table in rounds.
-    ...(reportField ? [{ id: 'report', label: 'NG points report' }] : []),
-    // Client #252: every other form has its consolidated report (fields, rows with status and history), to Excel.
-    ...(!reportField && activity.formReport !== false ? [{ id: 'formReport', label: 'Report' }] : []),
   ]
 
   // ── Excel template for this part's form ──
@@ -1064,6 +1075,64 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const closed = entryState === 'Approved'
     return [...tasks.map((t): StatusStep => ({ label: t.label, state: t.state === 'done' || t.state === 'current' ? t.state : 'pending' })), { label: 'Closed', state: closed ? 'done' : 'pending' }]
   })()
+  // Client 182 / 183 / Dec 14: a late step that pushes the later ones — this activity's own, or an upstream activity of
+  // the same part (e.g. OT's tool steps for the Part inspection); shown in the "Pending with" line.
+  const cascadeNow: { label: string; emphasis: string; title: string } | undefined = (() => {
+    if (isNa || entryState === 'Approved' || !part) return undefined
+    const mine = activity.cascade ? cascadeRisk(activity, applyCalcFields(activity, localValues, extra)) : undefined
+    const up = mine ? undefined : activities.filter((a) => a.cascade?.downstream?.includes(activity.id)).map((a) => {
+      const e = entries.find((x) => x.activityId === a.id && x.partNo === partNo && !x.notApplicable)
+      const r = e ? cascadeRisk(a, applyCalcFields(a, e.values ?? {}, { part: part as unknown as Record<string, any> })) : undefined
+      return r ? { r, name: a.name } : undefined
+    }).find(Boolean)
+    const risk = mine ? { r: mine, name: '' } : up
+    if (!risk) return undefined
+    const moved = risk.r.impacted.length ? `; ${risk.r.impacted.map((i) => i.label).join(', ')} ${risk.r.impacted.length === 1 ? 'moves' : 'move'} with it` : ''
+    return {
+      label: `${risk.name ? `${risk.name} · ` : ''}${risk.r.from}`,
+      emphasis: `(${risk.r.days} day${risk.r.days === 1 ? '' : 's'} overdue)`,
+      title: `At risk: ${risk.name ? `${risk.name} — ` : ''}${risk.r.from} is ${risk.r.days} day${risk.r.days === 1 ? '' : 's'} late${moved}${risk.name ? '; this activity may slip too.' : '.'}`
+    }
+  })()
+  /**
+   * Client, Dec 14: the form is "At risk" when any one of these holds (none on a closed or not-applicable form):
+   *  1. the activity started after its planned start (its first save or submission);
+   *  2. an open NG point's timeline / closure is beyond the MRD, or it is still open once the MRD passed;
+   *  3. an NG point sent back has no new plan PLAN_RESEND_DAYS days later;
+   *  4. cascading risk (a late step pushes the later ones);
+   *  5. the activity has not started and its planned start has passed.
+   */
+  const riskReasons: RiskReason[] = (() => {
+    if (isNa || entryState === 'Approved' || !part) return []
+    const out: RiskReason[] = []
+    const plannedStart = dates.status === 'resolved' ? dates.start : ''
+    const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`
+    if (startDelay > 0) {
+      out.push({ id: 'notStarted', icon: 'calendar', chip: `Delay: ${days(startDelay)}`, title: `Not started: the planned start ${showDate(plannedStart)} passed ${days(startDelay)} ago` })
+    } else if (plannedStart) {
+      const first = (entry?.history ?? []).map((h) => String(h.timestamp ?? '').slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort()[0]
+      const late = first ? Math.round((Date.parse(first) - Date.parse(plannedStart)) / 86400000) : 0
+      if (late > 0) out.push({ id: 'startedLate', icon: 'calendar', chip: `Started ${days(late)} late`, title: `Started late: first entry on ${showDate(first)}, planned start ${showDate(plannedStart)} (${days(late)} late)` })
+    }
+    const pr = pointRisks(pointSummaries, milestoneMrd || extra.mrd, APP_TODAY)
+    const seePoints = hasSummaryTab ? { label: 'See points', onClick: () => setActiveTab('summary') } : undefined
+    const pointLine = (p: PointRisk) => `${p.table} · ${p.noun} #${p.no}: ${p.detail}`
+    if (pr.beyondMrd.length) out.push({ id: 'beyondMrd', icon: 'flag', chip: `${pr.beyondMrd.length} NG beyond MRD`, title: `NG closure beyond MRD (MRD ${showDate(milestoneMrd || extra.mrd || '')})`, lines: pr.beyondMrd.map(pointLine), action: seePoints })
+    if (pr.planOverdue.length) out.push({ id: 'planOverdue', icon: 'clock', chip: `${pr.planOverdue.length} plan${pr.planOverdue.length === 1 ? '' : 's'} not resent`, title: `Action plan not submitted within ${PLAN_RESEND_DAYS} days of being sent back`, lines: pr.planOverdue.map(pointLine), action: seePoints })
+    // Shown in this order: the start, the cascading risk (it moves later steps), then the points.
+    if (cascadeNow) out.splice(out.length - (pr.beyondMrd.length ? 1 : 0) - (pr.planOverdue.length ? 1 : 0), 0, { id: 'cascade', icon: 'link', chip: `Cascading: ${cascadeNow.label}`, emphasis: cascadeNow.emphasis, title: cascadeNow.title })
+    return out
+  })()
+  /** Client, Dec 14: what the guide bar says when no place on the form waits for the viewer's input. */
+  const guideIdle = (): GuideIdle => {
+    if (isNa) return { tone: 'done', text: 'Not applicable: nothing to fill on this form.' }
+    if (statusNow.tone === 'closed') return { tone: 'done', text: 'Closed: nothing pending on this form.' }
+    const mine = statusNow.yours.items
+    if (statusNow.tone === 'yours' && mine.length) return { tone: 'yours', text: `Your next step: ${mine.join(' · ')} (buttons at the bottom of the form).` }
+    const withOthers = statusNow.others.filter((o) => o.items.length > 0).map((o) => `${statusName(o.role)} (${o.items.join(' · ')})`)
+    if (withOthers.length) return { tone: 'waiting', text: `Nothing needs your input now. Waiting for ${withOthers.join(' and ')}.` }
+    return { tone: 'waiting', text: 'Nothing needs your input now.' }
+  }
   /** How a role is named to the viewer: the vendor sees MSIL's roles as one name (outsideView), else "MSIL". */
   const statusName = (role: string, actor?: string) =>
     role === 'System' ? 'the system'
@@ -1298,7 +1367,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           {embedTab && formToolbar}
           {activeTab === 'form' && excelReport && <UploadReport summary={excelReport} onClose={() => setExcelReport(null)} />}
           {/* Where this person's input is needed, with a jump to each place (client, Dec 9: many points over many rounds). */}
-          {activeTab === 'form' && !isNa && <NeedsYouGuide ready={readyToSend} />}
+          {/* Client, Dec 14: always there on the form, at every step, saying what to do or what happens next. */}
+          {activeTab === 'form' && <NeedsYouGuide ready={isNa ? undefined : readyToSend} idle={guideIdle()} />}
           {activeTab === 'form' && activity.deviation && actualBeyondMrd && currentPersona === devEnteredBy && !isNa && (
             <div className="mb-3 flex items-center gap-2 rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-xs text-[#92400e]">
               <span className="mr-auto" data-testid="deviation-banner">
@@ -1349,27 +1419,29 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               tableIssues={tableIssues}
             />
           )}
-          {activeTab === 'report' && reportField && (() => {
-            const rowsOf = (k?: string): Record<string, any>[] => (k && Array.isArray(calculatedValues[k]) ? calculatedValues[k] : [])
-            const first = reportHosts.find((f) => (f.groupOffset ?? 0) === 0)
-            const later = reportHosts.find((f) => (f.groupOffset ?? 0) > 0)
-            const headline = activity.headline ? String(calculatedValues[activity.headline.field] ?? '') : ''
-            return (
-              <NgPointsReport
-                field={reportField}
-                rows={rowsOf(reportField.key)}
-                firstInspection={rowsOf(first?.key)[0]}
-                reinspections={rowsOf(later?.key)}
-                persona={currentPersona}
-                info={{ partNo, partName: part?.partName, model: part?.model, vendor: part?.vendorName, pic: currentPersona === 'Vendor' ? undefined : effectivePicName, mrd: extra.mrd, result: headline || undefined, caseStatus: calculatedValues.case_status ? String(calculatedValues.case_status) : undefined }}
-              />
-            )
-          })()}
-          {activeTab === 'history' && (
-            <HistoryTimeline part={part} history={historyFor(entry?.history ?? [], currentPersona).map((h) => (outsideAs && h.persona !== currentPersona ? { ...h, persona: outsideAs as PersonaId, actorName: undefined } : h))} />
-          )}
-          {activeTab === 'formReport' && (
+          {/* Client, Dec 13: the Summary tab: the points summaries first, the full report below (one Excel with both). */}
+          {activeTab === 'summary' && hasSummaryTab && (
+            <div className="space-y-4" data-testid="summary-tab">
+              {pointSummaries.map((s) => <PointsSummary key={s.field.key} summary={s} />)}
+              {reportField ? (() => {
+                const rowsOf = (k?: string): Record<string, any>[] => (k && Array.isArray(calculatedValues[k]) ? calculatedValues[k] : [])
+                const first = reportHosts.find((f) => (f.groupOffset ?? 0) === 0)
+                const later = reportHosts.find((f) => (f.groupOffset ?? 0) > 0)
+                const headline = activity.headline ? String(calculatedValues[activity.headline.field] ?? '') : ''
+                return (
+                  <NgPointsReport
+                    field={reportField}
+                    rows={rowsOf(reportField.key)}
+                    firstInspection={rowsOf(first?.key)[0]}
+                    reinspections={rowsOf(later?.key)}
+                    persona={currentPersona}
+                    summaries={pointSummaries}
+                    info={{ partNo, partName: part?.partName, model: part?.model, vendor: part?.vendorName, pic: currentPersona === 'Vendor' ? undefined : effectivePicName, mrd: extra.mrd, result: headline || undefined, caseStatus: calculatedValues.case_status ? String(calculatedValues.case_status) : undefined }}
+                  />
+                )
+              })() : (
             <FormReport
+              summaries={pointSummaries}
               activity={activity}
               values={calculatedValues}
               states={conditionalState}
@@ -1385,6 +1457,11 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 task: headerTask ?? undefined, formState: isNa ? 'Not applicable' : entryState
               }}
             />
+              )}
+            </div>
+          )}
+          {activeTab === 'history' && (
+            <HistoryTimeline part={part} history={historyFor(entry?.history ?? [], currentPersona).map((h) => (outsideAs && h.persona !== currentPersona ? { ...h, persona: outsideAs as PersonaId, actorName: undefined } : h))} />
           )}
           {activeTab === 'ng' && (
             <div className="space-y-3">
@@ -1651,9 +1728,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
 
       <div className="fixed top-0 right-0 z-50 h-full w-full max-w-5xl lg:w-[75vw] bg-white shadow-2xl flex flex-col max-lg:h-[100dvh] max-lg:overflow-y-auto">
         {/* Header (mobile: scrolls away with the form): one title row and one meta line. */}
-        <div className="border-b border-[var(--color-border)] px-4 py-2 flex-shrink-0 max-sm:px-3" data-form-header>
+        <div className="relative z-30 border-b border-[var(--color-border)] bg-white px-4 py-2 flex-shrink-0 max-sm:px-3" data-form-header>
           <div className="flex items-center gap-2">
-            <h2 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] font-semibold text-[var(--color-text)] max-sm:flex-wrap max-sm:gap-1.5" title={activity.name}>
+            <h2 className="flex min-w-0 flex-1 items-center gap-2.5 text-[18px] font-bold text-[var(--color-text)] max-sm:flex-wrap max-sm:gap-1.5" title={activity.name}>
               <span className="min-w-0 truncate max-sm:w-full">{activity.name}</span>
               <span className="flex-none rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-primary"><TrialName id={row.milestoneId} /></span>
               {isNa && (
@@ -1689,7 +1766,15 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                   </span>
                 )
               })()}
-              {/* (Client #250: at risk is in the status strip, with its reason: client, Dec 13.) */}
+              {/* Client #250 / Dec 14: at risk in the title; its reasons (delay, cascading risk) in the line below. */}
+              {/* Client, Dec 14: set automatically by any risk reason; click it for every reason. */}
+              {riskReasons.length > 0 && (
+                <button type="button" onClick={() => setRiskOpen(!riskOpen)} aria-expanded={riskOpen}
+                  className="inline-flex flex-none items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-[12px] font-semibold text-orange-800 hover:border-orange-400"
+                  data-testid="at-risk-chip" title={`${riskReasons.map((r) => r.title).join(' · ')} — click for details`}>
+                  <span aria-hidden="true">☆</span>At risk{riskReasons.length > 1 ? ` (${riskReasons.length})` : ''}
+                </button>
+              )}
             </h2>
             <div className="flex flex-shrink-0 items-center gap-2">
               <PersonaSwitcher />
@@ -1751,7 +1836,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               the "Pending with" box (#253), the Task chip and the "awaiting your decision" banners. */}
           <StatusHeader model={statusNow} viewer={currentPersona} nameOf={statusName} steps={statusSteps} today={APP_TODAY}
             onGoToMine={statusNow.tone === 'yours' && !following ? goToFirstNeedsYou : undefined} showPending={activity.pendencyBox !== false}
-            risk={startDelay > 0 && !isNa && entryState !== 'Approved' ? `start delayed by ${startDelay} day${startDelay === 1 ? '' : 's'} (planned ${showDate(dates.status === 'resolved' ? dates.start : '')})` : undefined}
+            risks={riskReasons} riskOpen={riskOpen} onRiskOpen={setRiskOpen}
             // Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides.
             // Client, Dec 13 (space): in the status row, not on a line of its own.
             aside={(
@@ -1811,7 +1896,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
         </div>
 
         {/* Tabs */}
-        <div className="px-4 pt-1 flex-shrink-0 border-b border-[var(--color-border)] max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-sm:px-3">
+        <div data-form-tabs className="px-4 pt-1 flex-shrink-0 border-b border-[var(--color-border)] max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-sm:px-3">
           <div className="flex items-end gap-2">
             <div className="min-w-0 flex-1"><Tabs items={tabs} activeId={activeTab} onChange={setActiveTab} size="sm" className="max-lg:flex-nowrap" /></div>
             {formToolbar && <div className="flex-none pb-1">{formToolbar}</div>}
@@ -1900,25 +1985,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
             </div>
           )}
 
-          {activeTab === 'form' && !isNa && entryState !== 'Approved' && (() => {
-            // At risk from a cascading delay: this activity's own late step, or an upstream activity of the same part
-            // (e.g. OT's tool steps for the Part inspection).
-            const mine = activity.cascade ? cascadeRisk(activity, applyCalcFields(activity, localValues, extra)) : undefined
-            const up = activities.filter((a) => a.cascade?.downstream?.includes(activity.id)).map((a) => {
-              const e = entries.find((x) => x.activityId === a.id && x.partNo === partNo && !x.notApplicable)
-              const r = e ? cascadeRisk(a, applyCalcFields(a, e.values ?? {}, { part: part as unknown as Record<string, any> })) : undefined
-              return r ? { r, name: a.name } : undefined
-            }).find(Boolean)
-            const risk = mine ? { r: mine, name: '' } : up
-            // (A start delay alone is in the status strip: client, Dec 13.)
-            if (!risk) return null
-            return (
-              <div className="mb-3 rounded-lg border border-[#fdba74] bg-[#fff7ed] px-3 py-2 text-xs text-[#9a3412]" data-testid="at-risk-banner">
-                <span className="font-semibold">At risk:</span> {risk.name ? `${risk.name} — ` : ''}{risk.r.from} is {risk.r.days} day{risk.r.days === 1 ? '' : 's'} late
-                {risk.r.impacted.length ? `; ${risk.r.impacted.map((i) => i.label).join(', ')} ${risk.r.impacted.length === 1 ? 'moves' : 'move'} with it` : ''}{risk.name ? '; this activity may slip too.' : '.'}
-              </div>
-            )
-          })()}
+          {/* (A cascading delay is in the "Pending with" line at the top: client, Dec 14.) */}
           {/* (The vendor's "where your points stand" and the PIC's "awaiting your decision" banners are in the status strip at
               the top now: client, Dec 12.) */}
           {activeTab === 'form' && entryState === 'Sent back' && !isNa && !(currentPersona !== 'Vendor' && reviewField && decisionInfo.awaiting.length > 0) && (() => {
@@ -2351,8 +2418,7 @@ function FormTab({
             <span className="rounded-md bg-[var(--color-primary)] px-2.5 py-1 text-[13px] font-semibold text-white">Round by round</span>
           </div>
         )}
-        {/* Client, Dec 10: the read-only summary of every point across the rounds, for the PIC and the vendor. */}
-        {host.pointsSummary && host.rowReview && <PointsSummary field={host} rows={hostRows} persona={currentPersona} />}
+        {/* Client, Dec 13: the points summary moved to the Summary tab (not on the form). */}
         {Array.from({ length: last }, (_, i) => i + 1).map((g) => {
           const inside = kids
             .map((k) => ({ k, n: g - 1 - (k.groupOffset ?? 0) }))

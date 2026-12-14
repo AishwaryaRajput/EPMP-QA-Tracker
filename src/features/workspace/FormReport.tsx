@@ -7,10 +7,11 @@ import type { RuleExtra } from '../../engine'
 import { Button } from '../../components'
 import { downloadBlob } from '../excel/xlsxIO'
 import { buildFormReport, type FormReportInfo, type FormReportModel } from './formReportModel'
+import { writeSummaries, type PointsSummaryModel } from '../../components/pointsSummaryModel'
 
 export type { FormReportInfo } from './formReportModel'
 
-async function downloadFormReport(info: FormReportInfo, m: FormReportModel) {
+async function downloadFormReport(info: FormReportInfo, m: FormReportModel, summaries: PointsSummaryModel[]) {
   const { Workbook } = await import('exceljs')
   const wb = new Workbook()
   wb.creator = 'EPMP QA Tracker'
@@ -24,7 +25,9 @@ async function downloadFormReport(info: FormReportInfo, m: FormReportModel) {
   sh.font = { bold: true, color: { argb: 'FFFFFFFF' } }
   sh.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } } })
   for (const [k, v] of m.summary) { const r = sum.addRow([k, v]); r.getCell(1).font = { bold: true }; r.alignment = { wrapText: true, vertical: 'top' } }
-  sum.columns.forEach((c, i) => { c.width = i === 0 ? 30 : 70 })
+  // Client, Dec 13: then each reviewed table's points summary (counts, one line per point, recent activity).
+  writeSummaries(sum, summaries)
+  sum.columns.forEach((c, i) => { c.width = [30, 60, 40, 24, 36, 14][i] ?? 14 })
   const ws = wb.addWorksheet('Report')
   ws.addRow([`${info.activity} · report · ${info.partNo}`]).font = { bold: true, size: 14 }
   ws.addRow([])
@@ -40,7 +43,8 @@ async function downloadFormReport(info: FormReportInfo, m: FormReportModel) {
   if (m.fields.length) block('Fields', ['Field', 'Value'], m.fields)
   for (const t of m.tables) block(t.title, t.columns, t.rows)
   ws.columns.forEach((c, i) => { c.width = i === 0 ? 24 : 26 })
-  const hs = wb.addWorksheet('History')
+  // ("History" is a name Excel reserves: exceljs refuses it.)
+  const hs = wb.addWorksheet('Form history')
   const hh = hs.addRow(['When', 'Who', 'Action', 'Comment'])
   hh.font = { bold: true }
   for (const r of m.history) hs.addRow(r)
@@ -58,25 +62,27 @@ interface Props {
   history: ActivityHistoryEntry[]
   extra?: RuleExtra
   reviewersAs?: string
+  /** The points summaries shown above the report (Summary tab), also written to the Excel's Summary sheet. */
+  summaries?: PointsSummaryModel[]
 }
 
-export function FormReport({ activity, values, states, persona, info, history, extra, reviewersAs }: Props) {
+export function FormReport({ activity, values, states, persona, info, history, extra, reviewersAs, summaries = [] }: Props) {
   const m = useMemo(() => buildFormReport(activity, values, states, persona, info, history, extra, reviewersAs), [activity, values, states, persona, info, history, extra, reviewersAs])
   const [busy, setBusy] = useState(false)
   const cell = 'border border-[var(--color-border)] px-2 py-1 align-top'
   return (
     <div className="space-y-4 text-xs" data-testid="form-report">
       <div className="flex items-center gap-2">
-        <p className="mr-auto text-[var(--color-muted)]">Everything entered on this form, row by row, with each row's status and history.</p>
+        <p className="mr-auto text-[var(--color-muted)]">{summaries.length > 0 && <span className="mr-1.5 text-[13px] font-semibold text-[var(--color-text)]">Full report</span>}Everything entered on this form, row by row, with each row's status and history.</p>
         <Button variant="primary" size="sm" disabled={busy} data-testid="form-report-export"
-          onClick={async () => { setBusy(true); try { await downloadFormReport(info, m) } finally { setBusy(false) } }}>
+          onClick={async () => { setBusy(true); try { await downloadFormReport(info, m, summaries) } finally { setBusy(false) } }}>
           {busy ? 'Preparing…' : 'Export to Excel'}
         </Button>
       </div>
       {/* Client, Dec 13: the summary (also the first sheet of the Excel). */}
       {m.summary.length > 0 && (
         <section data-testid="form-report-summary">
-          <h3 className="mb-1 text-[13px] font-semibold">Summary</h3>
+          <h3 className="mb-1 text-[13px] font-semibold">{summaries.length ? 'Totals' : 'Summary'}</h3>
           <table className="w-full border-collapse"><tbody>
             {m.summary.map(([k, v], i) => <tr key={i}><th className={`${cell} w-64 bg-blue-50 text-left font-semibold`}>{k}</th><td className={`${cell} font-medium`}>{v}</td></tr>)}
           </tbody></table>

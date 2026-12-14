@@ -7,7 +7,8 @@
  */
 @theme {
   /* ── Typography ─────────────────────────────────────────────── */
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* Client, Dec 14 (Edge on Windows): Segoe UI first, the font Edge renders sharpest there ("Inter" is not installed). */
+  --font-sans: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
 
   /* ── Persona colours ────────────────────────────────────────── */
   --color-persona-pic:    #c4b5fd;
@@ -295,6 +296,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
    keeps a clear gap from the primary line above it. */
 h1, h2, h3, h4 { text-wrap: balance; }
 :is(h1, h2, h3, h4) + p { margin-top: 0.3rem; }
+
+/* ── Client, Dec 14 (readable in Edge): on the activity form's header, tabs, guide bar and Summary tab no text is
+   smaller than 12 px, and numbers use even-width digits so counts and dates line up. ─────────────────────────── */
+:is([data-form-header], [data-form-tabs], [data-testid="needs-you-guide"], [data-testid="summary-tab"]) :is(.text-\[9px\], .text-\[9\.5px\], .text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\], .text-xs) {
+  font-size: 12px;
+  line-height: 1.4;
+}
+:is([data-form-header], [data-form-tabs], [data-testid="summary-tab"]) { font-variant-numeric: tabular-nums; }
 
 /* ── Mobile type scale, spacing and touch sizes (≤640 px) ────────────────────
    Desktop uses 9–11 px micro text. On phones the scale is lifted and kept in distinct steps:

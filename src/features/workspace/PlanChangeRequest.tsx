@@ -84,7 +84,7 @@ export function PlanChangeRequest({ activity, templateRowId, partNo, entry, pers
     } else {
       body = (
         <div className="flex items-center text-[11.5px]" title={ok ? 'Planned dates from your approved plan (Vendor Planning).' : 'Planned dates from the system plan.'}>
-          <button type="button" onClick={openRequest} data-testid="plan-change-open" className="rounded-md border border-[var(--color-border)] bg-white px-2 py-0.5 font-medium text-[var(--color-primary)] hover:border-[var(--color-primary)]">Request date change</button>
+          <button type="button" onClick={openRequest} data-testid="plan-change-open" className="whitespace-nowrap rounded-lg border border-blue-600 bg-white px-4 py-1 text-[12.5px] font-medium text-blue-700 hover:bg-blue-50">Request date change</button>
         </div>
       )
     }

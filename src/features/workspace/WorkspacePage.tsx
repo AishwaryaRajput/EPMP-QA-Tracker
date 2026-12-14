@@ -23,6 +23,10 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { DEMO_TODAY, fmtDate, fmtOffsetRange, partInScope, rowInScope, toRygStatus, canMarkNotApplicable, canReverseNotApplicable, canPersonaEdit } from '../scope'
 import { isUpcoming, useUpcomingOnly, UpcomingToggle } from '../upcoming'
 import { SearchSelect } from '../../components/SearchSelect'
+import { MoreFilters, type MoreValues } from '../mywork/MoreFilters'
+import { EMPTY_EXTRA, extraCount, extraOptions, hasExtra, matchExtra } from '../mywork/extraFilters'
+import { getPicOn } from '../../engine'
+import { picLabel } from '../../domain/people'
 
 type TypeFilter = 'All' | 'NewPart' | 'ECN'
 type StatusFilter = 'All' | 'Draft' | 'Submitted' | 'Sent back' | 'Approved' | 'NotStarted'
@@ -199,8 +203,21 @@ export function WorkspacePage() {
   // Filtered parts
   const mainCls = useMainPartCls()
   const bundleTag = useBundleTag()
+  // Client, Dec 14: the "More filters" window of the Workspace pages on every activity screen too
+  // (Part / Vendor / People & departments fields).
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [more, setMore] = useState<MoreValues>({ extra: EMPTY_EXTRA, partNo: [], vendorCode: [], activity: [], pic: [] })
+  const moreCount = extraCount(more.extra) + [more.partNo, more.vendorCode, more.pic].filter((v) => v.length > 0).length
+  const moreOptions = useMemo(() => extraOptions(applicableParts, modelRecords, picAssignments), [applicableParts, modelRecords, picAssignments])
+  const morePartOptions = useMemo(() => applicableParts.map((p) => ({ value: p.partNo, label: `${p.partNo}: ${p.partName}` })).sort((a, b) => a.value.localeCompare(b.value)), [applicableParts])
+  const moreVendorOptions = useMemo(() => [...new Map(applicableParts.map((p) => [p.vendorCode, `${p.vendorCode}: ${p.vendorName}`])).entries()].map(([value, label]) => ({ value, label })).sort((a, b) => a.value.localeCompare(b.value)), [applicableParts])
+  const morePicOptions = useMemo(() => [...new Set(applicableParts.map((p) => getPicOn(p, picAssignments, DEMO_TODAY).name).filter(Boolean))].map((n) => ({ value: n, label: picLabel(n) })).sort((a, b) => a.label.localeCompare(b.label)), [applicableParts, picAssignments])
   const filteredParts = useMemo(() => {
     return applicableParts.filter((p) => {
+      if (more.partNo.length && !more.partNo.includes(p.partNo)) return false
+      if (more.vendorCode.length && !more.vendorCode.includes(p.vendorCode)) return false
+      if (more.pic.length && !more.pic.includes(getPicOn(p, picAssignments, DEMO_TODAY).name)) return false
+      if (hasExtra(more.extra) && !matchExtra(p, more.extra, modelRecords, picAssignments)) return false
       if (modelFilter !== 'All' && p.model !== modelFilter) return false
       if (vendorFilter !== 'All' && p.vendorName !== vendorFilter) return false
       if (typeFilter !== 'All' && p.type !== typeFilter) return false
@@ -234,7 +251,7 @@ export function WorkspacePage() {
       }
       return true
     })
-  }, [applicableParts, modelFilter, vendorFilter, typeFilter, partCategoryFilter, fuelTypeFilter, applicabilityFilter, statusFilter, rygFilter, entryMap, datesByPart, today, upcomingOnly])
+  }, [applicableParts, modelFilter, vendorFilter, typeFilter, partCategoryFilter, fuelTypeFilter, applicabilityFilter, statusFilter, rygFilter, entryMap, datesByPart, today, upcomingOnly, more, modelRecords, picAssignments])
 
   // RYG summary
   const rygSummary = useMemo(() => {
@@ -350,7 +367,7 @@ export function WorkspacePage() {
     return dates ? toRygStatus(calculateRYG(dates, state, today)) : 'grey'
   }
 
-  const hasFilters = partCategoryFilter !== 'All' || fuelTypeFilter !== 'All' || modelFilter !== 'All' || vendorFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || rygFilter !== 'All' || applicabilityFilter !== 'All'
+  const hasFilters = moreCount > 0 || partCategoryFilter !== 'All' || fuelTypeFilter !== 'All' || modelFilter !== 'All' || vendorFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || rygFilter !== 'All' || applicabilityFilter !== 'All'
 
   return (
     <div className="max-w-[1600px]">
@@ -493,14 +510,22 @@ export function WorkspacePage() {
           <option value="red">Red</option>
           <option value="grey">Awaiting MRD</option>
         </select>
+        <button type="button" onClick={() => setMoreOpen(true)} data-testid="activity-more-filters"
+          className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-sm font-medium ${moreCount ? 'border-[var(--color-primary)] text-[var(--color-primary)]' : 'border-[var(--color-border)] text-[var(--color-text)]'} bg-white hover:bg-[#fafafa]`}>
+          <FbIcon name="tools" size={12} /> More filters
+          {moreCount > 0 && <span className="rounded-full bg-[var(--color-primary)] px-1.5 text-[11px] font-bold text-white">{moreCount}</span>}
+        </button>
         {hasFilters && (
           <button
-            onClick={() => setSearchParams(new URLSearchParams())}
+            onClick={() => { setSearchParams((prev) => { const keep = new URLSearchParams(); const p = prev.get('part'); if (p) keep.set('part', p); return keep }); setMore({ extra: EMPTY_EXTRA, partNo: [], vendorCode: [], activity: [], pic: [] }) }}
             className="text-sm text-[var(--color-accent)] hover:underline"
           >
             Clear filters
           </button>
         )}
+        <MoreFilters open={moreOpen} onClose={() => setMoreOpen(false)} value={more} onApply={setMore}
+          options={moreOptions} partOptions={morePartOptions} vendorOptions={moreVendorOptions} activityOptions={[]}
+          picOptions={morePicOptions} showPic={currentPersona !== 'PIC'} showActivity={false} />
         <span className="ml-auto inline-flex items-center whitespace-nowrap rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-primary">
           {filteredParts.length} of {applicableParts.length} parts
         </span>
