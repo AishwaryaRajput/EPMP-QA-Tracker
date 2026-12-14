@@ -21,6 +21,8 @@ export interface FormReportInfo {
 
 export interface FormReportTable { title: string; columns: string[]; rows: string[][] }
 export interface FormReportModel {
+  /** Client, Dec 13: the summary at the top (and the first sheet of the Excel): where the form stands, rows per status. */
+  summary: [string, string][]
   head: [string, string][]
   fields: [string, string][]
   tables: FormReportTable[]
@@ -95,5 +97,19 @@ export function buildFormReport(
     tables.push({ title: f.label, columns: ['#', ...cols.map((c) => (c.group ? `${c.group} · ${c.label}` : c.label)), ...(rv ? ['Status'] : []), 'History'], rows: out })
   }
   const hist = history.map((h) => [reportText(h.timestamp), h.actorName || h.persona, h.action, [h.comment ?? '', ...(h.changes ?? []).map((c) => c.label)].filter(Boolean).join('\n')])
-  return { head, fields, tables, history: hist }
+  // Client, Dec 13: the summary — the form's status, then each table's rows by status (where its rows have one).
+  const summary: [string, string][] = ([
+    ['Current status', info.status ?? ''],
+    ['Form', info.formState ?? ''],
+    ['Next step', info.task ?? ''],
+    ['Fields filled', String(fields.length)]
+  ] as [string, string][]).filter(([, v]) => !!v)
+  for (const t of tables) {
+    const si = t.columns.indexOf('Status')
+    const counts = new Map<string, number>()
+    if (si >= 0) for (const r of t.rows) { const s = r[si] || 'No status'; counts.set(s, (counts.get(s) ?? 0) + 1) }
+    summary.push([t.title, [`${t.rows.length} row${t.rows.length === 1 ? '' : 's'}`, ...[...counts].map(([s, n]) => `${s} ${n}`)].join(' · ')])
+  }
+  if (hist.length) summary.push(['History entries', String(hist.length)])
+  return { summary, head, fields, tables, history: hist }
 }

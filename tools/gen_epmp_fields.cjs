@@ -40,7 +40,7 @@ const TRIAL_LABEL = { PP: 'PP', MPP: 'MPP', 'Pilot/SOP': 'SOP' }
 
 // Values the generic parser cannot read; keyed by normalised value text.
 const OPTION_OVERRIDES = {
-  'a , ar,a/ar,g,f': ['A', 'AR', 'A/AR', 'G', 'F'],
+  'a , ar,a/ar,g,f': ['A', 'AR', 'A/AR', 'B', 'G', 'F'],
   '3,4,5': ['3', '4', '5'],
   'r/y/g/blank': ['Red', 'Yellow', 'Green'],
   'open close reject': ['Open', 'Closed', 'Reject'],
@@ -79,7 +79,7 @@ const LABEL_TYPE_OVERRIDES = {
   'set part – sub parts mapping': { t: 'longText' },
   'deviation / closure status': { t: 'dropdown', o: ['Accept', 'Pending', 'Reject', 'Open', 'Closed'] },
   'ppap applicability': { t: 'yesNo' },
-  'part category': { t: 'dropdown', o: ['A', 'AR', 'A/AR', 'G', 'F'] },
+  'part category': { t: 'dropdown', o: ['A', 'AR', 'A/AR', 'B', 'G', 'F'] },
   'ppvt vendor scope': { t: 'longText' },
   'sc': { t: 'text' },
   'pic': { t: 'text' },

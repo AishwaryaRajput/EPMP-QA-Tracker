@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 208)
+  assert.equal(STORE_VERSION, 209)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3026,6 +3026,40 @@ t('Client #255 / #254: PPVT — a Re-PPVT the vendor found OK keeps the last NG 
     assert.ok(f.showOnDashboard && f.showInPartList && f.showInDrillList && f.hiddenFromForm, f.key)
     assert.equal(f.source, 'calculated', f.key)
   }
+})
+t('Client, Dec 13: PPVT — a new round not judged yet keeps the last status at the top (NG stays NG until the new judgment)', async () => {
+  const { PPVT_DEMO: def } = await import('../src/mock/ppvtDemo')
+  const c = (v: Record<string, any>) => evaluateCalculatedFields(def, v, part, undefined, '2026-12-13', { today: '2026-12-13' })
+  const ng = { current_volume: 500, capacity_observed: 400, ppvt_actual_date: '2026-12-01', quality_status: 'OK' }
+  const ok = { current_volume: 500, capacity_observed: 520, ppvt_actual_date: '2026-12-10', quality_status: 'OK' }
+  // Counter Measure Verification opened round 2; the vendor has not given its new PPVT yet: still the round-1 NG.
+  const cmv = { scope: 'MSIL scope', vendor_ppvt: [ng, {}], msil_ppvt: [{}], msil_requirement: [{ requirement: 'Counter Measure Verification' }, {}] }
+  assert.equal(c(cmv).latest_overall, 'Capacity NG')
+  // Vendor scope, Re-PPVT round 2 still empty: the NG too.
+  assert.equal(c({ scope: 'Vendor scope', vendor_ppvt: [ng, {}], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }).latest_overall, 'Capacity NG')
+  // MSIL found NG in round 1, round 2 empty: MSIL's NG.
+  assert.equal(c({ scope: 'MSIL scope', vendor_ppvt: [ok, {}], msil_ppvt: [{ round_no: 1, ...ok, quality_status: 'NG' }, {}], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }).latest_overall, 'Quality NG')
+  // As soon as the vendor judges round 2, its status (OK after Counter Measure Verification).
+  assert.equal(c({ ...cmv, vendor_ppvt: [ng, ok] }).latest_overall, 'OK')
+  // Nothing judged at all: blank (no chip).
+  assert.equal(c({ scope: 'MSIL scope', vendor_ppvt: [{}], msil_requirement: [{}] }).latest_overall ?? '', '')
+  // The engine's "last value given".
+  const { evaluateCalculatedFields: ev } = await import('../src/engine')
+  const lastDef = { ...def, fields: [{ key: 'pick', label: 'Pick', type: 'text', enteredBy: 'System', source: 'calculated', calc: { rules: [], else: { kind: 'aggregate', fn: 'last', sources: [{ table: 't', column: 's' }, { table: 'u', column: 's' }] } } }] } as unknown as ActivityDefinition
+  assert.equal(ev(lastDef, { t: [{ s: 'a' }, { s: 'b' }, {}] }, part).pick, 'b')
+  assert.equal(ev(lastDef, { t: [{}], u: [{ s: 'x' }] }, part).pick, 'x')
+  // Part Category "B".
+  const { INTAKE_FIELDS } = await import('../src/mock/partIntakeFields')
+  assert.deepEqual(INTAKE_FIELDS.find((f) => f.key === 'part_category')!.options, ['A', 'AR', 'A/AR', 'B', 'G', 'F'])
+})
+t('Client, Dec 13: the report has a summary (form state, rows per status), also the first sheet of its Excel', async () => {
+  const { buildFormReport } = await import('../src/features/workspace/formReportModel')
+  const sor = act('pp-3')
+  const v = { sor_categories: [{ sor_category_name: 'Alt', total: 2, agree: 0, disagree: 2, not_applicable: 0 }], disagreed_points: [{ category: 'Alt', requirement: 'Weld spec', reason: 'x', pic_decision: 'Accept', _stage: 1 }, { category: 'Alt', requirement: 'Paint', reason: 'y' }] }
+  const m = buildFormReport(sor, v, {}, 'PIC', { partNo: 'X1', activity: sor.name, status: 'Open', formState: 'Submitted', task: 'PIC Review' }, [])
+  assert.deepEqual(m.summary.slice(0, 3), [['Current status', 'Open'], ['Form', 'Submitted'], ['Next step', 'PIC Review']])
+  const pts = m.summary.find(([k]) => k === sor.fields.find((f) => f.key === 'disagreed_points')!.label)
+  assert.ok(pts && pts[1].startsWith('2 rows'), JSON.stringify(m.summary))
 })
 t('Client #253: what is pending with the Vendor and with the PIC (the form\'s step, rows to decide / update, fields to fill, a date change)', async () => {
   const { pendencyOf, pendencyRoles } = await import('../src/engine/pendency')

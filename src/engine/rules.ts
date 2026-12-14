@@ -501,6 +501,17 @@ export function evalCalcValue(v: CalcValue, ctx: RuleCtx): any {
         return any ? total : undefined
       }
       if (v.fn === 'count') return v.sources.reduce((n, s) => n + rowsOf(s.table).filter(holds).length, 0)
+      if (v.fn === 'last') {
+        // The latest value given: the last matching row with one, source by source in the order listed.
+        for (const s of v.sources) {
+          const rows = rowsOf(s.table)
+          for (let i = rows.length - 1; i >= 0; i--) {
+            const x = rows[i]?.[s.column ?? '']
+            if (!isBlank(x) && holds(rows[i])) return x
+          }
+        }
+        return undefined
+      }
       if (v.fn === 'max') {
         // The latest date (ISO text) or the largest number in the column over the matching rows.
         let best: any

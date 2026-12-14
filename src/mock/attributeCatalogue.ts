@@ -32,7 +32,7 @@ export const ATTRIBUTE_CATALOGUE: AttributeCatalogueEntry[] = [
   // Note: "Spec Meeting Not Applicable" (Tech = N and Process = N) and "Data Update Pending" (both blank) are calculated, not fetched.
 
   // SAP
-  { system: 'sap',    key: 'sap_part_category',        label: 'Part Category',              type: 'dropdown', options: ['A', 'AR', 'A/AR', 'G', 'F'] },
+  { system: 'sap',    key: 'sap_part_category',        label: 'Part Category',              type: 'dropdown', options: ['A', 'AR', 'A/AR', 'B', 'G', 'F'] },
   { system: 'sap',    key: 'sap_monitoring_required_reason', label: 'Monitoring Required Reason', type: 'dropdown', options: ['New Part', 'ECN Part'] },
   { system: 'sap',    key: 'sap_spec_meeting_status',  label: 'SAP Spec Meeting Status',    type: 'dropdown', options: ['Not Initiated', 'Initiated', 'Pending For Approval', 'Approved'] },
   { system: 'sap',    key: 'sap_actual_start_date',    label: 'Actual Start Date',          type: 'date'    },

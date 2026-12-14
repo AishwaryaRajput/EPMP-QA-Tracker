@@ -245,7 +245,7 @@ OVERRIDES2 = [
     ('Pilot/SOP', 'Vendor PPVT details', '=Capacity NG Countermeasure Category', dict(t='text')),
     ('Pilot/SOP', 'Vendor PPVT details', '=Quality NG Concern Category', dict(t='text')),
     ('Pilot/SOP', 'Vendor PPVT details', '=Broad Quality Countermeasure Category', dict(t='text')),
-    ('Pilot/SOP', 'SOP Readiness', '=Part category', dict(o=['A', 'AR', 'A/AR', 'G', 'F'])),
+    ('Pilot/SOP', 'SOP Readiness', '=Part category', dict(o=['A', 'AR', 'A/AR', 'B', 'G', 'F'])),
     ('Pilot/SOP', 'SOP Readiness', '~Shelf Life Details', dict(t='longText')),
     ('Pilot/SOP', 'SOP Readiness', '~Non-usable Parts Disposal', dict(t='longText')),
     ('Pilot/SOP', 'SOP Readiness', '~Tool Readiness Remarks', dict(t='longText')),

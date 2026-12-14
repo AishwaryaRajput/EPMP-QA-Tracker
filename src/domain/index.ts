@@ -366,8 +366,10 @@ export type CalcValue =
    *  - count:   the number of rows (of each listed table) where `where` holds (a row rule; absent = every row)
    *  - countBy: "A 2 · B 1" — rows per value of `column`, over the listed tables (blank values skipped)
    *  - max:     the latest date / largest number in `column` over the rows (e.g. the latest correction timeline)
+   *  - last:    the latest value given in `column` (the last matching row with one); the sources are tried in order,
+   *             the first that has one wins (client, Dec 13: a round still waiting for its judgment keeps the last status)
    */
-  | { kind: 'aggregate'; fn: 'sum' | 'count' | 'countBy' | 'max'; sources: { table: string; column?: string }[]; where?: ConditionNode }
+  | { kind: 'aggregate'; fn: 'sum' | 'count' | 'countBy' | 'max' | 'last'; sources: { table: string; column?: string }[]; where?: ConditionNode }
 
 /** C2: ordered IF / THEN table. The first matching row wins; `else` is used when none match (default: blank). */
 export interface CalcSpec {

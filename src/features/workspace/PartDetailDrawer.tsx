@@ -1689,8 +1689,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                   </span>
                 )
               })()}
-              {/* Client #250: at risk — the activity has not started by its planned start. */}
-              {startDelay > 0 && <span className="inline-flex flex-none items-center rounded-md border border-[#fdba74] bg-[#fff7ed] px-2 py-0.5 text-[10.5px] font-semibold text-[#9a3412]" data-testid="at-risk-chip">At risk</span>}
+              {/* (Client #250: at risk is in the status strip, with its reason: client, Dec 13.) */}
             </h2>
             <div className="flex flex-shrink-0 items-center gap-2">
               <PersonaSwitcher />
@@ -1752,6 +1751,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               the "Pending with" box (#253), the Task chip and the "awaiting your decision" banners. */}
           <StatusHeader model={statusNow} viewer={currentPersona} nameOf={statusName} steps={statusSteps} today={APP_TODAY}
             onGoToMine={statusNow.tone === 'yours' && !following ? goToFirstNeedsYou : undefined} showPending={activity.pendencyBox !== false}
+            risk={startDelay > 0 && !isNa && entryState !== 'Approved' ? `start delayed by ${startDelay} day${startDelay === 1 ? '' : 's'} (planned ${showDate(dates.status === 'resolved' ? dates.start : '')})` : undefined}
             // Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides.
             // Client, Dec 13 (space): in the status row, not on a line of its own.
             aside={(
@@ -1910,11 +1910,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               return r ? { r, name: a.name } : undefined
             }).find(Boolean)
             const risk = mine ? { r: mine, name: '' } : up
-            if (!risk && startDelay > 0) return (
-              <div className="mb-3 rounded-lg border border-[#fdba74] bg-[#fff7ed] px-3 py-2 text-xs font-semibold text-[#9a3412]" data-testid="start-delay-banner">
-                At risk: activity start delayed by {startDelay} day{startDelay === 1 ? '' : 's'} (planned start {showDate(dates.status === 'resolved' ? dates.start : '')}).
-              </div>
-            )
+            // (A start delay alone is in the status strip: client, Dec 13.)
             if (!risk) return null
             return (
               <div className="mb-3 rounded-lg border border-[#fdba74] bg-[#fff7ed] px-3 py-2 text-xs text-[#9a3412]" data-testid="at-risk-banner">

@@ -589,7 +589,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
     id: "sop-14", name: "Part updation in CPM portal", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
       {"k":"applicability","l":"Applicability","t":"yesNo","by":"PIC"},
-      {"k":"part_category","l":"Part Category","t":"dropdown","o":["A","AR","A/AR","G","F"],"by":"System","src":"sap"},
+      {"k":"part_category","l":"Part Category","t":"dropdown","o":["A","AR","A/AR","B","G","F"],"by":"System","src":"sap"},
       {"k":"attributes","l":"Attributes","t":"number","by":"PIC"},
       {"k":"variables","l":"Variables","t":"number","by":"PIC"}
     ]
@@ -642,7 +642,7 @@ export const EPMP_ACTIVITIES: EpmpActivitySpec[] = [
   {
     id: "sop-17", name: "SOP Readiness Confirmation from Supplier", trial: "SOP", milestone: "SOP", scope: "Both",
     fields: [
-      {"k":"part_category","l":"Part category","t":"dropdown","o":["A","AR","A/AR","G","F"],"by":"System","src":"sap"},
+      {"k":"part_category","l":"Part category","t":"dropdown","o":["A","AR","A/AR","B","G","F"],"by":"System","src":"sap"},
       {"k":"mail_status","l":"Mail status","t":"dropdown","o":["Mail sent","Pending","Reply received"],"by":"PIC","src":"dropdown"},
       {"k":"ppvt","l":"PPVT","t":"dropdown","o":["Closed","Pending"],"by":"System","src":"mapping"},
       {"k":"ppvt_target_date","l":"PPVT (Target Date)","t":"date","by":"System","src":"mapping","vendor":true},

@@ -466,9 +466,12 @@ const fields: FieldDefinition[] = [
       rules: [
         // Client #255: the latest round's status as the round sees it (an NG kept until MSIL's own PPVT confirms).
         { when: filled(F('msil_requirement.shown_status')), value: { kind: 'operand', operand: F('msil_requirement.shown_status') } },
-        { when: filled(F('msil_ppvt.overall_status')), value: { kind: 'operand', operand: F('msil_ppvt.overall_status') } }
+        { when: filled(F('msil_ppvt.overall_status')), value: { kind: 'operand', operand: F('msil_ppvt.overall_status') } },
+        { when: filled(F('vendor_ppvt.overall_status')), value: { kind: 'operand', operand: F('vendor_ppvt.overall_status') } }
       ],
-      else: { kind: 'operand', operand: F('vendor_ppvt.overall_status') }
+      // Client, Dec 13: a new round not judged yet (e.g. the vendor's Re-PPVT or Counter Measure Verification still to
+      // come) keeps the last status given — an NG stays NG until the new judgment.
+      else: { kind: 'aggregate', fn: 'last', sources: [{ table: 'msil_requirement', column: 'shown_status' }, { table: 'msil_ppvt', column: 'overall_status' }, { table: 'vendor_ppvt', column: 'overall_status' }] }
     }
   },
   // Client #254: the latest round's PPVT values on the output screen (part list, dashboards, drill-down): MSIL's PPVT

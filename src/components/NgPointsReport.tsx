@@ -138,7 +138,23 @@ export function buildNgReport(field: FieldDefinition, rows: Row[], firstInspecti
       points: rows.filter((r) => (Number(r.round) || 1) === no).map((r) => ({ no: txt(r.point_no) || 'new', obs: txt(r.obs), what: whatIn(r) }))
     }
   })
-  return { points, rounds }
+  // Client, Dec 13: the summary (on screen and the first sheet of the Excel): totals, points by status, by round.
+  const closedN = points.filter((p) => p.closureAccepted).length
+  const byStatus = new Map<string, number>()
+  for (const p of points) byStatus.set(p.status, (byStatus.get(p.status) ?? 0) + 1)
+  const pendingWith = new Map<string, number>()
+  for (const p of points) for (const w of p.pendingWith) pendingWith.set(w, (pendingWith.get(w) ?? 0) + 1)
+  const summary: [string, string][] = [
+    ['NG points', String(points.length)],
+    ['Closed (accepted by MSIL)', String(closedN)],
+    ['Open', String(points.length - closedN)],
+    ['Sent back at least once', String(points.filter((p) => p.timesSentBack > 0).length)],
+    ['Rounds so far', String(rounds.length)],
+    ...[...byStatus].map(([s, n]): [string, string] => [`Status: ${s}`, String(n)]),
+    ...[...pendingWith].map(([w, n]): [string, string] => [`Pending: ${w}`, String(n)]),
+    ...rounds.map((r): [string, string] => [`Round ${r.no} · ${r.title}`, [`${r.points.length} point${r.points.length === 1 ? '' : 's'}`, r.vendorStatus && `vendor ${r.vendorStatus}`, r.picStatus && `PIC ${r.picStatus}`].filter(Boolean).join(' · ')])
+  ]
+  return { points, rounds, summary }
 }
 
 /** The report as an Excel file: the NG points, then the rounds. */
@@ -157,6 +173,15 @@ export async function downloadNgReport(info: NgReportInfo, report: ReturnType<ty
     r.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } }
     ws.eachRow((row, n) => { if (n >= headerRow) row.alignment = { vertical: 'top', wrapText: true } })
   }
+  // Client, Dec 13: the summary first.
+  const wsum = wb.addWorksheet('Summary')
+  head(wsum)
+  wsum.addRow(['Summary', 'Value'])
+  if (info.result) wsum.addRow(['Result', info.result])
+  if (info.caseStatus) wsum.addRow(['Case', info.caseStatus])
+  for (const [k, v] of report.summary) wsum.addRow([k, v])
+  wsum.columns.forEach((c, i) => { c.width = [40, 50][i] ?? 14 })
+  style(wsum, 5)
   const ws = wb.addWorksheet('NG points')
   head(ws)
   ws.addRow(['#', 'Category', 'NG observation', 'Raised by', 'Raised in round', 'Raised on', 'Action plan', 'Revised plans / comments', 'Correction timeline', 'Revised timeline', 'Closure date', 'Closure comment', 'Closure accepted by MSIL', 'Rounds taken', 'Times sent back', 'Status', 'Pending with'])
@@ -232,6 +257,18 @@ export function NgPointsReport({ field, rows, firstInspection, reinspections, pe
           {info.mrd && <Fact label="MRD" value={day(info.mrd)} />}
         </div>
       </header>
+
+      {/* Client, Dec 13: the summary (also the first sheet of the Excel). */}
+      <section className="rounded-xl border border-[var(--color-border)] bg-white p-4" data-testid="ng-report-summary">
+        <h3 className="mb-2 text-[15px] font-semibold">Summary</h3>
+        <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+          {report.summary.map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-3 border-b border-[var(--color-border)] py-1 text-[13px]">
+              <span className="text-[var(--color-muted)]">{k}</span><span className="font-semibold">{v}</span>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* The rounds: click one for its details. */}
       <section className="rounded-xl border border-[var(--color-border)] bg-white p-4">

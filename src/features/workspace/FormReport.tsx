@@ -14,6 +14,17 @@ async function downloadFormReport(info: FormReportInfo, m: FormReportModel) {
   const { Workbook } = await import('exceljs')
   const wb = new Workbook()
   wb.creator = 'EPMP QA Tracker'
+  // Client, Dec 13: the summary first.
+  const sum = wb.addWorksheet('Summary')
+  sum.addRow([`${info.activity} · summary · ${info.partNo}${info.partName ? ` ${info.partName}` : ''}`]).font = { bold: true, size: 14 }
+  sum.addRow([])
+  for (const [k, v] of m.head.filter(([k]) => ['Part', 'Activity', 'Model', 'Vendor', 'PIC', 'MRD', 'Planned', 'Report date'].includes(k))) { const r = sum.addRow([k, v]); r.getCell(1).font = { bold: true } }
+  sum.addRow([])
+  const sh = sum.addRow(['Summary', ''])
+  sh.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+  sh.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } } })
+  for (const [k, v] of m.summary) { const r = sum.addRow([k, v]); r.getCell(1).font = { bold: true }; r.alignment = { wrapText: true, vertical: 'top' } }
+  sum.columns.forEach((c, i) => { c.width = i === 0 ? 30 : 70 })
   const ws = wb.addWorksheet('Report')
   ws.addRow([`${info.activity} · report · ${info.partNo}`]).font = { bold: true, size: 14 }
   ws.addRow([])
@@ -62,6 +73,15 @@ export function FormReport({ activity, values, states, persona, info, history, e
           {busy ? 'Preparing…' : 'Export to Excel'}
         </Button>
       </div>
+      {/* Client, Dec 13: the summary (also the first sheet of the Excel). */}
+      {m.summary.length > 0 && (
+        <section data-testid="form-report-summary">
+          <h3 className="mb-1 text-[13px] font-semibold">Summary</h3>
+          <table className="w-full border-collapse"><tbody>
+            {m.summary.map(([k, v], i) => <tr key={i}><th className={`${cell} w-64 bg-blue-50 text-left font-semibold`}>{k}</th><td className={`${cell} font-medium`}>{v}</td></tr>)}
+          </tbody></table>
+        </section>
+      )}
       <table className="w-full border-collapse"><tbody>
         {m.head.map(([k, v]) => <tr key={k}><th className={`${cell} w-40 bg-[var(--color-surface)] text-left font-semibold`}>{k}</th><td className={cell}>{v}</td></tr>)}
       </tbody></table>

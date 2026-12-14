@@ -28,7 +28,8 @@ export interface IntakeField {
 export const INTAKE_FIELDS: IntakeField[] = [
   { key: 'model', label: 'Model', source: 'Enovia', display: true, core: 'model', filter: true, primary: true, required: true },
   { key: 'qa_dept', label: 'QA Dept', source: 'Enovia', display: true, core: 'department', filter: true, primary: true },
-  { key: 'part_category', label: 'Part Category', source: 'SAP', display: true, options: ['A', 'AR', 'A/AR', 'G', 'F'], filter: true, primary: true },
+  // Client, Dec 13: "B" added.
+  { key: 'part_category', label: 'Part Category', source: 'SAP', display: true, options: ['A', 'AR', 'A/AR', 'B', 'G', 'F'], filter: true, primary: true },
   { key: 'model_variant', label: 'Model Variant', source: 'Enovia', display: true, options: ['Domestic', 'Export', 'Domestic + Export'], remarks: 'Domestic, Export, Domestic + Export', filter: true, primary: true },
   { key: 'fuel_type', label: 'Fuel Type', source: 'Enovia', display: true, options: ['Petrol', 'CNG', 'Petrol+CNG', 'EV'], remarks: 'Petrol, CNG, Petrol+CNG, EV', filter: true, primary: true },
   { key: 'qa_pic_name', label: 'QA PIC Name', source: 'SAP', display: true, core: 'pic', remarks: 'Filter shows Staff ID and Name together', filter: true, primary: true },
