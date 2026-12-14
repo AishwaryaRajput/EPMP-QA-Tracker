@@ -2,7 +2,7 @@ import { followsMainPart } from '../../engine'
 import { TrialName, trialLabelOf } from '../trialLabel'
 import { Icon as FbIcon } from '../../components/Icon'
 import { usePicViewMatch, PicViewSelect, PicViewProvider } from './picView'
-import { EMPTY_PART_FILTER_SEL, PartFilterBar, matchPartFilters, type PartFilterSel } from '../partFilterBar'
+import { PART_ATTR_FIELDS } from '../partAttrFilters'
 import { useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -80,8 +80,8 @@ function MyWorkGridPageInner() {
   const excelInput = useRef<HTMLInputElement>(null)
   const [sectionFilter, setSectionFilter] = useState(searchParams.get('section') ?? 'All')
   const [modelFilter, setModelFilter] = useState('All')
-  // Client, Dec 14: the eight part filters of every input screen (the grid is for one trial).
-  const [pf, setPf] = useState<PartFilterSel>(EMPTY_PART_FILTER_SEL)
+  const [vendorFilter, setVendorFilter] = useState('All')
+  const [attrFilters, setAttrFilters] = useState<Record<string, string>>({}) // Part Category / Fuel Type
   const [hideLocked, setHideLocked] = useState(false)
   const [fillKey, setFillKey] = useState('')
   const [fillValue, setFillValue] = useState<any>('')
@@ -119,17 +119,18 @@ function MyWorkGridPageInner() {
 
   const sections = useMemo(() => Array.from(new Set(instances.map((i) => i.row.section))).sort(), [instances])
   const modelOptions = useMemo(() => Array.from(new Set(instances.map((i) => i.part.model))).sort(), [instances])
-  const gridParts = useMemo(() => [...new Map(instances.map((i) => [i.part.partNo, i.part])).values()], [instances])
+  const vendorOptions = useMemo(() => Array.from(new Set(instances.map((i) => i.part.vendorName))).sort(), [instances])
   const shown = useMemo(
     () =>
       rowModels.filter(
         (m) =>
           (sectionFilter === 'All' || m.inst.row.section === sectionFilter) &&
           (modelFilter === 'All' || m.inst.part.model === modelFilter) &&
-          matchPartFilters(m.inst.part, pf) &&
+          (vendorFilter === 'All' || m.inst.part.vendorName === vendorFilter) &&
+          PART_ATTR_FIELDS.every((f) => !attrFilters[f.key] || attrFilters[f.key] === 'All' || (m.inst.part.attrs?.[f.key] ?? '') === attrFilters[f.key]) &&
           !(hideLocked && m.lock)
       ),
-    [rowModels, sectionFilter, modelFilter, pf, hideLocked]
+    [rowModels, sectionFilter, modelFilter, vendorFilter, attrFilters, hideLocked]
   )
   const openShown = shown.filter((m) => !m.lock)
 
@@ -490,11 +491,38 @@ function MyWorkGridPageInner() {
             </select>
           </label>
           <label className="flex items-center gap-1.5">
+            Vendor
+            <select
+              value={vendorFilter}
+              onChange={(e) => setVendorFilter(e.target.value)}
+              className="h-8 rounded-md border border-[var(--color-border)] bg-[#f9fafb] px-2 text-[10.5px] text-[#344054]"
+            >
+              <option value="All">All vendors</option>
+              {vendorOptions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          {PART_ATTR_FIELDS.map((f) => (
+            <label key={f.key} className="flex items-center gap-1.5">
+              {f.label}
+              <select
+                value={attrFilters[f.key] ?? 'All'}
+                onChange={(e) => setAttrFilters((a) => ({ ...a, [f.key]: e.target.value }))}
+                className="h-8 rounded-md border border-[var(--color-border)] bg-[#f9fafb] px-2 text-[10.5px] text-[#344054]"
+              >
+                <option value="All">All</option>
+                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </label>
+          ))}
+          <label className="flex items-center gap-1.5">
             <input type="checkbox" checked={hideLocked} onChange={(e) => setHideLocked(e.target.checked)} />
             Hide locked rows
           </label>
         </span>
-        <PartFilterBar className="basis-full" parts={gridParts} value={pf} onChange={setPf} fixedTrial={milestoneId} />
       </div>
 
       {/* Bulk fill + actions */}

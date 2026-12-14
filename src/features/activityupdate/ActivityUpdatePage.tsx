@@ -1,5 +1,5 @@
 /**
- * Activity Update. Flow: Model(s) → Filters (vendor, part, category, fuel, Dom/Export, trial) → Part(s) → Activity.
+ * Activity Update. Flow: Model(s) → Trial → Part(s) → Activity.
  * Pick one or more models and parts at the top (and optionally a trial). The list shows the activities of those
  * parts grouped by trial, with progress; pick one and its update form opens in a drawer on the right. Whatever is entered is written
  * to every selected part of that activity (bulk update), after showing what each part already holds and asking
@@ -8,8 +8,7 @@
 import { bundledPartsOf } from '../../domain/bundling'
 import { useBundleTag, useMainPartCls } from '../bundleHooks'
 import { followsMainPart } from '../../engine'
-import { TrialName, trialLabelOf } from '../trialLabel'
-import { EMPTY_PART_FILTER_SEL, PartFilterBar, matchPartFilters, matchTrial, partFiltersActive, type PartFilterSel } from '../partFilterBar'
+import { TrialName } from '../trialLabel'
 import { toast } from '../../components/Toast'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -443,8 +442,7 @@ export function ActivityUpdatePage() {
   const workParts = useWorkParts()
   const { currentPersona: role } = usePersonaStore()
   const [fModels, setFModels] = useState<string[]>([])
-  // Client, Dec 14: the eight part filters (vendor, part, category, fuel, Dom/Export, trial stage) of every input screen.
-  const [pf, setPf] = useState<PartFilterSel>(EMPTY_PART_FILTER_SEL)
+  const [trial, setTrial] = useState('All')
   const [fParts, setFParts] = useState<string[]>([])
 
   // ── Top filters: Model(s) → Trial → Part(s) ──
@@ -453,12 +451,7 @@ export function ActivityUpdatePage() {
     [workParts, role, partReleases, partAcks]
   )
   const modelOptions = useMemo(() => [...new Set(scoped.map((p) => p.model))].sort(), [scoped])
-  // The parts to pick from: of the chosen models (or, with no model chosen, of the filters set), within the filters.
-  const filtering = partFiltersActive(pf, ['partNo', 'trial'])
-  const partsOfModels = useMemo(
-    () => scoped.filter((p) => (fModels.length ? fModels.includes(p.model) : filtering) && matchPartFilters(p, pf, ['partNo'])),
-    [scoped, fModels, filtering, pf]
-  )
+  const partsOfModels = useMemo(() => scoped.filter((p) => fModels.includes(p.model)), [scoped, fModels])
   const partOptions = useMemo(
     () => partsOfModels.map((p) => ({ value: p.partNo, label: `${p.partNo}: ${p.partName} (${p.model})` })).sort((a, b) => a.label.localeCompare(b.label)),
     [partsOfModels]
@@ -470,8 +463,9 @@ export function ActivityUpdatePage() {
     return getFilteredData(entries, activities, scoped.filter((p) => sel.has(p.partNo)), templateRows, models, { ...ALL }, 'overview', DEMO_TODAY)
       .filter((i) => !i.notApplicable && !followsMainPart(i)) // bundled parts follow their main part
   }, [entries, activities, scoped, templateRows, models, selectedParts])
-  const instances = useMemo(() => allOfParts.filter((i) => matchTrial(i.row.milestoneId, pf)), [allOfParts, pf])
-  const trialsShown = pf.trial.length ? milestones.map((m) => m.id).filter((id) => pf.trial.includes(id)) : undefined
+  const msOrder = (id: string) => { const k = milestones.findIndex((m) => m.id === id); return k < 0 ? 99 : k }
+  const trialOptions = [...new Set(allOfParts.map((i) => i.row.milestoneId))].sort((a, b) => msOrder(a) - msOrder(b))
+  const instances = useMemo(() => allOfParts.filter((i) => trial === 'All' || i.row.milestoneId === trial), [allOfParts, trial])
 
   if (!hasMyWork(role)) {
     return (
@@ -482,19 +476,23 @@ export function ActivityUpdatePage() {
     )
   }
 
-  const crumbs = [fModels.length ? fModels.join(', ') : 'Model', pf.trial.length ? pf.trial.map(trialLabelOf).join(', ') : 'All trials', 'Activity']
+  const crumbs = [fModels.length ? fModels.join(', ') : 'Model', trial === 'All' ? 'All trials' : trial, 'Activity']
   return (
     <div className="pb-6">
       <PageHeader title="Activity Update" section="Parts Data Entry" />
       <section className="epmp-card mb-3 flex flex-wrap items-center gap-2 px-3 py-2.5">
         <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">1 · Model</span>
         <MultiSelect label="Model" options={modelOptions.map((m) => ({ value: m }))} selected={fModels} onChange={setFModels} />
-        <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">2 · Filters</span>
-        <PartFilterBar parts={scoped} value={pf} onChange={setPf} hide={['partNo']} />
+        <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">2 · Trial</span>
+        <select value={trial} onChange={(e) => setTrial(e.target.value)} aria-label="Trial" disabled={selectedParts.length === 0}
+          className="h-9 rounded-lg border border-[var(--color-border)] px-2.5 text-[11.5px] text-[#344054]">
+          <option value="All">All trials</option>
+          {trialOptions.map((t) => <option key={t} value={t}>{milestones.find((m) => m.id === t)?.label ?? t}</option>)}
+        </select>
         <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">3 · Part</span>
-        {fModels.length === 0 && !filtering
-          ? <span className="text-[11.5px] text-[var(--color-muted)]">Choose model(s) or a filter first</span>
-          : <MultiSelect label="Part number" options={partOptions} selected={selectedParts} onChange={setFParts} />}
+        {fModels.length === 0
+          ? <span className="text-[11.5px] text-[var(--color-muted)]">Choose model(s) first</span>
+          : <MultiSelect label="Part" options={partOptions} selected={selectedParts} onChange={setFParts} />}
         <span className="ml-auto text-[10.5px] text-[var(--color-muted)]">{selectedParts.length} part{selectedParts.length === 1 ? '' : 's'} selected</span>
       </section>
       <nav className="mb-3 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[#475467]" aria-label="Selection">
@@ -511,7 +509,7 @@ export function ActivityUpdatePage() {
           Select one or more <strong>models</strong>, then the <strong>parts</strong> to update. Pick several to update them together.
         </div>
       ) : (
-        <ActivityUpdatePanel instances={instances} partCount={selectedParts.length} trials={trialsShown} />
+        <ActivityUpdatePanel instances={instances} partCount={selectedParts.length} trials={trial === 'All' ? undefined : [trial]} />
       )}
     </div>
   )

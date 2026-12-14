@@ -28,7 +28,6 @@ import { EMPTY_FILTERS } from '../dashboard/drill'
 import { MultiSelect } from '../intake/MultiSelect'
 import { DEMO_TODAY, fmtDate, partInScope } from '../scope'
 import { trialLabelOf } from '../trialLabel'
-import { EMPTY_PART_FILTER_SEL, PartFilterBar, matchPartFilters, matchTrial, partFiltersActive, type PartFilterSel } from '../partFilterBar'
 import { PLAN_SLA_DAYS, usePlanningSla } from './planningSla'
 import { PlanVsActual } from './PlanVsActual'
 import type { PartSla } from './planningSla'
@@ -54,20 +53,21 @@ export function VendorPlanningPage() {
   const [params] = useSearchParams()
   const [fParts, setFParts] = useState<string[]>(() => (params.get('parts') ?? '').split(',').filter(Boolean))
   const [fModels, setFModels] = useState<string[]>([])
-  // Client, Dec 14: the eight part filters of every input screen (the part picker below is the Part number one).
-  const [pf, setPf] = useState<PartFilterSel>(EMPTY_PART_FILTER_SEL)
+  const [fVendors, setFVendors] = useState<string[]>([]) // vendor codes
+  const [trial, setTrial] = useState('All')
   const [view, setView] = useState<'table' | 'gantt' | 'timeline' | 'status'>('table')
   const modelOptions = [...new Set(scoped.map((p) => p.model))].sort().map((value) => ({ value }))
-  const filtering = partFiltersActive(pf, ['partNo', 'trial'])
-  const inFilters = (p: (typeof scoped)[number]) => (fModels.length === 0 || fModels.includes(p.model)) && matchPartFilters(p, pf, ['partNo'])
+  const vendorOptions = [...new Map(scoped.filter((p) => p.vendorCode).map((p) => [p.vendorCode, p.vendorName])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1])).map(([value, name]) => ({ value, label: `${value}: ${name}` }))
+  const inFilters = (p: { model: string; vendorCode: string }) => (fModels.length === 0 || fModels.includes(p.model)) && (fVendors.length === 0 || fVendors.includes(p.vendorCode))
   const partOptions = scoped
     .filter(inFilters)
     .map((p) => ({ value: p.partNo, label: `${p.partNo}: ${p.partName} (${p.model})` }))
     .sort((a, b) => a.label.localeCompare(b.label))
-  // Picked parts (within the Model and part filters). A filter set without parts picked brings every part it matches.
+  // Picked parts (within the Model / Vendor filters). A vendor picked without parts brings all of its parts.
   const chosen = fParts.length
     ? fParts.filter((n) => scoped.some((p) => p.partNo === n && inFilters(p)))
-    : filtering ? scoped.filter(inFilters).map((p) => p.partNo) : []
+    : fVendors.length ? scoped.filter(inFilters).map((p) => p.partNo) : []
 
   // The vendor's activities for the chosen parts (flows that start with the vendor), in trial order.
   const msOrder = (id: string) => { const k = milestones.findIndex((m) => m.id === id); return k < 0 ? 99 : k }
@@ -86,6 +86,7 @@ export function VendorPlanningPage() {
       .sort((a, b) => a.i.part.partNo.localeCompare(b.i.part.partNo) || msOrder(a.i.row.milestoneId) - msOrder(b.i.row.milestoneId) || (a.win?.end ?? '').localeCompare(b.win?.end ?? ''))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries, activities, scoped, templateRows, models, chosen.join(), milestones, isVendor])
+  const trialOptions = [...new Set(rows.map((r) => r.i.row.milestoneId))].sort((a, b) => msOrder(a) - msOrder(b))
 
   // Edits not yet submitted: date and remark per row.
   const [edit, setEdit] = useState<Record<string, { start?: string; date?: string; remark?: string }>>({})
@@ -106,7 +107,8 @@ export function VendorPlanningPage() {
   const lateBy = outBy
   // Who may type the date: the activity's owner (Admin: any).
   const editable = (r: (typeof rows)[number]) => role === 'Admin' || (r.owner === 'Vendor' ? isVendor : role === 'PIC' || role === 'SIC')
-  const shown = rows.filter((r) => matchTrial(r.i.row.milestoneId, pf))
+  const shown = rows.filter((r) =>
+    trial === 'All' || r.i.row.milestoneId === trial)
   const dirty = rows.filter((r) => {
     const e = edit[key(r.i)]
     return e && ((e.date !== undefined && e.date !== (r.plan?.current.date ?? '')) || (e.start !== undefined && e.start !== (r.plan?.current.start ?? '')) || (e.remark !== undefined && e.remark !== (r.plan?.current.remark ?? '')))
@@ -181,17 +183,30 @@ export function VendorPlanningPage() {
     toast(n ? `Plan submitted: ${n} activit${n === 1 ? 'y' : 'ies'} planned.${out ? ` ${out} outside the planned window ${out === 1 ? 'goes' : 'go'} to the PIC for approval; the rest stand.` : ''}` : 'Nothing changed.')
   }
 
+  const sel = 'h-9 rounded-lg border border-[var(--color-border)] bg-[#f9fafb] px-2.5 text-[11.5px] text-[#344054]'
   return (
     <div className="pb-6">
       <PageHeader title="Vendor Planning" section="Parts Data Entry" />
       <section className="epmp-card mb-3 flex flex-wrap items-center gap-2 px-3 py-2.5">
         <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Model</span>
         <MultiSelect label="Model" options={modelOptions} selected={fModels} onChange={setFModels} />
-        {/* The vendor sees only its own parts: no vendor filters for it. */}
-        <PartFilterBar parts={scoped} value={pf} onChange={setPf} hide={isVendor ? ['partNo', 'vendorCode', 'vendorName'] : ['partNo']} />
+        {!isVendor && (
+          <>
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Vendor</span>
+            <MultiSelect label="Vendor" options={vendorOptions} selected={fVendors} onChange={setFVendors} />
+          </>
+        )}
         <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Parts</span>
-        <MultiSelect label="Part number" options={partOptions} selected={fParts.length ? chosen : []} onChange={setFParts} />
-        {filtering && fParts.length === 0 && chosen.length > 0 && <span className="text-[10.5px] text-[var(--color-muted)]">all parts matching the filters</span>}
+        <MultiSelect label="Part" options={partOptions} selected={fParts.length ? chosen : []} onChange={setFParts} />
+        {fVendors.length > 0 && fParts.length === 0 && chosen.length > 0 && <span className="text-[10.5px] text-[var(--color-muted)]">all parts of the vendor{fVendors.length === 1 ? '' : 's'}</span>}
+        {rows.length > 0 && (
+          <>
+            <select value={trial} onChange={(e) => setTrial(e.target.value)} aria-label="Trial" className={sel}>
+              <option value="All">All trials</option>
+              {trialOptions.map((t) => <option key={t} value={t}>{trialLabelOf(t)}</option>)}
+            </select>
+          </>
+        )}
         <span className="ml-auto text-[10.5px] text-[var(--color-muted)]">{chosen.length} part{chosen.length === 1 ? '' : 's'} selected{isVendor ? ` · ${scoped.length} released to you` : ''}</span>
       </section>
 

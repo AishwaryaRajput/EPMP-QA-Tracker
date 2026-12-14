@@ -129,7 +129,7 @@ export function CompactFilterBar(f: FilterBarProps) {
         <MultiSelect label="Dept" options={plain(f.deptOptions)} selected={f.dept} onChange={f.setDept} />
         <MultiSelect label="Vendor" options={f.vendorOptions} selected={f.vendorCode} onChange={f.setVendorCode} />
         <PartAttrFilters value={f.attrs} onChange={f.setAttrs} />
-        <MultiSelect label="Dom/Export" options={MARKETS.map((m) => ({ value: m }))} selected={f.market} onChange={f.setMarket} />
+        <MultiSelect label="Market" options={MARKETS.map((m) => ({ value: m }))} selected={f.market} onChange={f.setMarket} />
       </div>
       <MoreFilters
         open={more} onClose={() => setMore(false)}
