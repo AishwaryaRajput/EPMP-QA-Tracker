@@ -101,7 +101,9 @@ const trial = buildStage({ prefix: 'tool_trial', label: 'Tool Trial', kind: 'sin
  * told of each date entered; a change to a date already sent needs a reason.
  */
 const STAGED_DATE_NOTIFY = { roles: ['PIC' as const], requireReason: true, onEntry: true, reasonOnceSent: true }
-const staged = (s: PpFieldSpec): PpFieldSpec => (s.t === 'date' && s.by === 'Vendor' ? { ...s, alwaysEditable: true, notify: STAGED_DATE_NOTIFY } : s)
+const staged = (s: PpFieldSpec): PpFieldSpec => (s.t === 'date' && s.by === 'Vendor' ? { ...s, alwaysEditable: true, notify: STAGED_DATE_NOTIFY }
+  // A step's delay remark follows its dates: a date changed after the form was sent can be explained (it opens only when late).
+  : s.by === 'Vendor' && s.k.endsWith('_delay_remark') ? { ...s, alwaysEditable: true } : s)
 function gateChain(specs: PpFieldSpec[], chain: [actual: string, planned: string][]): PpFieldSpec[] {
   return specs.map((s) => {
     const i = chain.findIndex(([a]) => a === s.k)
@@ -629,6 +631,19 @@ export const PP9_CONFIG: PpActivityConfig = {
     // Client, Dec 9: the part's OTOP is at risk too.
     downstream: ['pp-11', 'mpp-1']
   },
+  // Client: the OT dates as one table, event by event (go-ahead → tool cutting → assembly → trial → OT). Same fields,
+  // same rules; one-date events sit under Planned end / Actual end. The OT row shows the OT check (entered below).
+  fieldGrid: [{
+    id: 'ot-dates', title: 'OT dates by event',
+    columns: ['Planned start', 'Planned end', 'Actual start', 'Actual end', 'Status', 'Delay remark'],
+    rows: [
+      { label: 'Tool go-ahead (MSIL)', cells: [null, 'msil_tool_go_ahead_date', null, null, 'applicability_of_msil_tool_go_ahead', 'tool_go_ahead_remark'] },
+      { label: 'Tool cutting', cells: ['tool_cutting_planned_start_date', 'tool_cutting_planned_end_date', 'tool_cutting_actual_start_date', 'tool_cutting_actual_end_date', 'tool_cutting_status', 'tool_cutting_delay_remark'] },
+      { label: 'Tool assembly', cells: ['tool_assembly_planned_start_date', 'tool_assembly_planned_end_date', 'tool_assembly_actual_start_date', 'tool_assembly_actual_end_date', 'tool_assembly_status', 'tool_assembly_delay_remark'] },
+      { label: 'Tool trial', cells: [null, 'tool_trial_planned_date', null, 'tool_trial_actual_date', 'tool_trial_status', 'tool_trial_delay_remark'] },
+      { label: 'OT', cells: [null, 'ot_planned_date', null, 'actual_ot_date', 'ot_status', null], note: 'Actual OT date: entered in the OT check below' }
+    ]
+  }],
   // OT status has its own Delay reason field, so the generic "Reason for delay" pop-up is off.
   delayPopup: false,
   parameters: [
