@@ -23,6 +23,7 @@ import { SOR_ADHERENCE } from '../src/mock/sorAdherence'
 import { SORA_SHOWCASE, SOR_CONF_SHOWCASE } from '../src/mock/sorAdherenceShowcase'
 import { diffEntry, historyFor, foldSave } from '../src/engine/changeLog'
 import { pulledTableRows, rowsFromCount as rowsFromCount2, evaluateValidationRules as evalRules2, evaluateAll as evalAll2, rowRuleFor as rowRule2, ruleExtra as ruleExtra2, columnVisible as colVis2 } from '../src/engine'
+import { buildUsage } from '../src/mock/usage'
 
 let pass = 0
 let fail = 0
@@ -3409,4 +3410,12 @@ t('OT status: the dates are one table, a row per event (go-ahead → OT); every 
     assert.equal(f.alwaysEditable, true, s)
     assert.ok((f.rules ?? []).some((r) => r.action === 'makeMandatory'), `${s}: required when late`)
   }
+})
+
+section('Usage Report (client, Dec 16)')
+t('Usage Report: MSIL departments are the sections NP1–NP6, each with users', () => {
+  const u = buildUsage('2026-12-16', [{ code: 'V1001', name: 'Minda Industries' }])
+  const depts = new Set(u.users.filter((x) => x.kind === 'MSIL').map((x) => x.dept))
+  assert.deepEqual([...depts].sort(), ['NP1', 'NP2', 'NP3', 'NP4', 'NP5', 'NP6'])
+  assert.equal(u.users.find((x) => x.name === 'Rahul Verma')!.dept, 'NP1')
 })
