@@ -1158,8 +1158,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   // the re-inspection strip of each round, though the PIC fills nothing in it).
   for (const f of visibleFields) if (!mineKeys.has(f.key) && [f.showUnderGroupsOf, f.showUnderGroupsOfElse].some((h) => !!h && mineKeys.has(h))) mineKeys.add(f.key)
   const canFilterMine = !!currentPersona && !isNa && mineKeys.size < visibleFields.length
-  // Reference links (e.g. the SAP lessons-learnt records) stay with "Fields I fill": they help fill the form.
-  const formShownFields = myFieldsOnly && canFilterMine ? visibleFields.filter((f) => mineKeys.has(f.key) || !!f.sapView) : visibleFields
+  // Reference links (e.g. the SAP lessons-learnt records) stay with "Fields I fill": they help fill the form. So does a
+  // dates table (ActivityDefinition.fieldGrid, e.g. OT's dates by event): the PIC checks the vendor's dates there.
+  const inGrid = (f: FieldDefinition) => (activity.fieldGrid ?? []).some((g) => g.rows.some((r) => r.cells.includes(f.key)))
+  const formShownFields = myFieldsOnly && canFilterMine ? visibleFields.filter((f) => mineKeys.has(f.key) || !!f.sapView || inGrid(f)) : visibleFields
 
   if (!part) {
     return (
