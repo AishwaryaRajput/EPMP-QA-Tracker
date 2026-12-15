@@ -16,7 +16,10 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 211
+export const STORE_VERSION = 212
+// v212: client, Dec 16 — RYG per activity from its configuration (duration / single-day / quality, worst wins, the reasons
+// on click) and finish-to-start dependencies per trial for the cascading risk (OT → Part inspection in PP; OTOP → SOR
+// adherence, Part inspection, Process audit, Homologation in MPP; OTOP → Part inspection, PPVT in SOP)
 // v211: client, Dec 13 — the PIC's inspection dates are typed by the PIC and owed before it sends the form on (Part
 // inspection first inspection, OT and OTOP verification dates, Process audit actual date; a draft save goes without
 // them); each point the PIC checks has its "PIC closed on" date (editable, kept) and an optional closure comment

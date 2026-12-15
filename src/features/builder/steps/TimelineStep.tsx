@@ -4,6 +4,7 @@ import type { BuilderDraft, TechnicalCategory, TimelineTemplateEntry, TimelineOf
 import { TECHNICAL_CATEGORIES } from '../../../domain/timelineCatalog'
 import { dateOptions } from '../../../domain/wbsTree'
 import { useQAStore } from '../../../store/qaStore'
+import { Editor, useSettingsCtx } from '../settings/SettingsPanel'
 
 interface Props {
   draft: BuilderDraft
@@ -58,6 +59,7 @@ export function TimelineStep({ draft, onChange }: Props) {
           This activity isn’t under a milestone in an archetype’s WBS, so it has no planned dates to link to.
           {arc && <> Place it under a milestone in <Link to={`/governance/${arc.id}`} className="font-semibold text-[var(--color-accent)] hover:underline">{arc.name}</Link>.</>}
         </p>
+        <DependenciesAndRyg draft={draft} onChange={onChange} />
       </div>
     )
   }
@@ -146,6 +148,39 @@ export function TimelineStep({ draft, onChange }: Props) {
           </table>
         </div>
       )}
+      <DependenciesAndRyg draft={draft} onChange={onChange} />
     </div>
+  )
+}
+
+/**
+ * Client, Dec 16: the activity's finish-to-start dependencies (per trial, with a lag) — a predecessor running late
+ * puts this activity at risk — and how its RYG is worked out (duration / single-day / quality, worst wins).
+ */
+function DependenciesAndRyg({ draft, onChange }: Props) {
+  const ctx = useSettingsCtx(draft.fields, draft.parameters)
+  const box = 'rounded-lg border border-[var(--color-border)] bg-white p-4'
+  const head = 'mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]'
+  return (
+    <>
+      <div className={box} data-builder-dependencies>
+        <span className={head}>Depends on (finish to start)</span>
+        <p className="mb-2 text-[11px] text-[var(--color-muted)]">
+          This activity starts once each activity below has finished (plus the lag), for the trials given. When one of them runs late
+          for a part, this activity is at risk for that part: its RYG is at least Yellow, with the reason.
+        </p>
+        <Editor kind={{ t: 'objs', schema: 'dependency' }} value={draft.dependsOn ?? []} label="Depends on" ctx={{ ...ctx, activities: ctx.activities.filter((a) => a.id !== draft.sourceId) }}
+          onChange={(v) => onChange({ dependsOn: Array.isArray(v) && v.length ? v : undefined })} />
+      </div>
+      <div className={box} data-builder-ryg>
+        <span className={head}>RYG logic</span>
+        <p className="mb-2 text-[11px] text-[var(--color-muted)]">
+          Every logic set here applies; the RYG shown is the worst of them, and clicking it lists every reason. None set: a single-day
+          activity, done the day the form is closed.
+        </p>
+        <Editor kind={{ t: 'obj', schema: 'ryg' }} value={draft.ryg ?? {}} label="RYG logic" ctx={ctx}
+          onChange={(v) => onChange({ ryg: v && Object.keys(v).length ? v : undefined })} />
+      </div>
+    </>
   )
 }

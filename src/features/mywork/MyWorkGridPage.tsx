@@ -6,7 +6,8 @@ import { PART_ATTR_FIELDS } from '../partAttrFilters'
 import { useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { PageHeader, Card, Button, StatusPill, RygDot, Modal } from '../../components'
+import { PageHeader, Card, Button, StatusPill, Modal } from '../../components'
+import { RygButton } from '../../components/RygButton'
 import type { StatusValue } from '../../components/StatusPill'
 import { useQAStore } from '../../store/qaStore'
 import { useWorkParts } from '../../hooks/useWorkParts'
@@ -722,7 +723,7 @@ function MyWorkGridPageInner() {
                   <td className={`${tdCls} whitespace-nowrap`}>{inst.row.section}</td>
                   <td className={`${tdCls} whitespace-nowrap`}>
                     <span className="inline-flex items-center gap-1.5">
-                      <RygDot status={inst.notApplicable ? 'na' : toRygStatus(inst.ryg)} />
+                      <RygButton status={inst.notApplicable ? 'na' : toRygStatus(inst.ryg)} reasons={inst.notApplicable ? undefined : inst.rygReasons} title={`${inst.activity.name} · ${inst.part.partNo}`} />
                       {inst.dates.status === 'resolved' ? fmtDate(inst.dates.end) : 'Awaiting MRD'}
                     </span>
                   </td>
@@ -953,6 +954,7 @@ function MyWorkGridPageInner() {
       />
       {drawerFor && (
         <PartDetailDrawer
+          key={`${drawerFor.row.id}|${drawerFor.part.partNo}`}
           activity={drawerFor.activity}
           row={drawerFor.row}
           partNo={drawerFor.part.partNo}

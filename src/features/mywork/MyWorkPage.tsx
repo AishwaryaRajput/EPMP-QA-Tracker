@@ -427,6 +427,7 @@ function ApprovalsPanel({ filters, filterBar, inRange }: { filters: WorkFilters;
       {/* The activity form opens as a drawer over this list; closing returns here. */}
       {openRow && openActivity && openTemplateRow && (
         <PartDetailDrawer
+          key={`${openTemplateRow.id}|${openRow.partNo}`}
           activity={openActivity}
           row={openTemplateRow}
           partNo={openRow.partNo}
@@ -1329,6 +1330,7 @@ function MyWorkPageInner() {
       {/* Insights "Open form": the activity form opens over this page; closing returns to Insights. */}
       {openInstance && (
         <PartDetailDrawer
+          key={`${openInstance.row.id}|${openInstance.part.partNo}`}
           activity={openInstance.activity}
           row={openInstance.row}
           partNo={openInstance.part.partNo}

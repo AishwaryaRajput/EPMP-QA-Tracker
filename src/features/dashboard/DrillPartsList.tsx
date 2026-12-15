@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom'
 import type { ActivityDefinition } from '../../domain'
 import { getMilestoneMrd } from '../../engine'
 import type { FilteredInstance } from '../../engine'
-import { RygDot, StatusPill } from '../../components'
+import { StatusPill } from '../../components'
+import { RygButton } from '../../components/RygButton'
 import type { StatusValue } from '../../components/StatusPill'
 import { listCellTexts, listColumnFields } from '../listColumns'
 import { toRygStatus } from '../scope'
@@ -96,7 +97,7 @@ export function DrillPartsList({ instances, activity }: DrillPartsListProps) {
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      {d.notApplicable ? <span className="text-[var(--color-muted)]">—</span> : <RygDot status={toRygStatus(d.ryg)} size={10} />}
+                      {d.notApplicable ? <span className="text-[var(--color-muted)]">—</span> : <RygButton status={toRygStatus(d.ryg)} reasons={d.rygReasons} title={`${d.activity.name} · ${d.part.partNo}`} size={10} />}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       <Link to={href} className="text-[var(--color-accent)] hover:underline">Open →</Link>

@@ -305,6 +305,23 @@ h1, h2, h3, h4 { text-wrap: balance; }
 }
 :is([data-form-header], [data-form-tabs], [data-testid="summary-tab"]) { font-variant-numeric: tabular-nums; }
 
+/* ── Client, Dec 16: the activity form's text is smaller (it took too much space). Desktop only: about one step down
+   everywhere on the form, with an 11 px floor (was 12 px on the header, tabs and guide). The phone scale below stays. */
+@media (min-width: 641px) {
+  [data-form-panel] { font-size: 13px; }
+  [data-form-panel] :is(.text-\[9px\], .text-\[9\.5px\]) { font-size: 10px; line-height: 1.35; }
+  [data-form-panel] :is(.text-\[10px\], .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\], .text-xs) { font-size: 11px; line-height: 1.4; }
+  [data-form-panel] :is(.text-\[12px\], .text-\[12\.5px\]) { font-size: 11.5px; line-height: 1.4; }
+  [data-form-panel] :is(.text-\[13px\], .text-sm) { font-size: 12px; line-height: 1.45; }
+  [data-form-panel] :is(.text-\[14px\], .text-\[15px\], .text-base) { font-size: 13px; line-height: 1.4; }
+  [data-form-panel] :is(.text-\[16px\], .text-lg) { font-size: 14px; }
+  [data-form-panel] .text-\[18px\] { font-size: 15.5px; }
+  [data-form-panel] :is(input, select, textarea) { font-size: 12px; }
+  /* Shorter lines in the status strip and smaller step circles. */
+  [data-form-panel] [data-testid="status-pending-row"], [data-form-panel] [data-testid="status-progress-row"] { padding-top: 4px; padding-bottom: 4px; }
+  [data-form-panel] [data-testid="status-steps"] .h-6 { height: 1.15rem; width: 1.15rem; }
+}
+
 /* ── Mobile type scale, spacing and touch sizes (≤640 px) ────────────────────
    Desktop uses 9–11 px micro text. On phones the scale is lifted and kept in distinct steps:
    meta 12 · secondary 13 · body-small 14 · body 15 · card title 17 · section 19 · page title 24.

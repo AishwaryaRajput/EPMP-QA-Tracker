@@ -110,6 +110,10 @@ export interface PpActivityConfig {
   validationRules?: ValidationRule[]
   /** Cascading delay steps and downstream activities (ActivityDefinition.cascade). */
   cascade?: ActivityDefinition['cascade']
+  /** How its RYG is worked out (ActivityDefinition.ryg). */
+  ryg?: ActivityDefinition['ryg']
+  /** Finish-to-start dependencies (ActivityDefinition.dependsOn). */
+  dependsOn?: ActivityDefinition['dependsOn']
   /** The status shown at the top of the page (ActivityDefinition.headline). */
   headline?: ActivityDefinition['headline']
   /** Client #242: planned dates follow the vendor's approved plan (ActivityDefinition.followVendorPlan). Absent = on. */
@@ -1117,10 +1121,17 @@ export const PP_FIELD_CONFIG: Record<string, PpActivityConfig> = {
     // OK, or NG with every observation's plan and closure approved.
     approveWhen: eq(F('audit_case_status'), K('Closed')),
     approveHint: 'Close it once the audit is OK, or every NG observation has its plan and its closure approved.',
-    approveLabel: 'Close activity'
+    approveLabel: 'Close activity',
+    // Client, Dec 16: single-day (the audit date) with NG points (the observations); starts after OTOP (MPP).
+    ryg: {
+      singleDay: { done: ['audit_actual_date'] },
+      quality: { tables: [{ table: 'ng_observations', planned: ['target_date', 'revised_target_date'], closedOn: ['closure_date'] }] }
+    },
+    dependsOn: [{ activityId: 'mpp-1', type: 'FS', lagDays: 0, trials: ['MPP'] }]
   },
   // Homologation marking confirmation: same configuration under MPP and under SOP (camera inspection).
-  'mpp-7': HOMOLOG_CONFIG,
+  // Client, Dec 16: it starts after OTOP (MPP). (The SOP "Homologation status", sop-9, is not configured yet.)
+  'mpp-7': { ...HOMOLOG_CONFIG, dependsOn: [{ activityId: 'mpp-1', type: 'FS', lagDays: 0, trials: ['MPP'] }] },
   'sop-9': HOMOLOG_CONFIG,
   // PPVT: the whole flow lives in SOP15; SOP16 ("Vendor PPVT details") is folded into it, so it has no input form.
   'sop-15': PPVT_CONFIG,
@@ -1131,6 +1142,15 @@ export const PP_FIELD_CONFIG: Record<string, PpActivityConfig> = {
     fields: vendorSees(PP11, ['first_inspection', 'ng_rows', 'reinspection']),
     // Client #251: the current status at the top ("Part inspection NG"), Red / Green.
     headline: { field: 'inspection_status', label: 'Part inspection', bad: ['NG'], good: ['OK'] },
+    // Client, Dec 16: single-day (done when the case is closed) with NG points; after OT in PP, after OTOP in MPP and SOP.
+    ryg: {
+      singleDay: { done: ['@closed'] },
+      quality: { tables: [{ table: 'ng_rows', planned: ['date', 'pt_due'], closedOn: ['closed_on'] }] }
+    },
+    dependsOn: [
+      { activityId: 'pp-9', type: 'FS', lagDays: 0, trials: ['PP'] },
+      { activityId: 'mpp-1', type: 'FS', lagDays: 0, trials: ['MPP', 'SOP'] }
+    ],
     // Its own delay reason: the generic pop-up is off.
     delayPopup: false,
     sendBackWhen: { when: VENDOR_NEEDED, comment: 'Correction round: give the correction timeline and action plan for each NG point (add your own NG points too), then submit.' },

@@ -527,6 +527,9 @@ export const PPVT_DEMO: ActivityDefinition = {
   headline: { field: 'latest_overall', label: 'PPVT', bad: ['Both NG', 'Quality NG', 'Capacity NG'], good: ['OK'] },
   // Client #242: the vendor's approved plan dates are the planned dates.
   followVendorPlan: true,
+  // Client, Dec 16: a duration activity (first entry → closed); starts after OTOP (Pilot = SOP).
+  ryg: { duration: { actualStart: ['@firstEntry'], actualEnd: ['@closed'] } },
+  dependsOn: [{ activityId: 'mpp-1', type: 'FS', lagDays: 0, trials: ['SOP'] }],
   outsideView: { roles: ['Vendor'], reviewersAs: 'MSIL' },
   deviationFlow: ['PIC', 'SIC', 'DPM'],
   published: true,

@@ -6,6 +6,8 @@ import { subTypeMrdKey, deriveTechnicalCategory } from '../domain/timelineCatalo
 import { buildRuleCtx, evalCondition, applyCalcFields, cascadeRisk, deviationPending, deviationStage, evaluateFieldStates, raisedAnswers, RULE_TODAY, type CascadeRisk, type DeviationStage } from './rules'
 import type { RuleExtra } from './rules'
 import { reviewFields, rowWork } from './rowReview'
+import { rygDetail, expectedFinish, predecessorDelay, type PredecessorRisk, type RygReason } from './ryg'
+export * from './ryg'
 export * from './rules'
 export * from './saveRules'
 import type {
@@ -939,6 +941,58 @@ export interface FilteredInstance {
   deviationStage?: DeviationStage
   /** At risk from a cascading delay (its own late step, or an upstream activity's of the same part); not when approved. */
   atRisk?: { days: number; from: string; activity: string }
+  /** Client, Dec 16: why the RYG is what it is (every logic that applies, red first). */
+  rygReasons?: RygReason[]
+}
+
+/** The part has an instance of this template row (its technical category targets the row's sub-type, with that MRD). */
+function rowFitsPart(act: ActivityDefinition, row: TemplateRow, p: PartRecord, model: ModelRecord | undefined): boolean {
+  if (p.section !== row.section) return false
+  if (act.scope === 'NewPart' && p.type !== 'NewPart') return false
+  if (act.scope === 'ECN' && p.type !== 'ECN') return false
+  if (!row.subType) return true
+  const cat = p.technicalCategory ?? deriveTechnicalCategory(p)
+  const entryForCat = act.timelineTemplate?.find((t) => t.category === cat)
+  if (!entryForCat?.offsets.some((o) => o.milestoneId === row.milestoneId && o.subType === row.subType)) return false
+  return !!getMilestoneMrd(model, subTypeMrdKey(row.milestoneId, row.subType))
+}
+
+/**
+ * Client, Dec 16: the finish-to-start predecessors of this activity instance (ActivityDefinition.dependsOn, for the
+ * row's trial) running late for the same part: the worst delay they put on its planned start. The predecessor's row of
+ * the same trial counts first, else its first row for the part.
+ */
+export function predecessorRisk(
+  act: Pick<ActivityDefinition, 'dependsOn'>,
+  row: Pick<TemplateRow, 'milestoneId'>,
+  part: PartRecord,
+  plannedStart: string | undefined,
+  ctx: { activities: ActivityDefinition[]; entries: ActivityEntry[]; templateRows: TemplateRow[]; models: ModelRecord[] },
+  today: string
+): PredecessorRisk | undefined {
+  if (!plannedStart) return undefined
+  const deps = (act.dependsOn ?? []).filter((d) => !d.trials?.length || d.trials.includes(row.milestoneId))
+  let worst: PredecessorRisk | undefined
+  const model = ctx.models.find((m) => m.name === part.model)
+  for (const d of deps) {
+    const pred = ctx.activities.find((a) => a.id === d.activityId)
+    if (!pred || !isLiveActivity(pred)) continue
+    const rows = ctx.templateRows.filter((r) => r.activityId === pred.id && rowFitsPart(pred, r, part, model))
+      .sort((a, b) => Number(b.milestoneId === row.milestoneId) - Number(a.milestoneId === row.milestoneId))
+    const pr = rows[0]
+    if (!pr) continue
+    const entry = ctx.entries.find((e) => e.id === makeEntryId(pr.id, part.partNo))
+    if (entry?.notApplicable) continue
+    const dates = resolveTrackedDates(pr, model, entry, pred, part)
+    const extra: RuleExtra = { part: part as unknown as Record<string, any>, mrd: getMilestoneMrd(model, pr.milestoneId), today }
+    const vals = entry && !entry.feedOnly ? storedCalcValues(pred, entry.values, extra) : {}
+    const finish = expectedFinish(pred, entry && !entry.feedOnly ? entry : undefined, vals, dates, today)
+    if (!finish) continue
+    const push = pred.cascade?.steps.length ? cascadeRisk(pred, vals, true) : undefined
+    const r = predecessorDelay({ name: pred.name, finish, pushDays: push?.days, pushFrom: push?.from }, d.lagDays, plannedStart)
+    if (r && (!worst || r.days > worst.days)) worst = r
+  }
+  return worst
 }
 
 /** "Deviation pending" for one entry (cheap check first: the "Deviation raised" answer is No). */
@@ -1038,7 +1092,7 @@ export function getFilteredData(
     for (const e of entries.filter((x) => x.activityId === act.id && !x.notApplicable)) {
       const part = partByNo.get(e.partNo)
       if (!part) continue
-      const r: CascadeRisk | undefined = cascadeRisk(act, storedCalcValues(act, e.values, { part: part as unknown as Record<string, any>, today: currentDate }))
+      const r: CascadeRisk | undefined = cascadeRisk(act, storedCalcValues(act, e.values, { part: part as unknown as Record<string, any>, today: currentDate }), activities.some((a) => a.dependsOn?.some((d) => d.activityId === act.id)))
       if (!r) continue
       const info = { days: r.days, from: r.from, activity: act.name }
       for (const id of [act.id, ...(act.cascade!.downstream ?? [])]) {
@@ -1097,6 +1151,15 @@ export function getFilteredData(
       }
 
       const notApplicable = isNotApplicable(entry)
+      // Client, Dec 16: the RYG from the activity's logics (duration / single-day / quality / cascading), worst wins.
+      const mrdHere = getMilestoneMrd(model, row.milestoneId)
+      const live = entry && !entry.feedOnly ? entry : undefined
+      const pred = notApplicable || !act.dependsOn?.length ? undefined
+        : predecessorRisk(act, row, p, dates.status === 'resolved' ? dates.start : undefined, { activities, entries, templateRows, models }, currentDate)
+      const detail = notApplicable ? undefined : rygDetail({
+        def: act, entry: live, dates, today: currentDate, mrd: mrdHere, predecessor: pred,
+        values: live ? storedCalcValues(act, live.values, { part: p as unknown as Record<string, any>, mrd: mrdHere, today: currentDate }) : {}
+      })
 
       const inst: FilteredInstance = {
         row,
@@ -1106,13 +1169,14 @@ export function getFilteredData(
         entry,
         dates,
         // Not applicable takes precedence over Awaiting MRD and over the date-based RYG
-        ryg: notApplicable ? 'NA' : calculateRYG(dates, entry && !entry.feedOnly ? entry.validationState : 'Draft', currentDate),
+        ryg: notApplicable || !detail ? 'NA' : detail.ryg,
+        rygReasons: detail?.reasons,
         status: entry && !entry.feedOnly ? entry.validationState : 'NotStarted',
         notApplicable,
         bundledTo: following ? mainNo : undefined,
         deviationPending: !notApplicable && !filters.hideDeviations && entryDeviationPending(act, entry, getMilestoneMrd(model, row.milestoneId), p, currentDate),
         deviationStage: notApplicable || filters.hideDeviations ? undefined : entryDeviationStage(act, entry, getMilestoneMrd(model, row.milestoneId), p, currentDate),
-        atRisk: notApplicable || entry?.validationState === 'Approved' ? undefined : risks.get(`${p.partNo}|${act.id}`)
+        atRisk: notApplicable || entry?.validationState === 'Approved' ? undefined : risks.get(`${p.partNo}|${act.id}`) ?? (pred ? { days: pred.days, from: pred.from, activity: pred.activity } : undefined)
       }
       if (!matchesInstanceFilters(inst, filters)) continue
       result.push(inst)

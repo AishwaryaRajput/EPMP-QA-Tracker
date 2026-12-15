@@ -53,7 +53,7 @@ export type SchemaId =
   | 'sapAddTo' | 'sapMark' | 'tile' | 'pullFrom' | 'derivedSap' | 'derivedActivity' | 'derivedWhere' | 'derivedCount' | 'autoFillAuthor'
   | 'autoFillField' | 'insightResult' | 'insightNgCategory' | 'insightOnTime' | 'tag' | 'warn' | 'altLabel' | 'flow' | 'approvalStep'
   | 'sendBackWhen' | 'headline' | 'cascade' | 'cascadeStep' | 'validationRule' | 'parameter' | 'groupReview' | 'groupOnAccept' | 'groupRepeat'
-  | 'deviation' | 'raisedValues' | 'defaultWindow'
+  | 'deviation' | 'raisedValues' | 'defaultWindow' | 'ryg' | 'rygDuration' | 'rygSingle' | 'rygQuality' | 'rygTable' | 'rygLimits' | 'dependency'
 
 export interface PropSpec {
   key: string
@@ -376,6 +376,8 @@ const activity: Spec<ActivityDefinition> = {
   formReport: b('Report tab (default on)'),
   pendencyBox: b('"Pending with" box (default on)'),
   defaultWindow: obj('defaultWindow', 'Planned window (days from MRD)'),
+  ryg: { label: 'RYG logic', kind: { t: 'obj', schema: 'ryg' }, elsewhere: 'Timeline step' },
+  dependsOn: { label: 'Depends on (finish-to-start)', kind: { t: 'objs', schema: 'dependency' }, elsewhere: 'Timeline step' },
   fields: { label: 'Fields', kind: { t: 'objs', schema: 'field' }, elsewhere: 'Fields step' },
   timelineTemplate: { label: 'Timeline template', kind: { t: 'json' }, elsewhere: 'Timeline step' },
   testScenarios: { label: 'Saved test cases', kind: { t: 'json' }, elsewhere: 'Live preview' },
@@ -414,7 +416,34 @@ const deviation: Spec<DeviationTrigger> = {
 const raisedValues: Spec<NonNullable<DeviationTrigger['raisedValues']>> = { yes: tx('Yes', undefined, true), no: tx('No', undefined, true), notApplicable: tx('Not applicable') }
 const defaultWindow: Spec<NonNullable<ActivityDefinition['defaultWindow']>> = { startOffset: n('Start (days from MRD)', undefined, true), endOffset: n('End (days from MRD)', undefined, true) }
 
+const DATE_SRC = 'Field keys, or "table.column" (latest date in the column), "@firstEntry" (first save / submit), "@closed" (the day the form was closed). The first with a date counts.'
+const ryg: Spec<NonNullable<ActivityDefinition['ryg']>> = {
+  duration: obj('rygDuration', 'Duration activity (actual start and end)'),
+  singleDay: obj('rygSingle', 'Single-day activity (done within the planned window)'),
+  quality: obj('rygQuality', 'Quality (NG points closed on time and before MRD)'),
+  limits: obj('rygLimits', 'Percentages')
+}
+const rygDuration: Spec<NonNullable<NonNullable<ActivityDefinition['ryg']>['duration']>> = { actualStart: k({ t: 'texts' }, 'Actual start from', DATE_SRC, true), actualEnd: k({ t: 'texts' }, 'Actual end from', DATE_SRC, true) }
+const rygSingle: Spec<NonNullable<NonNullable<ActivityDefinition['ryg']>['singleDay']>> = { done: k({ t: 'texts' }, 'Done date from', DATE_SRC, true) }
+const rygQuality: Spec<NonNullable<NonNullable<ActivityDefinition['ryg']>['quality']>> = { tables: objs('rygTable', 'NG tables', undefined, true) }
+const rygTable: Spec<NonNullable<NonNullable<ActivityDefinition['ryg']>['quality']>['tables'][number]> = {
+  table: k({ t: 'field' }, 'NG points table', undefined, true),
+  planned: k({ t: 'texts' }, 'Planned closure date columns', 'The latest over a point\'s rows counts (e.g. a revised timeline).', true),
+  closedOn: k({ t: 'texts' }, 'Closed-on date columns', undefined, true)
+}
+const rygLimits: Spec<NonNullable<NonNullable<ActivityDefinition['ryg']>['limits']>> = {
+  startYellowPct: n('Late start: Yellow above (% of planned duration)', 'Default 10'), startRedPct: n('Late start: Red above (%)', 'Default 20'),
+  windowYellowPct: n('Window passed: Yellow above (%)', 'Default 70'), windowRedPct: n('Window passed: Red above (%)', 'Default 90')
+}
+const dependency: Spec<NonNullable<ActivityDefinition['dependsOn']>[number]> = {
+  activityId: k({ t: 'activity' }, 'Predecessor activity', undefined, true),
+  type: sel('Type', ['FS'], undefined, true, { FS: 'Finish to start' }),
+  lagDays: n('Lag (days)', undefined, true),
+  trials: k({ t: 'texts' }, 'For the trials', 'Milestone ids, e.g. PP, MPP, SOP. Blank = every trial.')
+}
+
 const SPECS = {
+  ryg, rygDuration, rygSingle, rygQuality, rygTable, rygLimits, dependency,
   activity, field, column, rowReview, stage, route, recordTo, outsideView, rowStatus, nextRow, carry, copyRule, syncRule, hostPair, dropNote, hostLatest,
   workspaceStep, groupTitles, hiddenFrom, compare, comparePair, enteredByRule, countRows, sumRows, pivotSummary, fieldRule, legacyRule, notify, override,
   overrideNotify, reasonRemark, sapView, sapAddTo, sapMark, tile, pullFrom, derivedSap, derivedActivity, derivedWhere, derivedCount, autoFillAuthor,

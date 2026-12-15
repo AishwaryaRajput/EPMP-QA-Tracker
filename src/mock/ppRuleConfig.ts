@@ -625,9 +625,13 @@ export const PP9_CONFIG: PpActivityConfig = {
       { label: 'Tool assembly end', planned: 'tool_assembly_planned_end_date', actual: 'tool_assembly_actual_end_date' },
       { label: 'Tool trial', planned: 'tool_trial_planned_date', actual: 'tool_trial_actual_date' },
       { label: 'OT', planned: 'ot_planned_date', actual: 'actual_ot_date' }
-    ],
-    // Client, Dec 9: the part's OTOP is at risk too.
-    downstream: ['pp-11', 'mpp-1']
+    ]
+    // (Client, Dec 16: what OT puts at risk comes from the finish-to-start dependencies of the later activities.)
+  },
+  // Client, Dec 16: a duration activity (tool cutting start → the OT date) with NG points (the Non-OT reasons).
+  ryg: {
+    duration: { actualStart: ['tool_cutting_actual_start_date'], actualEnd: ['actual_ot_date'] },
+    quality: { tables: [{ table: 'non_ot_rows', planned: ['target_date', 'pt_due'], closedOn: ['closed_on'] }] }
   },
   // OT status has its own Delay reason field, so the generic "Reason for delay" pop-up is off.
   delayPopup: false,
@@ -1004,6 +1008,11 @@ export const MPP1_CONFIG: PpActivityConfig = {
       { label: 'OTOP start', planned: 'otop_planned_start_date', actual: 'otop_actual_start_date' },
       { label: 'OTOP end', planned: 'otop_planned_end_date', actual: 'otop_actual_end_date' }
     ]
+  },
+  // Client, Dec 16: a duration activity (OTOP actual start → end) with NG points (the Non-OTOP reasons).
+  ryg: {
+    duration: { actualStart: ['otop_actual_start_date'], actualEnd: ['otop_actual_end_date'] },
+    quality: { tables: [{ table: 'non_otop_reasons', planned: ['revised_otop_date', 'pt_due'], closedOn: ['closed_on'] }] }
   },
   // The activity has its own delay reason.
   delayPopup: false,

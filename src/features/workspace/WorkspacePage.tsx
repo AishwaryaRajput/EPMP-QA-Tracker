@@ -9,8 +9,9 @@ import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { useQAStore } from '../../store/qaStore'
 import { useWorkParts } from '../../hooks/useWorkParts'
 import { usePersonaStore } from '../../store/personaStore'
-import { calculateRYG, resolveInstanceDates, resolveTrackedDates, completionPct, getMilestoneMrd, isWorkableByVendor, pendencyOf } from '../../engine'
+import { resolveInstanceDates, resolveTrackedDates, completionPct, getMilestoneMrd, isWorkableByVendor, pendencyOf, predecessorRisk, rygDetail, storedCalcValues, type RygDetail } from '../../engine'
 import { Button, Card, RygDot, StatusPill, ApplicabilityDialog } from '../../components'
+import { RygButton } from '../../components/RygButton'
 import type { RygStatus } from '../../components/RygDot'
 import type { StatusValue } from '../../components/StatusPill'
 import type { PartRecord } from '../../domain'
@@ -200,6 +201,23 @@ export function WorkspacePage() {
     return map
   }, [entries, id, applicableParts])
 
+  // Client, Dec 16: each part's RYG from the activity's logics, with the reasons (the dot opens them).
+  const rygByPart = useMemo(() => {
+    const map = new Map<string, RygDetail>()
+    if (!row || !activity) return map
+    for (const p of applicableParts) {
+      const dates = datesByPart.get(p.partNo)
+      if (!dates) continue
+      const entry = entryMap.get(p.partNo)
+      const live = entry && !entry.feedOnly ? entry : undefined
+      const model = modelRecords.find((m) => m.name === p.model)
+      const mrd = getMilestoneMrd(model, row.milestoneId)
+      const predecessor = activity.dependsOn?.length ? predecessorRisk(activity, row, p, dates.status === 'resolved' ? dates.start : undefined, { activities, entries, templateRows, models: modelRecords }, today) : undefined
+      map.set(p.partNo, rygDetail({ def: activity, entry: live, dates, today, mrd, predecessor, values: live ? storedCalcValues(activity, live.values, { part: p as unknown as Record<string, any>, mrd, today }) : {} }))
+    }
+    return map
+  }, [row, activity, applicableParts, datesByPart, entryMap, modelRecords, activities, entries, templateRows, today])
+
   // Filtered parts
   const mainCls = useMainPartCls()
   const bundleTag = useBundleTag()
@@ -243,15 +261,12 @@ export function WorkspacePage() {
       if (rygFilter !== 'All') {
         const entry = entryMap.get(p.partNo)
         if (entry?.notApplicable) return false // Not applicable has no RYG
-        const state = entry?.validationState ?? 'Draft'
-        const dates = datesByPart.get(p.partNo)
-        if (!dates) return false
-        const ryg = calculateRYG(dates, state, today)
-        if (ryg.toLowerCase() !== rygFilter.toLowerCase()) return false
+        const ryg = rygByPart.get(p.partNo)?.ryg
+        if (!ryg || ryg.toLowerCase() !== rygFilter.toLowerCase()) return false
       }
       return true
     })
-  }, [applicableParts, modelFilter, vendorFilter, typeFilter, partCategoryFilter, fuelTypeFilter, applicabilityFilter, statusFilter, rygFilter, entryMap, datesByPart, today, upcomingOnly, more, modelRecords, picAssignments])
+  }, [applicableParts, modelFilter, vendorFilter, typeFilter, partCategoryFilter, fuelTypeFilter, applicabilityFilter, statusFilter, rygFilter, entryMap, datesByPart, rygByPart, today, upcomingOnly, more, modelRecords, picAssignments])
 
   // RYG summary
   const rygSummary = useMemo(() => {
@@ -259,17 +274,15 @@ export function WorkspacePage() {
     for (const p of applicableParts) {
       const entry = entryMap.get(p.partNo)
       if (entry?.notApplicable) { na++; continue }
-      const state = entry?.validationState ?? 'Draft'
-      const dates = datesByPart.get(p.partNo)
-      if (!dates) continue
-      const ryg = calculateRYG(dates, state, today)
+      const ryg = rygByPart.get(p.partNo)?.ryg
+      if (!ryg) continue
       if (ryg === 'Green') g++
       else if (ryg === 'Yellow') y++
       else if (ryg === 'Red') r++
       else grey++
     }
     return { green: g, yellow: y, red: r, grey, na }
-  }, [applicableParts, entryMap, datesByPart, today])
+  }, [applicableParts, entryMap, rygByPart])
 
   // Completion %
   const completion = useMemo(
@@ -361,10 +374,8 @@ export function WorkspacePage() {
   }
 
   function getRygForPart(partNo: string): RygStatus {
-    const entry = entryMap.get(partNo)
-    const state = entry?.validationState ?? 'Draft'
-    const dates = datesByPart.get(partNo)
-    return dates ? toRygStatus(calculateRYG(dates, state, today)) : 'grey'
+    const ryg = rygByPart.get(partNo)?.ryg
+    return ryg ? toRygStatus(ryg) : 'grey'
   }
 
   const hasFilters = moreCount > 0 || partCategoryFilter !== 'All' || fuelTypeFilter !== 'All' || modelFilter !== 'All' || vendorFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || rygFilter !== 'All' || applicabilityFilter !== 'All'
@@ -659,7 +670,7 @@ export function WorkspacePage() {
                         )}
                       </td>
                       <td className="px-3 py-2.5">
-                        {isNa ? <span className="text-xs text-[var(--color-muted)]">—</span> : <RygDot status={ryg} size={10} />}
+                        {isNa ? <span className="text-xs text-[var(--color-muted)]">—</span> : <RygButton status={ryg} reasons={rygByPart.get(part.partNo)?.reasons} title={`${activity.name} · ${part.partNo}`} size={10} />}
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap text-[var(--color-text)]">{pend?.name ?? <span className="text-[var(--color-muted)]">—</span>}</td>
                       <td className="px-3 py-2.5">{pend ? <PendingRoleChip role={pend.role} /> : <span className="text-xs text-[var(--color-muted)]">—</span>}</td>
@@ -746,6 +757,8 @@ export function WorkspacePage() {
       {/* Part detail drawer */}
       {openPartNo && (
         <PartDetailDrawer
+          // A new form per part: another part's unsaved values never carry over.
+          key={`${row.id}|${openPartNo}`}
           activity={activity}
           row={row}
           partNo={openPartNo}

@@ -1678,6 +1678,16 @@ export const useQAStore = create<QAStoreState>()(
             }
           }
 
+          // Client, Dec 16: the form is still with the vendor (draft / sent back) but MSIL answers first (e.g. Homologation:
+          // the PIC's applicability): once those answers make it the vendor's turn (sendBackWhen), the vendor is told and the
+          // history says so — once, when the turn comes (not on every later save).
+          const ctxNow = { ...rctx, groupState: updatedEntry.groupReviews }
+          if ((updatedEntry.validationState === 'Draft' || updatedEntry.validationState === 'Sent back') && actor !== 'Vendor' && activity.sendBackWhen &&
+            sendBackDue(activity, updatedEntry.values, ctxNow) && !(existingEntry && sendBackDue(activity, evaluateCalculatedFields(activity, existingEntry.values ?? {}, part, rctx.mrd, undefined, rctx), ctxNow))) {
+            const comment = activity.sendBackWhen.comment
+            notifications = [...notifications, { id: `ntf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: now, roles: ['Vendor'], partNo, rowId: templateRowId, activityId, title: `${activity.name}: your turn`, detail: comment }]
+            updatedEntry = { ...updatedEntry, history: [...updatedEntry.history, { timestamp: now, persona: actor as any, action: 'Sent to vendor', comment } as any] }
+          }
           // "Send back to the vendor when …" (e.g. NG points that need the vendor's timeline and plan): a submitted form
           // returns to the vendor with the configured comment.
           if ((updatedEntry.validationState === 'Submitted' || updatedEntry.validationState === 'Approved') && sendBackDue(activity, updatedEntry.values, { ...rctx, groupState: updatedEntry.groupReviews })) {

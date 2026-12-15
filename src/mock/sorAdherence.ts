@@ -109,6 +109,8 @@ export const SOR_ADHERENCE: ActivityDefinition = {
   published: true,
   // Client #242: the vendor's approved plan dates are the planned dates.
   followVendorPlan: true,
+  // Client, Dec 16: starts after OTOP (MPP).
+  dependsOn: [{ activityId: 'mpp-1', type: 'FS', lagDays: 0, trials: ['MPP'] }],
   fields,
   validationRules: [
     { id: 'sora-agreed', scope: { tableField: 'adherence_summary' }, left: ['agreed_impl', 'agreed_under'], op: '=', right: ['agreed_total'], message: 'Agreed: Implemented + Under impl. ({left}) must equal Total ({right})' }

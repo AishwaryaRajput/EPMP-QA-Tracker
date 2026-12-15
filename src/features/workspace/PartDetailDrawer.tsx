@@ -79,8 +79,11 @@ import {
   raisedAnswers,
   cascadeRisk,
   applyCalcFields,
+  predecessorRisk,
+  rygDetail,
   type CascadeRisk,
 } from '../../engine'
+import { RygButton } from '../../components/RygButton'
 import { fmtDate, fieldVisibleToPersona, DEMO_TODAY, canMarkNotApplicable, canReverseNotApplicable, toRygStatus } from '../scope'
 import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRenderer'
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
@@ -174,7 +177,7 @@ function typingInBox(): boolean {
 }
 
 export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose, embedTab }: PartDetailDrawerProps) {
-  const { entries, activities, models, picAssignments, parts, partReleases, partAcks, delayReasons, saveChecked, submitGroup, transitionEntryState, markEntryNg, logAudit, documents, setNotApplicable, setVendorTimeline, addAction, updateAction, deleteAction, addDeviation, advanceDeviation, masterLists, raiseConfiguredDeviation, setBundleOwn } = useQAStore()
+  const { entries, activities, models, templateRows, picAssignments, parts, partReleases, partAcks, delayReasons, saveChecked, submitGroup, transitionEntryState, markEntryNg, logAudit, documents, setNotApplicable, setVendorTimeline, addAction, updateAction, deleteAction, addDeviation, advanceDeviation, masterLists, raiseConfiguredDeviation, setBundleOwn } = useQAStore()
   const { currentPersona } = usePersonaStore()
 
   const part = parts.find((p) => p.partNo === partNo)
@@ -236,6 +239,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const [activeTab, setActiveTab] = useState(embedTab ?? 'form')
   // Client, Dec 14: the list of risk reasons (opened from the "At risk" tag or a risk chip).
   const [riskOpen, setRiskOpen] = useState(false)
+  // Client, Dec 16: the status lines can be folded away (kept across forms and sessions).
+  const [statusHidden, setStatusHiddenState] = useState(() => { try { return localStorage.getItem('form-status-hidden') === '1' } catch { return false } })
+  const setStatusHidden = (on: boolean) => { setStatusHiddenState(on); try { localStorage.setItem('form-status-hidden', on ? '1' : '0') } catch { /* private mode */ } }
   // Form filter: only the fields the signed-in role fills (kept across parts and sessions).
   const [myFieldsOnly, setMyFieldsOnlyState] = useState(() => { try { return localStorage.getItem('form-my-fields') === '1' } catch { return false } })
   const setMyFieldsOnly = (on: boolean) => { setMyFieldsOnlyState(on); try { localStorage.setItem('form-my-fields', on ? '1' : '0') } catch { /* private mode */ } }
@@ -945,6 +951,22 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const isWaitingForVendor = isVendorActivity && canSubmit && currentPersona !== 'Vendor' && currentPersona !== 'Admin' && (!rowReviewActive || (entryState === 'Draft' && decisionInfo.awaiting.length === 0))
   const canVendorEdit = (currentPersona === 'Vendor' || currentPersona === 'Admin') && canSubmit && isVendorActivity
   const canPicEnter = (isPic || currentPersona === 'Admin') && canSubmit && !isVendorActivity
+  /** Some vendor field of the form is shown now (its turn has come, or it is filling already). */
+  const vendorFieldsShown = activity.fields.some((f) => !f.dataOnly && f.enteredBy === 'Vendor' && conditionalState[f.key]?.visible !== false)
+  /**
+   * Client, Dec 16: a form still with the vendor (draft / sent back) on which MSIL answers first — the activity hands it to
+   * the vendor by its own answers (sendBackWhen), e.g. Homologation's applicability before the vendor's camera.
+   */
+  const msilAnswersFirst = isPic && isVendorActivity && canSubmit && !!activity.sendBackWhen &&
+    activity.fields.some((f) => !f.dataOnly && f.enteredBy === currentPersona && conditionalState[f.key]?.visible !== false)
+  /** Nothing left for the vendor (e.g. not applicable): the PIC closes the form at once (submitted and approved). */
+  function closeByMsil() {
+    if (!validateForm()) return
+    if (!persist(localValues)) return
+    transitionEntryState(entryId, 'Submit', 'Answered by MSIL: nothing for the vendor', currentPersona)
+    transitionEntryState(entryId, 'Approve', 'Closed by MSIL', currentPersona)
+    toast(`${activity.name} · ${partNo}: closed.`)
+  }
   const showMarkNa = !isNa && !following && activity.allowNotApplicable === true && canMarkNotApplicable(currentPersona)
   const showReverseNa = isNa && !following && canReverseNotApplicable(currentPersona)
 
@@ -977,7 +999,12 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const reportField = activity.fields.find((f) => f.pointsSummary && f.rowReview && f.type === 'table')
   const reportHosts = reportField ? activity.fields.filter((f) => f.showUnderGroupsOf === reportField.key).sort((a, b) => (a.groupOffset ?? 0) - (b.groupOffset ?? 0)) : []
   // Client #253: what each role still has to do on this form (the "Pending with" box at the top).
-  const headerTask = part ? taskOf({ activity, entry, part, status: entry ? entry.validationState : 'NotStarted', notApplicable: !!entry?.notApplicable }, { releases: partReleases, acks: partAcks }) : null
+  const flowTask = part ? taskOf({ activity, entry, part, status: entry ? entry.validationState : 'NotStarted', notApplicable: !!entry?.notApplicable }, { releases: partReleases, acks: partAcks }) : null
+  // Client, Dec 16: MSIL answers first (sendBackWhen not yet due, no vendor field shown): the step is MSIL's entry, not the
+  // vendor's submit (e.g. Homologation before the PIC's applicability answers).
+  const msilRole = activity.flow.steps.find((s) => s.role !== 'Vendor')?.role ?? 'PIC'
+  const headerTask = flowTask && /^Vendor (Submit|Resubmit)$/.test(flowTask) && activity.sendBackWhen && !vendorFieldsShown && !sendBackDue(activity, calculatedValues, extra)
+    ? `${msilRole} Data Entry` : flowTask
   const pendency = useMemo(
     () => (activity.pendencyBox === false || !part || entry?.notApplicable ? [] : pendencyOf(activity, entry, localValues, part, extra, { task: headerTask, fieldVisible: (f, role) => fieldVisibleToPersona(f, role as PersonaId) })),
     [activity, entry, localValues, part, extra, headerTask]
@@ -1083,17 +1110,31 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const closed = entryState === 'Approved'
     return [...tasks.map((t): StatusStep => ({ label: t.label, state: t.state === 'done' || t.state === 'current' ? t.state : 'pending' })), { label: 'Closed', state: closed ? 'done' : 'pending' }]
   })()
+  // Client, Dec 16: a finish-to-start predecessor of the same part running late, and the form's RYG (every logic that
+  // applies, worst wins), from the values on screen.
+  const predecessorNow = useMemo(() => (part && activity.dependsOn?.length && !isNa
+    ? predecessorRisk(activity, row, part, dates.status === 'resolved' ? dates.start : undefined, { activities, entries, templateRows, models }, APP_TODAY)
+    : undefined), [activity, row, part, dates, activities, entries, templateRows, models, isNa])
+  const rygNowDetail = useMemo(() => (part ? rygDetail({
+    def: activity, entry: storedEntry ? { ...storedEntry, values: calculatedValues } : undefined, dates, values: calculatedValues,
+    today: APP_TODAY, mrd: milestoneMrd || extra.mrd, predecessor: predecessorNow
+  }) : undefined), [activity, storedEntry, calculatedValues, dates, milestoneMrd, extra, predecessorNow, part])
   // Client 182 / 183 / Dec 14: a late step that pushes the later ones — this activity's own, or an upstream activity of
   // the same part (e.g. OT's tool steps for the Part inspection); shown in the "Pending with" line.
   const cascadeNow: { label: string; emphasis: string; title: string } | undefined = (() => {
     if (isNa || entryState === 'Approved' || !part) return undefined
-    const mine = activity.cascade ? cascadeRisk(activity, applyCalcFields(activity, localValues, extra)) : undefined
+    const mine = activity.cascade ? cascadeRisk(activity, applyCalcFields(activity, localValues, extra), activities.some((a) => a.dependsOn?.some((d) => d.activityId === activity.id))) : undefined
     const up = mine ? undefined : activities.filter((a) => a.cascade?.downstream?.includes(activity.id)).map((a) => {
       const e = entries.find((x) => x.activityId === a.id && x.partNo === partNo && !x.notApplicable)
       const r = e ? cascadeRisk(a, applyCalcFields(a, e.values ?? {}, { part: part as unknown as Record<string, any> })) : undefined
       return r ? { r, name: a.name } : undefined
     }).find(Boolean)
     const risk = mine ? { r: mine, name: '' } : up
+    // Client, Dec 16: else a finish-to-start predecessor of this trial running late (ActivityDefinition.dependsOn).
+    if (!risk && predecessorNow) {
+      const p = predecessorNow
+      return { label: p.activity, emphasis: `(${p.days} day${p.days === 1 ? '' : 's'})`, title: `At risk: ${p.activity} — ${p.from}; this activity may start ${p.days} day${p.days === 1 ? '' : 's'} after its planned start.` }
+    }
     if (!risk) return undefined
     const moved = risk.r.impacted.length ? `; ${risk.r.impacted.map((i) => i.label).join(', ')} ${risk.r.impacted.length === 1 ? 'moves' : 'move'} with it` : ''
     return {
@@ -1734,7 +1775,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     <>
       <div className="fixed inset-0 z-40 bg-black/30" onClick={closeForm} />
 
-      <div className="fixed top-0 right-0 z-50 h-full w-full max-w-5xl lg:w-[75vw] bg-white shadow-2xl flex flex-col max-lg:h-[100dvh] max-lg:overflow-y-auto">
+      <div className="fixed top-0 right-0 z-50 h-full w-full max-w-5xl lg:w-[75vw] bg-white shadow-2xl flex flex-col max-lg:h-[100dvh] max-lg:overflow-y-auto" data-form-panel>
         {/* Header (mobile: scrolls away with the form): one title row and one meta line. */}
         <div className="relative z-30 border-b border-[var(--color-border)] bg-white px-4 py-2 flex-shrink-0 max-sm:px-3" data-form-header>
           <div className="flex items-center gap-2">
@@ -1758,6 +1799,12 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                       : ['Approved', 'Ready to close']
                 return <span className="flex-none" data-testid="form-state-tag"><StatusPill status={tag[0]} label={tag[1]} size="sm" /></span>
               })()}
+              {/* Client, Dec 16: the form's RYG (its logics, worst wins); click it for every reason, red first. */}
+              {!isNa && rygNowDetail && rygNowDetail.ryg !== 'NA' && (
+                <span className="flex-none" data-testid="form-ryg">
+                  <RygButton status={toRygStatus(rygNowDetail.ryg)} reasons={rygNowDetail.reasons} title={`${activity.name} · ${partNo}`} size={12} label={rygNowDetail.ryg === 'Grey' ? 'Awaiting MRD' : rygNowDetail.ryg} />
+                </span>
+              )}
               {/* (The next step from the flow, once a "Task" chip here, is in the status strip below: client, Dec 12.) */}
               {/* Client #251: the activity's current status, Red / Yellow / Green (ActivityDefinition.headline). */}
               {activity.headline && !isNa && (() => {
@@ -1778,7 +1825,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               {/* Client #250 / Dec 14: at risk in the title; its reasons (delay, cascading risk) in the line below. */}
               {/* Client, Dec 14: set automatically by any risk reason; click it for every reason. */}
               {riskReasons.length > 0 && (
-                <button type="button" onClick={() => setRiskOpen(!riskOpen)} aria-expanded={riskOpen}
+                <button type="button" aria-expanded={riskOpen}
+                  // Client, Dec 16: the reasons live in the status lines, which scroll and fold: show them, at the top.
+                  onClick={() => { const open = statusHidden || !riskOpen; setStatusHidden(false); setRiskOpen(open); if (open) document.querySelector('[data-form-body]')?.scrollTo({ top: 0, behavior: 'smooth' }) }}
                   className="inline-flex flex-none items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-[12px] font-semibold text-orange-800 hover:border-orange-400"
                   data-testid="at-risk-chip" title={`${riskReasons.map((r) => r.title).join(' · ')} — click for details`}>
                   <span aria-hidden="true">☆</span>At risk{riskReasons.length > 1 ? ` (${riskReasons.length})` : ''}
@@ -1841,26 +1890,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               </tbody>
             </table>
           </div>
-          {/* Client, Dec 12: one status strip (steps, your action, with the other side since when, last event). It replaces
-              the "Pending with" box (#253), the Task chip and the "awaiting your decision" banners. */}
-          <StatusHeader model={statusNow} viewer={currentPersona} nameOf={statusName} steps={statusSteps} today={APP_TODAY}
-            onGoToMine={statusNow.tone === 'yours' && !following ? goToFirstNeedsYou : undefined} showPending={activity.pendencyBox !== false}
-            risks={riskReasons} riskOpen={riskOpen} onRiskOpen={setRiskOpen}
-            // Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides.
-            // Client, Dec 13 (space): in the status row, not on a line of its own.
-            aside={(
-              <PlanChangeRequest
-                activity={activity}
-                templateRowId={row.id}
-                partNo={following ? mainNo! : partNo}
-                entry={storedEntry}
-                persona={currentPersona}
-                dates={dates}
-                actorName={currentPersona === 'Vendor' ? part.vendorName : currentPersona === 'PIC' ? effectivePicName : undefined}
-                readOnly={following || isNa}
-                reviewersAs={outsideAs}
-              />
-            )} />
+          {/* Client, Dec 16: the status strip is no longer frozen here; it scrolls with the form (statusBlock, in the body). */}
           {/* Bundling: a bundled part follows its main part (or has its own data); a main part lists its bundled parts. */}
           {mainNo && (
             <div className={`mt-1.5 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1 text-[11px] ${following ? 'border-[#bfdbfe] bg-secondary text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`} data-bundle-note>
@@ -1904,16 +1934,47 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           )}
         </div>
 
-        {/* Tabs */}
-        <div data-form-tabs className="px-4 pt-1 flex-shrink-0 border-b border-[var(--color-border)] max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-sm:px-3">
-          <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1"><Tabs items={tabs} activeId={activeTab} onChange={setActiveTab} size="sm" className="max-lg:flex-nowrap" /></div>
-            {formToolbar && <div className="flex-none pb-1">{formToolbar}</div>}
+        {/* Body. Client, Dec 16: only the title and the part strip above stay frozen; the status strip (collapsible) and
+            the tabs scroll away with the form, so the fields get the screen. */}
+        <div className="flex-1 overflow-y-auto px-4 pt-2 pb-3 max-lg:flex-none max-lg:overflow-visible max-sm:px-3" data-form-body>
+          <div data-form-status>
+            <div className="flex items-center justify-end">
+              <button type="button" onClick={() => setStatusHidden(!statusHidden)} aria-expanded={!statusHidden} data-testid="status-toggle"
+                className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-surface)]"
+                title={statusHidden ? 'Show what is pending, the risks and the progress' : 'Hide the status lines (kept hidden on every form until shown again)'}>
+                {statusHidden ? '▸ Show status' : '▾ Hide status'}
+              </button>
+            </div>
+            {!statusHidden && (
+              <div className="-mt-1">
+                <StatusHeader model={statusNow} viewer={currentPersona} nameOf={statusName} steps={statusSteps} today={APP_TODAY}
+                  onGoToMine={statusNow.tone === 'yours' && !following ? goToFirstNeedsYou : undefined} showPending={activity.pendencyBox !== false}
+                  risks={riskReasons} riskOpen={riskOpen} onRiskOpen={setRiskOpen}
+                  // Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides.
+                  // Client, Dec 13 (space): in the status row, not on a line of its own.
+                  aside={(
+                    <PlanChangeRequest
+                      activity={activity}
+                      templateRowId={row.id}
+                      partNo={following ? mainNo! : partNo}
+                      entry={storedEntry}
+                      persona={currentPersona}
+                      dates={dates}
+                      actorName={currentPersona === 'Vendor' ? part.vendorName : currentPersona === 'PIC' ? effectivePicName : undefined}
+                      readOnly={following || isNa}
+                      reviewersAs={outsideAs}
+                    />
+                  )} />
+              </div>
+            )}
           </div>
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-4 pt-2 pb-3 max-lg:flex-none max-lg:overflow-visible max-sm:px-3">
+          {/* Tabs (scroll with the form; on phones they stay at the top while it scrolls). */}
+          <div data-form-tabs className="-mx-4 mt-2 mb-2 px-4 pt-1 border-b border-[var(--color-border)] bg-white max-lg:sticky max-lg:top-0 max-lg:z-10 max-sm:-mx-3 max-sm:px-3">
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1"><Tabs items={tabs} activeId={activeTab} onChange={setActiveTab} size="sm" className="max-lg:flex-nowrap" /></div>
+              {formToolbar && <div className="flex-none pb-1">{formToolbar}</div>}
+            </div>
+          </div>
           {/* Release / recall lives on Part Allocation, not on the form. */}
           <DelayReasonBlock
             activity={activity} row={row} partNo={partNo} partName={part?.partName ?? partNo} entry={entry}
@@ -2116,6 +2177,25 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 const resend = loopsSentWithForm(activity, calculatedValues, extra, currentPersona)
                 const handOver = loopsAwaitingFiller(activity, calculatedValues, extra, currentPersona)
                 if (handOver.length > 0) return <Button variant="primary" size="sm" onClick={() => handleSendToFiller(handOver)}>Send to {handOver[0].fillerRole === 'Vendor' ? 'vendor' : handOver[0].fillerRole}</Button>
+                // Client, Dec 16: MSIL answers first on a form still with the vendor (draft / sent back), e.g. Homologation's
+                // applicability: its answers hand the form to the vendor ("Send to vendor"), or — nothing left for the vendor
+                // (e.g. not applicable) — the PIC closes it here.
+                if (msilAnswersFirst) {
+                  const due = sendBackDue(activity, calculatedValues, extra)
+                  const closeNow = !due && canApprove && !vendorFieldsShown
+                  return (
+                    <span className="inline-flex flex-wrap items-center gap-2" data-testid="msil-first-actions">
+                      <Button variant="secondary" size="sm" onClick={() => handleSave()}>Save changes</Button>
+                      {closeNow && <Button variant="primary" size="sm" onClick={closeByMsil} data-testid="msil-close">{activity.approveLabel ?? 'Approve'}</Button>}
+                      {!closeNow && (due || !vendorFieldsShown) && (
+                        <Button variant="primary" size="sm" onClick={() => { if (handleSave(false, true)) toast(`${activity.name} · ${partNo}: sent to the vendor.`) }} disabled={!due} data-testid="msil-send-to-vendor"
+                          title={due ? 'Save your answers and hand the form to the vendor' : 'Answer your fields first'}>Send to vendor</Button>
+                      )}
+                      {!due && !closeNow && !vendorFieldsShown && <span className="text-[10.5px] text-[var(--color-muted)]">Send to vendor opens once your answers are given.</span>}
+                      {!due && !closeNow && vendorFieldsShown && <span className="text-[10.5px] text-[var(--color-muted)]" data-testid="msil-with-vendor">With the vendor: it submits its part next.</span>}
+                    </span>
+                  )
+                }
                 // This save returns the form to the vendor (e.g. the PIC's NG points need the vendor's plan).
                 // (With decisions to take, "Submit decisions" sends them and the new points together.)
                 if (currentPersona !== 'Vendor' && decisionInfo.awaiting.length === 0 && (entryState === 'Submitted' || entryState === 'Approved') && sendBackDue(activity, calculatedValues, extra)) return <Button variant="primary" size="sm" onClick={() => handleSave(false, true)}>Send to vendor</Button>
@@ -2170,7 +2250,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
 
 
       {/* A bundled part's form, opened from the main part's "Bundled part numbers" list (closing returns here). */}
-      {bundleForm && <PartDetailDrawer activity={baseActivity} row={row} partNo={bundleForm} onClose={() => setBundleForm(null)} />}
+      {bundleForm && <PartDetailDrawer key={bundleForm} activity={baseActivity} row={row} partNo={bundleForm} onClose={() => setBundleForm(null)} />}
       <ApplicabilityDialog
         open={naDialog !== null}
         markNotApplicable={naDialog === 'mark'}

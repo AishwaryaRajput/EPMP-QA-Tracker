@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 211)
+  assert.equal(STORE_VERSION, 212)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3306,4 +3306,73 @@ t('Builder: every shipped activity can be published again as it is (no Review-st
   // A field added in the Builder with a fetched source still needs its attribute.
   const draft: any = { ...SEED_ACTIVITIES[0], sourceId: null, fields: [{ key: 'field_1_0', label: 'X', type: 'text', source: 'sap', mandatory: false, enteredBy: 'System', validatedBy: null, showOnDashboard: false }] }
   assert.equal(validateDraft(draft).filter((m) => m.severity === 'error').length, 1)
+})
+
+section('RYG per activity and cascading by finish-to-start dependency (client, Dec 16)')
+t('RYG: duration logic — not started 10% / 20% of the planned duration, started late, completed on / after the planned end', async () => {
+  const { durationRyg } = await import('../src/engine/ryg')
+  const lim = { y: 10, r: 20 }
+  const L = (actS: string | undefined, actE: string | undefined, today: string) => durationRyg('2026-10-01', '2026-11-10', actS, actE, today, lim).level // 40 days
+  assert.equal(L(undefined, undefined, '2026-09-20'), 'Green', 'planned start not reached')
+  assert.equal(L(undefined, undefined, '2026-10-05'), 'Green', '4 days = 10%')
+  assert.equal(L(undefined, undefined, '2026-10-06'), 'Yellow', '5 days = 13%')
+  assert.equal(L(undefined, undefined, '2026-10-09'), 'Yellow', '8 days = 20%')
+  assert.equal(L(undefined, undefined, '2026-10-10'), 'Red', '9 days = 23%')
+  assert.equal(L(undefined, undefined, '2026-11-11'), 'Red', 'planned end passed')
+  assert.equal(L('2026-10-04', undefined, '2026-10-20'), 'Green', 'started 3 days (8%) late')
+  assert.equal(L('2026-10-08', undefined, '2026-10-20'), 'Yellow', 'started 7 days (18%) late')
+  assert.equal(L('2026-10-02', undefined, '2026-11-12'), 'Red', 'started, planned end passed')
+  assert.equal(L('2026-10-20', '2026-11-10', '2026-11-20'), 'Green', 'started late, completed on the planned end')
+  assert.equal(L('2026-10-01', '2026-11-11', '2026-11-20'), 'Red', 'completed after the planned end')
+})
+t('RYG: single-day logic — 70% / 90% of the window passed; done within / after the window', async () => {
+  const { singleDayRyg } = await import('../src/engine/ryg')
+  const lim = { y: 70, r: 90 }
+  const L = (done: string | undefined, today: string) => singleDayRyg('2026-10-01', '2026-10-11', done, today, lim).level // 10 days
+  assert.equal(L(undefined, '2026-10-08'), 'Green', '70%')
+  assert.equal(L(undefined, '2026-10-09'), 'Yellow', '80%')
+  assert.equal(L(undefined, '2026-10-10'), 'Yellow', '90%')
+  assert.equal(L(undefined, '2026-10-11'), 'Red', 'the last day: more than 90% passed')
+  assert.equal(L(undefined, '2026-10-12'), 'Red', 'window closed')
+  assert.equal(L(undefined, '2026-09-25'), 'Green', 'window not started')
+  assert.equal(L('2026-10-11', '2026-10-20'), 'Green', 'done within the window')
+  assert.equal(L('2026-10-12', '2026-10-20'), 'Red', 'done after the window')
+})
+t('RYG: quality logic — Red while an NG point is open, or closed after its planned closure or on / after the MRD; Green when all closed in time', async () => {
+  const { qualityRyg, rygDetail } = await import('../src/engine/ryg')
+  const def = act('mpp-5')
+  const closed = (target: string, closure: string) => ({ point_no: 1, observation: 'x', action_plan: 'p', target_date: target, action_status: 'Closed', closure_remarks: 'ok', closure_date: closure, pic_decision: 'Accept', pic_closure_decision: 'Accept', _stage: 2, _outcome: 'Accepted' })
+  assert.equal(qualityRyg(def, { ng_observations: [] }, '2026-12-01'), undefined, 'no points: not applicable')
+  assert.equal(qualityRyg(def, { ng_observations: [{ point_no: 1, observation: 'x', target_date: '2026-12-20' }] }, '2026-12-01')!.level, 'Red', 'open (client, Dec 16: even before its date)')
+  assert.equal(qualityRyg(def, { ng_observations: [closed('2026-11-10', '2026-11-08T10:00:00Z')] }, '2026-12-01')!.level, 'Green')
+  const late = qualityRyg(def, { ng_observations: [closed('2026-11-10', '2026-11-12T10:00:00Z')] }, '2026-12-01')!
+  assert.deepEqual([late.level, late.lines!.length], ['Red', 1])
+  assert.equal(qualityRyg(def, { ng_observations: [closed('2026-12-10', '2026-12-02T10:00:00Z')] }, '2026-12-01')!.level, 'Red', 'closed after the MRD')
+  // The overall colour is the worst; every logic's reason is listed, red first.
+  const d = rygDetail({ def, entry: undefined, dates: { status: 'resolved', start: '2026-11-01', end: '2026-11-30' }, today: '2026-11-02', mrd: '2026-12-01', values: { audit_actual_date: '2026-11-02', ng_observations: [{ point_no: 1, observation: 'x' }] } })
+  assert.equal(d.ryg, 'Red')
+  assert.deepEqual(d.reasons.map((r) => [r.logic, r.level]), [['Quality', 'Red'], ['Single-day', 'Green']])
+})
+t('RYG: an activity without RYG settings is single-day, done when the form is closed; a late approval stays Red; awaiting MRD is Grey', async () => {
+  const { rygDetail } = await import('../src/engine/ryg')
+  const def = { fields: [] }
+  const dates = { status: 'resolved' as const, start: '2026-10-01', end: '2026-10-11' }
+  const approved = (on: string) => ({ validationState: 'Approved' as const, values: {}, history: [{ action: 'Approved', timestamp: `${on}T10:00:00Z` }] }) as any
+  assert.equal(rygDetail({ def, entry: approved('2026-10-10'), dates, today: '2026-12-01', values: {} }).ryg, 'Green')
+  assert.equal(rygDetail({ def, entry: approved('2026-10-15'), dates, today: '2026-12-01', values: {} }).ryg, 'Red')
+  assert.equal(rygDetail({ def, entry: undefined, dates: { status: 'awaitingMrd', milestoneId: 'PP' }, today: '2026-12-01', values: {} }).ryg, 'Grey')
+  assert.equal(rygDetail({ def, entry: undefined, dates, today: '2026-10-02', values: {}, predecessor: { days: 4, from: 'not finished, 4 days past its planned end', activity: 'OTOP status' } }).ryg, 'Yellow', 'cascading: at least Yellow')
+})
+t('Cascading (client, Dec 16): finish-to-start dependencies per trial, from the configuration; a late predecessor puts the dependent at risk', async () => {
+  const { predecessorDelay } = await import('../src/engine/ryg')
+  const deps = (id: string) => (act(id) ?? SEED_ACTIVITIES.find((a) => a.id === id)!).dependsOn ?? []
+  const pairs = SEED_ACTIVITIES.flatMap((a) => (a.dependsOn ?? []).flatMap((d) => (d.trials ?? []).map((tr) => `${tr}: ${d.activityId} → ${a.id}`))).sort()
+  assert.deepEqual(pairs, ['MPP: mpp-1 → mpp-12', 'MPP: mpp-1 → mpp-5', 'MPP: mpp-1 → mpp-7', 'MPP: mpp-1 → pp-11', 'PP: pp-9 → pp-11', 'SOP: mpp-1 → pp-11', 'SOP: mpp-1 → sop-15d'])
+  assert.ok(deps('pp-11').every((d) => d.type === 'FS'))
+  assert.equal(act('pp-9').cascade?.downstream, undefined, 'no hard list of downstream activities any more')
+  // OTOP not finished, 6 days past its planned end; Part inspection was to start 2 days after it (lag 0): 4 days at risk.
+  const late = predecessorDelay({ name: 'OTOP status', finish: { finish: '2026-11-16', late: 6, done: false } }, 0, '2026-11-12')!
+  assert.deepEqual([late.days, late.activity], [4, 'OTOP status'])
+  assert.equal(predecessorDelay({ name: 'OTOP', finish: { finish: '2026-11-10', late: 0, done: false } }, 0, '2026-11-05'), undefined, 'on time: no risk')
+  assert.equal(predecessorDelay({ name: 'OTOP', finish: { finish: '2026-11-03', late: 3, done: true } }, 0, '2026-11-05'), undefined, 'late, but still before this one starts')
 })

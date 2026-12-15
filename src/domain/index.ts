@@ -1016,6 +1016,18 @@ export interface ActivityDefinition {
     steps: { label: string; planned: string; actual: string }[]
     downstream?: string[]
   }
+  /**
+   * Client, Dec 16: how the activity's RYG is worked out. Every logic given applies; the overall colour is the worst of
+   * them, and each one's reason is listed (red first) when the colour is clicked. Absent = single-day, done the day the
+   * form was closed.
+   */
+  ryg?: RygConfig
+  /**
+   * Client, Dec 16: finish-to-start dependencies (Activity Builder): this activity starts after `activityId` finishes
+   * (+ `lagDays`), for the part's trials in `trials` (absent = every trial). A predecessor running late puts this activity
+   * at risk (RYG at least Yellow, with the reason).
+   */
+  dependsOn?: ActivityDependsOn[]
   /** Sum-matching rules checked on Save / Submit (see ValidationRule). */
   validationRules?: ValidationRule[]
   /** Numbers rules can use, e.g. "days before MRD for the system target date". */
@@ -1161,6 +1173,41 @@ export interface TimelineTemplateEntry {
 
 /** The four standard precedence relationships between two activities. */
 export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF'
+
+/**
+ * Where an RYG logic reads a date: a field key; "table.column" (the latest date in that column over the table's rows);
+ * "@firstEntry" (the day the form was first saved or submitted); "@closed" (the day the form was approved / closed).
+ * A list = the first that has a date.
+ */
+export type RygDateSource = string
+export interface RygConfig {
+  /** Duration activity: an actual start and an actual end against the planned start and end. */
+  duration?: { actualStart: RygDateSource[]; actualEnd: RygDateSource[] }
+  /** Single-day activity: done on one day within the planned window (planned start → planned end). */
+  singleDay?: { done: RygDateSource[] }
+  /** Quality: the NG points of these tables, each closed by its planned closure date and before the MRD. */
+  quality?: { tables: RygQualityTable[] }
+  /** The percentages (defaults 10 / 20 for a late start, 70 / 90 of the window passed). */
+  limits?: { startYellowPct?: number; startRedPct?: number; windowYellowPct?: number; windowRedPct?: number }
+}
+export interface RygQualityTable {
+  /** The NG points table (a table with a row review). */
+  table: string
+  /** Its planned closure date columns (the latest over a point's rows counts, e.g. a revised timeline). */
+  planned: string[]
+  /** Its actual closure date columns. */
+  closedOn: string[]
+}
+/** One finish-to-start dependency of an activity (ActivityDefinition.dependsOn). */
+export interface ActivityDependsOn {
+  /** The predecessor activity. */
+  activityId: string
+  type: 'FS'
+  /** Days after the predecessor's finish this activity may start. */
+  lagDays: number
+  /** The trials (milestones) of this activity the dependency holds for; absent / empty = every trial. */
+  trials?: string[]
+}
 
 /**
  * One activity-to-activity dependency within a technical category: activity `fromId` must relate to
