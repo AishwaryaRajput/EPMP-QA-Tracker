@@ -16,7 +16,10 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 212
+export const STORE_VERSION = 213
+// v213: client, Dec 15 — SOR confirmation (PP SOR) examples: 10 e Vitara parts, one per step of the point review
+// (vendor: not started / categories in / ready; PIC to decide / partly / one point sent back; SIC to decide / back to
+// the PIC / back to the vendor; DPM to decide), the points' states made by the review steps themselves
 // v212: client, Dec 15 — SOR Adherence examples: 10 e Vitara parts with a closed PP SOR (named categories, real
 // disagreed points) and the SOR Adherence at each step (7 with the vendor, 2 with MSIL, 1 closed); the generic SOR
 // Adherence sample rows (numbers that did not add up, blank disagreed points) are no longer seeded

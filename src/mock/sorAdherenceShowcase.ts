@@ -7,7 +7,8 @@
  * category; agreed points under implementation: one row per counted point; disagreed points: one row per PP disagreed
  * point, same Sl.), so every example opens without warnings and its numbers add up.
  */
-import { addDays } from '../engine'
+import type { ActivityDefinition } from '../domain'
+import { addDays, decideRow, reviewEntryState, startReview } from '../engine'
 
 /** One SOR category of the PP SOR: its counts (agree + disagree + not applicable = total) and its disagreed points. */
 interface SorCategory {
@@ -208,4 +209,76 @@ export function soraValues(c: SoraShowcaseCase, mppMrd: string): Record<string, 
     target_date: target
   })))
   return { adherence_summary: summary, agreed_under_points: agreedUnder, disagreed_points: disagreed }
+}
+
+// ── SOR confirmation (PP SOR, pp-3) showcase: one part per step of its point review (client, Dec 15) ─────────────────
+// The vendor lists its categories and the points it disagrees with; MSIL decides each point, PIC → SIC → DPM, the whole
+// set moving together; a point sent back goes to the vendor (or from the SIC back to the PIC). The points' states are
+// made by the app's own review steps (startReview / decideRow), so each example is exactly what the flow produces.
+
+type SorStep =
+  | 'empty' | 'categories' | 'ready' // with the vendor, before the first send
+  | 'pic' | 'picPartly' | 'picSentBack' // the PIC decides each point; one sent back to the vendor
+  | 'sic' | 'sicToPic' | 'sicToVendor' // the SIC decides; one point back to the PIC / to the vendor
+  | 'dpm' // the DPM decides
+
+export interface SorConfCase {
+  partNo: string
+  partName: string
+  department: string
+  categories: SorCategory[]
+  step: SorStep
+  note: string
+}
+
+export const SOR_CONF_SHOWCASE: SorConfCase[] = [
+  { partNo: '71941-M99X10', partName: 'Rear Bumper Bracket LH', department: 'Body', categories: [MATERIAL, SURFACE], step: 'empty', note: 'not started: the vendor lists its SOR categories' },
+  { partNo: '71942-M99X10', partName: 'Rear Bumper Bracket RH', department: 'Body', categories: [MATERIAL, DIMENSIONAL], step: 'categories', note: 'categories in: the disagreed points to describe' },
+  { partNo: '36630-M99X20', partName: 'DC-DC Converter Bracket', department: 'Electrical', categories: [DIMENSIONAL, TESTING], step: 'ready', note: 'complete, ready to send to MSIL' },
+  { partNo: '36640-M99X20', partName: 'Junction Box Cover', department: 'Electrical', categories: [SURFACE, TESTING, PACKAGING], step: 'pic', note: 'sent: the PIC decides each point' },
+  { partNo: '13730-M99X30', partName: 'Motor Mount Stay', department: 'Engine', categories: [MATERIAL, DIMENSIONAL], step: 'picPartly', note: 'the PIC has decided one point, the rest to decide' },
+  { partNo: '13740-M99X30', partName: 'Reducer Cover Plate', department: 'Engine', categories: [MATERIAL, TESTING], step: 'picSentBack', note: 'one point sent back to the vendor by MSIL' },
+  { partNo: '84621-M99X40', partName: 'Door Mirror Cover', department: 'Body', categories: [SURFACE, PACKAGING], step: 'sic', note: 'every point accepted by the PIC: the SIC decides' },
+  { partNo: '74821-M99X50', partName: 'Console Rear Panel', department: 'Interior', categories: [MATERIAL, SURFACE], step: 'sicToPic', note: 'the SIC sent one point back to the PIC' },
+  { partNo: '75321-M99X60', partName: 'Floor Mat Hook', department: 'Interior', categories: [DIMENSIONAL, PACKAGING], step: 'sicToVendor', note: 'the SIC sent one point back to the vendor' },
+  { partNo: '38721-M99X70', partName: 'Charging Lid Hinge', department: 'Electrical', categories: [TESTING, PACKAGING], step: 'dpm', note: 'accepted by the PIC and the SIC: the DPM decides' }
+]
+
+/** SOR confirmation values and state for a showcase part, `today` = the app's date (the review dated before it). */
+export function sorConfEntry(def: ActivityDefinition, c: SorConfCase, today: string): { values: Record<string, any>; state: 'Draft' | 'Submitted' | 'Sent back' | 'Approved' } {
+  if (c.step === 'empty') return { values: {}, state: 'Draft' }
+  const field = def.fields.find((f) => f.key === 'disagreed_points')!
+  const at = (d: number, hh: string) => `${addDays(today, d)}T${hh}:00.000Z`
+  const categories = c.categories.map((k) => ({ sor_category_name: k.name, total: k.total, agree: k.agree, disagree: k.points.length, not_applicable: k.notApplicable }))
+  const described = c.step !== 'categories'
+  let rows: Record<string, any>[] = c.categories.flatMap((k, ci) => k.points.map((pt, pi) => ({
+    category: k.name, _sl: sl(ci, pi + 1), ...(described ? { requirement: pt.requirement, reason: pt.reason } : {})
+  })))
+  if (c.step === 'categories' || c.step === 'ready') return { values: { sor_categories: categories, disagreed_points: rows }, state: 'Draft' }
+  // Sent by the vendor: every point waits for the PIC.
+  rows = startReview(def, { sor_categories: categories, disagreed_points: rows }, undefined, at(-6, '10:00')).disagreed_points
+  const decide = (i: number, persona: string, edits: Record<string, any>, when: string) => {
+    const r = decideRow(field, rows[i], persona, edits, when)
+    if (!r.row) throw new Error(`SOR showcase ${c.partNo}: ${persona} on point ${i + 1}: ${r.error}`)
+    rows[i] = r.row
+  }
+  const pt = (i: number) => c.categories.flatMap((k) => k.points)[i]
+  const accept = (i: number, when = at(-4, '11:30')) => decide(i, 'PIC', { pic_decision: 'Accept', classification: pt(i).classification, pic_remark: 'Accepted: alternative reviewed with the design team.' }, when)
+  const n = rows.length
+  if (c.step === 'picPartly') accept(0)
+  if (c.step === 'picSentBack') {
+    accept(0)
+    decide(1, 'PIC', { pic_decision: 'Send back', pic_remark: 'Give the joint calculation for class 8.8 and the torque audit result.' }, at(-3, '15:00'))
+    for (let i = 2; i < n; i++) accept(i)
+  }
+  if (['sic', 'sicToPic', 'sicToVendor', 'dpm'].includes(c.step)) for (let i = 0; i < n; i++) accept(i)
+  if (c.step === 'sicToPic' || c.step === 'sicToVendor' || c.step === 'dpm') {
+    for (let i = 0; i < n; i++) {
+      if (i === 1 && c.step === 'sicToPic') decide(i, 'SIC', { sic_decision: 'Reject', sic_route: 'Send back to PIC', sic_comment: 'Classification should be Cost Up, not Alt Control: recheck with purchase.' }, at(-2, '12:00'))
+      else if (i === 0 && c.step === 'sicToVendor') decide(i, 'SIC', { sic_decision: 'Reject', sic_route: 'Send back to Vendor', sic_comment: 'Share the tolerance study for the present die before we accept ±0.15 mm.' }, at(-2, '12:00'))
+      else decide(i, 'SIC', { sic_decision: 'Accept', sic_comment: '' }, at(-2, '12:00'))
+    }
+  }
+  const values = { sor_categories: categories, disagreed_points: rows }
+  return { values, state: reviewEntryState(def, values) ?? 'Submitted' }
 }

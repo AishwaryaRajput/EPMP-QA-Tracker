@@ -26,7 +26,7 @@ import { rowsToStart, ruleExtra, stampSubmittedCells } from '../engine/rules'
 import { newRowFor, reviewFields } from '../engine/rowReview'
 import { sapTier2Rows } from './index'
 import { inspectionShowcaseCases, otopShowcaseCases } from './otopShowcase'
-import { SORA_SHOWCASE, soraPpSorValues, soraValues } from './sorAdherenceShowcase'
+import { SORA_SHOWCASE, SOR_CONF_SHOWCASE, soraPpSorValues, soraValues, sorConfEntry } from './sorAdherenceShowcase'
 import { APP_TODAY } from '../domain/today'
 import { sampleIntakeAttrs } from './partIntakeFields'
 
@@ -193,6 +193,10 @@ const INSP_SHOWCASE_PARTS: DemoPartSeed[] = INSP_SHOWCASE_LIST.map(([partNo, par
 const SORA_SHOWCASE_PARTS: DemoPartSeed[] = SORA_SHOWCASE.map(({ partNo, partName, department }) => ({
   partNo, partName, model: 'e Vitara', vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic: 'Rahul Verma', type: 'NewPart', release: 'ack', only: ['pp-3', 'mpp-12']
 }))
+// SOR confirmation (PP SOR) showcase (client, Dec 15): one part per step of its point review (see seedSoraShowcase).
+const SOR_CONF_PARTS: DemoPartSeed[] = SOR_CONF_SHOWCASE.map(({ partNo, partName, department }) => ({
+  partNo, partName, model: 'e Vitara', vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic: 'Rahul Verma', type: 'NewPart', release: 'ack', only: ['pp-3']
+}))
 const OTOP_SHOWCASE_PARTS: DemoPartSeed[] = OTOP_SHOWCASE_LIST.map(([partNo, partName, department]) => ({
   partNo, partName, model: 'e Vitara', vendorName: 'Minda Industries', vendorCode: 'V1001', department, pic: 'Rahul Verma', type: 'NewPart', release: 'ack', only: ['mpp-1']
 }))
@@ -225,6 +229,7 @@ const DEMO_PARTS: DemoPartSeed[] = [
   ...OTOP_SHOWCASE_PARTS,
   ...INSP_SHOWCASE_PARTS,
   ...SORA_SHOWCASE_PARTS,
+  ...SOR_CONF_PARTS,
   // 40 parts spread over every step of every activity: see STAGE_INDEX.
   ...STAGE_PARTS,
 ]
@@ -553,6 +558,7 @@ export function buildDemoData(
   seedOtopShowcase(entries, parts, actById, templateRows, models, 'pp-11', INSP_SHOWCASE_LIST, inspectionShowcaseCases)
   seedStageCustom(entries, parts, actById, templateRows, models)
   seedSoraShowcase(entries, parts, actById, templateRows, models)
+  seedSorConfShowcase(entries, parts, actById, templateRows)
   delayReasons.push(...seedVendorDelays(entries, parts, activities, templateRows, models, partReleases, partAcks, delayReasons))
   return { parts, entries, partReleases, partAcks, delayReasons, models }
 }
@@ -1113,6 +1119,8 @@ function seedVendorDelays(
       !(i.activity.id === 'mpp-1' && OTOP_PART_LIST.some(([no]) => no === i.part.partNo)) &&
       // SOR Adherence has only its own examples (seedSoraShowcase): no empty "submitted" forms for it.
       i.activity.id !== 'mpp-12' &&
+      // The SOR showcase parts keep the step they were put at (seedSoraShowcase, seedSorConfShowcase).
+      !SOR_CONF_SHOWCASE.some((c) => c.partNo === i.part.partNo) && !SORA_SHOWCASE.some((c) => c.partNo === i.part.partNo) &&
       // The stage parts keep their step (with the vendor where they were put there).
       !STAGE_INDEX.has(i.part.partNo)
     )
@@ -1538,6 +1546,30 @@ function seedSoraShowcase(entries: ActivityEntry[], parts: PartRecord[], actById
       currentStepIndex: c.state === 'Submitted' || c.state === 'Approved' ? 1 : 0,
       updatedAt: history.length ? history[history.length - 1].timestamp : at(-5, '09:00'),
       updatedBy: c.state === 'Sent back' || c.state === 'Approved' ? 'PIC' : 'Vendor', history
+    })
+  }
+}
+
+/** SOR confirmation (PP SOR) examples: one part per step of its point review, built by the review steps themselves. */
+function seedSorConfShowcase(entries: ActivityEntry[], parts: PartRecord[], actById: Map<string, ActivityDefinition>, templateRows: TemplateRow[]) {
+  const def = actById.get('pp-3')
+  if (!def) return
+  const at = (d: number, hh: string) => `${addDays(APP_TODAY, d)}T${hh}:00Z`
+  for (const c of SOR_CONF_SHOWCASE) {
+    const part = parts.find((p) => p.partNo === c.partNo)
+    const row = part && templateRows.find((r) => r.activityId === 'pp-3' && r.section === part.section)
+    if (!part || !row) continue
+    for (let k = entries.length - 1; k >= 0; k--) if (entries[k].partNo === c.partNo && entries[k].activityId === 'pp-3') entries.splice(k, 1)
+    if (c.step === 'empty') continue // not started: no entry
+    const { values, state } = sorConfEntry(def, c, APP_TODAY)
+    const history: ActivityEntry['history'] = [{ timestamp: at(-7, '10:00'), persona: 'Vendor', actorName: part.vendorName, action: 'Saved', comment: `SOR confirmation: ${c.note}.` }]
+    if (state !== 'Draft') history.push({ timestamp: at(-6, '10:00'), persona: 'Vendor', actorName: part.vendorName, action: 'Submitted' })
+    // A point sent back to the vendor: the form's history says who sent it and why (the banner shows it).
+    const back = (values.disagreed_points ?? []).find((r: any) => r?._note && (r._stage ?? -1) < 0)
+    if (state === 'Sent back' && back) history.push({ timestamp: at(-2, '16:00'), persona: back._note.by, actorName: back._note.by === 'PIC' ? part.pic : back._note.by, action: 'Sent back', comment: `Point ${back._sl}: ${back._note.text}` })
+    entries.push({
+      id: makeEntryId(row.id, c.partNo), templateRowId: row.id, activityId: 'pp-3', partNo: c.partNo, values, validationState: state,
+      currentStepIndex: state === 'Submitted' ? 1 : 0, updatedAt: history[history.length - 1].timestamp, updatedBy: 'Vendor', history
     })
   }
 }

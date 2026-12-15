@@ -20,7 +20,7 @@ import type { ActivityDefinition } from '../src/domain'
 import { buildVendorScores } from '../src/features/lessons/insights'
 import { fieldVisibleToPersona } from '../src/features/scope'
 import { SOR_ADHERENCE } from '../src/mock/sorAdherence'
-import { SORA_SHOWCASE } from '../src/mock/sorAdherenceShowcase'
+import { SORA_SHOWCASE, SOR_CONF_SHOWCASE } from '../src/mock/sorAdherenceShowcase'
 import { diffEntry, historyFor, foldSave } from '../src/engine/changeLog'
 import { pulledTableRows, rowsFromCount as rowsFromCount2, evaluateValidationRules as evalRules2, evaluateAll as evalAll2, rowRuleFor as rowRule2, ruleExtra as ruleExtra2, columnVisible as colVis2 } from '../src/engine'
 
@@ -460,7 +460,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 212)
+  assert.equal(STORE_VERSION, 213)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3343,4 +3343,28 @@ t('SOR Adherence showcase (client, Dec 15): every example opens without warnings
   const others = d.entries.filter((e) => e.activityId === 'mpp-12' && !SORA_SHOWCASE.some((c) => c.partNo === e.partNo))
   assert.deepEqual(others.filter((e) => Object.keys(e.values).length > 0).map((e) => e.partNo), [])
   assert.ok(others.every((e) => e.validationState === 'Draft'), 'no empty form waiting on MSIL')
+})
+
+t('SOR confirmation showcase (client, Dec 15): one part per step of the point review, with real points, waiting on the right role', async () => {
+  const { waitingRoles, rowStage } = await import('../src/engine')
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'pp-3')!
+  const rv = def.fields.find((f) => f.key === 'disagreed_points')!.rowReview!
+  const expect: Record<string, [string | null, string[]]> = {
+    empty: [null, []], categories: ['Draft', []], ready: ['Draft', []], pic: ['Submitted', ['PIC']], picPartly: ['Submitted', ['PIC']],
+    picSentBack: ['Sent back', []], sic: ['Submitted', ['SIC']], sicToPic: ['Submitted', ['PIC']], sicToVendor: ['Sent back', []], dpm: ['Submitted', ['DPM']]
+  }
+  for (const c of SOR_CONF_SHOWCASE) {
+    const e = d.entries.find((x) => x.partNo === c.partNo && x.activityId === 'pp-3')
+    const [state, roles] = expect[c.step]
+    assert.equal(e?.validationState ?? null, state, `${c.partNo} ${c.step}: state`)
+    if (!e) continue
+    const rows: any[] = e.values.disagreed_points
+    // One point row per disagreed point counted in the categories, each with its category and Sl.
+    assert.equal(rows.length, e.values.sor_categories.reduce((t: number, r: any) => t + r.disagree, 0))
+    for (const r of e.values.sor_categories) assert.equal(r.agree + r.disagree + r.not_applicable, r.total)
+    assert.deepEqual(waitingRoles(def, e.values), roles, `${c.partNo} ${c.step}: waiting on`)
+    if (c.step !== 'categories') assert.ok(rows.every((r) => r.requirement && r.reason), `${c.partNo}: points described`)
+    if (c.step === 'picSentBack' || c.step === 'sicToVendor') assert.ok(rows.some((r) => rowStage(r, rv) < 0 && r._note?.text), `${c.partNo}: a point back with the vendor, with the reason`)
+  }
 })
