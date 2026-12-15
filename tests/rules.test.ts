@@ -20,6 +20,7 @@ import type { ActivityDefinition } from '../src/domain'
 import { buildVendorScores } from '../src/features/lessons/insights'
 import { fieldVisibleToPersona } from '../src/features/scope'
 import { SOR_ADHERENCE } from '../src/mock/sorAdherence'
+import { SORA_SHOWCASE } from '../src/mock/sorAdherenceShowcase'
 import { diffEntry, historyFor, foldSave } from '../src/engine/changeLog'
 import { pulledTableRows, rowsFromCount as rowsFromCount2, evaluateValidationRules as evalRules2, evaluateAll as evalAll2, rowRuleFor as rowRule2, ruleExtra as ruleExtra2, columnVisible as colVis2 } from '../src/engine'
 
@@ -459,7 +460,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 211)
+  assert.equal(STORE_VERSION, 212)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3306,4 +3307,40 @@ t('Builder: every shipped activity can be published again as it is (no Review-st
   // A field added in the Builder with a fetched source still needs its attribute.
   const draft: any = { ...SEED_ACTIVITIES[0], sourceId: null, fields: [{ key: 'field_1_0', label: 'X', type: 'text', source: 'sap', mandatory: false, enteredBy: 'System', validatedBy: null, showOnDashboard: false }] }
   assert.equal(validateDraft(draft).filter((m) => m.severity === 'error').length, 1)
+})
+
+section('SOR Adherence examples (client, Dec 15)')
+t('SOR Adherence showcase (client, Dec 15): every example opens without warnings, follows its closed PP SOR, numbers add up', () => {
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'mpp-12')!
+  const states = new Set<string>()
+  for (const c of SORA_SHOWCASE) {
+    const pp = d.entries.find((e) => e.partNo === c.partNo && e.activityId === 'pp-3')
+    const sora = d.entries.find((e) => e.partNo === c.partNo && e.activityId === 'mpp-12')
+    assert.ok(pp && sora, `${c.partNo}: both forms seeded`)
+    assert.equal(pp!.validationState, 'Approved', `${c.partNo}: PP SOR closed`)
+    assert.ok(pp!.values.disagreed_points.every((r: any) => r._stage === 3), `${c.partNo}: every PP disagreed point closed`)
+    states.add(sora!.validationState)
+    const v = sora!.values
+    // The form pulls these rows from the PP SOR: what is seeded is exactly what it would pull (pulled columns).
+    for (const key of ['adherence_summary', 'disagreed_points']) {
+      const f = def.fields.find((x) => x.key === key)!
+      const pulled = pulledTableRows(f, SEED_ACTIVITIES, pp!.values[f.derivedRows!.fieldKey!])
+      assert.equal(v[key].length, pulled.rows.length, `${c.partNo} ${key}: row count`)
+      pulled.rows.forEach((r, i) => { for (const [k, val] of Object.entries(r)) assert.equal(String(v[key][i][k]), String(val), `${c.partNo} ${key}[${i}].${k}`) })
+    }
+    for (const r of pp!.values.sor_categories) assert.equal(r.agree + r.disagree + r.not_applicable, r.total, `${c.partNo} ${r.sor_category_name}: PP counts add up`)
+    for (const r of v.adherence_summary) {
+      assert.equal(r.disagreed_impl + r.disagreed_under + r.disagreed_not_impl, v.disagreed_points.filter((x: any) => x.pp_category === r.sor_category && x.status).length, `${c.partNo}: disagreed split counted`)
+    }
+    // Under-implementation rows: one per counted agreed point, numbered as the form numbers them.
+    const f = def.fields.find((x) => x.key === 'agreed_under_points')!
+    assert.deepEqual(v.agreed_under_points.map((r: any) => r._sl), rowsFromCount2(v.adherence_summary, f.derivedRows as any).map((r) => r._sl), `${c.partNo}: agreed under rows`)
+    assert.deepEqual(evalRules2(def, v), [], `${c.partNo}: no sum warnings`)
+  }
+  assert.deepEqual([...states].sort(), ['Approved', 'Draft', 'Sent back', 'Submitted'])
+  // Generic SOR Adherence rows are no longer seeded: other parts hold at most a vendor plan (planned dates), no form data.
+  const others = d.entries.filter((e) => e.activityId === 'mpp-12' && !SORA_SHOWCASE.some((c) => c.partNo === e.partNo))
+  assert.deepEqual(others.filter((e) => Object.keys(e.values).length > 0).map((e) => e.partNo), [])
+  assert.ok(others.every((e) => e.validationState === 'Draft'), 'no empty form waiting on MSIL')
 })

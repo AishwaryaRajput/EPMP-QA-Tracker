@@ -16,7 +16,10 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 211
+export const STORE_VERSION = 212
+// v212: client, Dec 15 — SOR Adherence examples: 10 e Vitara parts with a closed PP SOR (named categories, real
+// disagreed points) and the SOR Adherence at each step (7 with the vendor, 2 with MSIL, 1 closed); the generic SOR
+// Adherence sample rows (numbers that did not add up, blank disagreed points) are no longer seeded
 // v211: client, Dec 13 — the PIC's inspection dates are typed by the PIC and owed before it sends the form on (Part
 // inspection first inspection, OT and OTOP verification dates, Process audit actual date; a draft save goes without
 // them); each point the PIC checks has its "PIC closed on" date (editable, kept) and an optional closure comment
