@@ -1679,7 +1679,8 @@ const dayMs = 86400000
 const isoDay = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : undefined)
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * dayMs).toISOString().slice(0, 10)
 /** The cascading delay of an activity's steps (undefined when no actual is late or nothing is left to push). */
-export function cascadeRisk(def: Pick<ActivityDefinition, 'cascade'>, values: Record<string, any>): CascadeRisk | undefined {
+/** `hasDependents`: other activities depend on this one (ActivityDefinition.dependsOn), so a late step is a risk even with nothing of its own left to push. */
+export function cascadeRisk(def: Pick<ActivityDefinition, 'cascade'>, values: Record<string, any>, hasDependents = false): CascadeRisk | undefined {
   const steps = def.cascade?.steps ?? []
   let days = 0
   let from = ''
@@ -1699,7 +1700,7 @@ export function cascadeRisk(def: Pick<ActivityDefinition, 'cascade'>, values: Re
     const p = isoDay(values[s.planned])
     return { label: s.label, planned: p, expected: p ? addDays(p, days) : undefined }
   })
-  return impacted.length || def.cascade?.downstream?.length ? { days, from, impacted } : undefined
+  return impacted.length || hasDependents || def.cascade?.downstream?.length ? { days, from, impacted } : undefined
 }
 
 
