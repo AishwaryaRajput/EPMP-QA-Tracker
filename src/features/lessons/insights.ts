@@ -48,9 +48,37 @@ export interface VendorScore {
   topNgCategory?: string
 }
 
-const INSPECTION_STATUS_KEYS = ['inspection_status', 'bcf_status', 'status', 'audit_status']
-const NG_CATEGORY_KEYS = ['ng_dropdown', 'ng_category']
-const DELAY_REASON_KEYS = ['non_otop_reason', 'delay_reason']
+/**
+ * What each field counts for, read from its configuration only (FieldDefinition.insight / isDelayReason), never from a
+ * field key: an Admin-built activity feeds the track record as soon as its fields say so.
+ */
+function insightOf(def: ActivityDefinition | undefined, e: ActivityEntry) {
+  const fields = def?.fields ?? []
+  const result = fields.find((f) => f.insight?.kind === 'result' && e.values[f.key] !== undefined && e.values[f.key] !== '')
+  const onTime = fields.filter((f) => f.insight?.kind === 'onTime')
+  const cats: string[] = []
+  for (const f of fields) {
+    if (f.insight?.kind !== 'ngCategory') continue
+    const val = e.values[f.key]
+    const col = f.insight.column
+    if (col && Array.isArray(val)) { for (const r of val) if (r?.[col]) cats.push(String(r[col])) }
+    else for (const c of Array.isArray(val) ? val : typeof val === 'string' && val ? [val] : []) cats.push(String(c))
+  }
+  const delays: string[] = []
+  for (const f of fields) {
+    if (!f.isDelayReason) continue
+    const val = e.values[f.key]
+    const txt = typeof val === 'string' ? val : val && typeof val === 'object' && !Array.isArray(val) ? String(val.reason ?? '') : ''
+    if (txt.trim()) delays.push(txt)
+  }
+  return {
+    inspected: !!result,
+    ng: !!result && result.insight?.kind === 'result' && e.values[result.key] === result.insight.ngValue,
+    onTime: onTime.some((f) => f.insight?.kind === 'onTime' && e.values[f.key] === f.insight.onValue),
+    missed: onTime.some((f) => f.insight?.kind === 'onTime' && e.values[f.key] === f.insight.missValue),
+    cats, delays
+  }
+}
 
 function topOf(counts: Map<string, number>): string | undefined {
   let best: string | undefined
@@ -67,7 +95,8 @@ interface Ctx {
 }
 
 /** Build a per-vendor score from the whole track record. */
-export function buildVendorScores({ entries, parts, templateRows }: Ctx): VendorScore[] {
+export function buildVendorScores({ entries, parts, activities, templateRows }: Ctx): VendorScore[] {
+  const actById = new Map(activities.map((a) => [a.id, a]))
   const partByNo = new Map(parts.map((p) => [p.partNo, p]))
   const rowById = new Map(templateRows.map((r) => [r.id, r]))
   const scores = new Map<string, VendorScore>()
@@ -115,50 +144,21 @@ export function buildVendorScores({ entries, parts, templateRows }: Ctx): Vendor
       if (!hadSendBack) s.firstTimeRight += 1
     }
 
-    // Inspection NG.
-    for (const k of INSPECTION_STATUS_KEYS) {
-      if (k in e.values) {
-        s.inspections += 1
-        if (e.values[k] === 'NG') s.ngCount += 1
-        break
-      }
-    }
-    // OTOP.
-    if ('otop_status' in e.values) {
-      if (e.values.otop_status === 'OTOP') s.otop += 1
-      else if (e.values.otop_status === 'Non-OTOP') s.nonOtop += 1
-    }
+    const ins = insightOf(actById.get(e.activityId), e)
+    // Inspection result (FieldDefinition.insight 'result').
+    if (ins.inspected) { s.inspections += 1; if (ins.ng) s.ngCount += 1 }
+    // On time (insight 'onTime', e.g. OTOP).
+    if (ins.onTime) s.otop += 1
+    else if (ins.missed) s.nonOtop += 1
     // Deviations on the entry.
     for (const d of e.deviations ?? []) {
       s.deviations += 1
       if (d.status === 'Approved') s.deviationsApproved += 1
       if (d.status === 'Rejected') s.deviationsRejected += 1
     }
-    // Delay / NG reasons for the "top reason" insight.
-    for (const k of DELAY_REASON_KEYS) {
-      const val = e.values[k]
-      if (typeof val === 'string' && val.trim()) {
-        const m = delayReasons.get(v)!
-        m.set(val, (m.get(val) ?? 0) + 1)
-      }
-    }
-    // Table-style NG rows (PP11 "NG details"): one category per row.
-    if (Array.isArray(e.values['ng_rows'])) {
-      for (const row of e.values['ng_rows']) {
-        if (row?.cat) {
-          const m = ngCats.get(v)!
-          m.set(row.cat, (m.get(row.cat) ?? 0) + 1)
-        }
-      }
-    }
-    for (const k of NG_CATEGORY_KEYS) {
-      const val = e.values[k]
-      const arr = Array.isArray(val) ? val : typeof val === 'string' && val ? [val] : []
-      for (const cat of arr) {
-        const m = ngCats.get(v)!
-        m.set(cat, (m.get(cat) ?? 0) + 1)
-      }
-    }
+    // Delay reasons and NG categories for the "top reason" insights.
+    for (const r of ins.delays) delayReasons.get(v)!.set(r, (delayReasons.get(v)!.get(r) ?? 0) + 1)
+    for (const c of ins.cats) ngCats.get(v)!.set(c, (ngCats.get(v)!.get(c) ?? 0) + 1)
   }
 
   for (const [v, s] of scores) {
@@ -282,13 +282,12 @@ function scoreEntries(es: { ng: number; inspections: number; sentBack: number; t
 interface HeatRow { ng: number; inspections: number; sentBack: number; total: number; approved: number }
 function emptyRow(): HeatRow { return { ng: 0, inspections: 0, sentBack: 0, total: 0, approved: 0 } }
 
-function tally(row: HeatRow, e: ActivityEntry) {
+function tally(row: HeatRow, e: ActivityEntry, def: ActivityDefinition | undefined) {
   row.total += 1
   if (e.history.some((h) => h.action === 'Sent back')) row.sentBack += 1
   if (e.validationState === 'Approved') row.approved += 1
-  for (const k of INSPECTION_STATUS_KEYS) {
-    if (k in e.values) { row.inspections += 1; if (e.values[k] === 'NG') row.ng += 1; break }
-  }
+  const ins = insightOf(def, e)
+  if (ins.inspected) { row.inspections += 1; if (ins.ng) row.ng += 1 }
 }
 
 /** Vendor (rows) × activity (cols) heat map, optionally filtered to one technical category. */
@@ -312,7 +311,7 @@ export function buildActivityHeatMap({ entries, parts, activities, templateRows 
     activityUse.set(act.id, { label: act.name, ms: row.milestoneId })
     const byAct = buckets.get(part.vendorName) ?? new Map()
     const r = byAct.get(act.id) ?? emptyRow()
-    tally(r, e)
+    tally(r, e, act)
     byAct.set(act.id, r)
     buckets.set(part.vendorName, byAct)
   }
@@ -354,7 +353,7 @@ export function buildVendorActivityHeatMap(
     if (categoryFilter && categoryFilter !== 'All' && (part.technicalCategory ?? 'OtherAssy') !== categoryFilter) continue
     actMeta.set(act.id, { label: act.name, ms: row.milestoneId })
     const r = byAct.get(act.id) ?? emptyRow()
-    tally(r, e)
+    tally(r, e, act)
     byAct.set(act.id, r)
   }
   const rows = Array.from(actMeta.entries())
@@ -395,7 +394,7 @@ export interface RiskPrediction {
 /** Narrow a vendor's history to the activities sharing a family (by shared status keys). */
 function familyRates(
   entries: ActivityEntry[], partByNo: Map<string, PartRecord>, rowById: Map<string, TemplateRow>,
-  vendorName: string, activityId: string
+  vendorName: string, activityId: string, def: ActivityDefinition | undefined
 ): { total: number; late: number; ng: number; inspections: number; sentBack: number; otopMiss: number; otopTotal: number } {
   let total = 0, late = 0, ng = 0, inspections = 0, sentBack = 0, otopMiss = 0, otopTotal = 0
   for (const e of entries) {
@@ -405,14 +404,11 @@ function familyRates(
     if (row.activityId !== activityId) continue // same activity across models = the relevant track record
     total += 1
     if (e.history.some((h) => h.action === 'Sent back')) sentBack += 1
-    for (const k of INSPECTION_STATUS_KEYS) {
-      if (k in e.values) { inspections += 1; if (e.values[k] === 'NG') ng += 1; break }
-    }
-    if ('otop_status' in e.values) {
-      otopTotal += 1
-      if (e.values.otop_status === 'Non-OTOP') otopMiss += 1
-    }
-    if (e.values.actual_date_beyond_mrd === 'Y' || e.values.correction_beyond_mrd === true) late += 1
+    const ins = insightOf(def, e)
+    if (ins.inspected) { inspections += 1; if (ins.ng) ng += 1 }
+    if (ins.onTime || ins.missed) { otopTotal += 1; if (ins.missed) otopMiss += 1 }
+    // Late: a field whose configuration says which value marks the part late (FieldDefinition.lateWhen).
+    if ((def?.fields ?? []).some((f) => f.lateWhen !== undefined && e.values[f.key] !== undefined && String(e.values[f.key]) === f.lateWhen)) late += 1
   }
   return { total, late, ng, inspections, sentBack, otopMiss, otopTotal }
 }
@@ -437,7 +433,7 @@ export function predictRisk(ctx: Ctx, instanceRyg: { partNo: string; activityId:
     const act = row ? actById.get(row.activityId) : undefined
     if (!part || !row || !act || part.supersededBy) continue
 
-    const r = familyRates(entries, partByNo, rowById, part.vendorName, row.activityId)
+    const r = familyRates(entries, partByNo, rowById, part.vendorName, row.activityId, act)
     const ryg = rygByKey.get(`${row.id}|${part.partNo}`) ?? 'Green'
 
     let score = 0

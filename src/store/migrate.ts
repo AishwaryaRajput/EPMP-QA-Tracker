@@ -16,7 +16,9 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 217
+export const STORE_VERSION = 218
+// v218: client, Dec 16 — the PIC's own forms are approved PIC → SIC → DPM (each at its own step); every sample case
+// agrees with today's rules (dates in order, flow tables built by the flow, SOR points by their review, sums matching)
 // v217: client, Dec 16 — RYG per activity from its configuration (duration / single-day / quality, worst wins, the reasons
 // on click) and finish-to-start dependencies per trial for the cascading risk (OT → Part inspection in PP; OTOP → SOR
 // adherence, Part inspection, Process audit, Homologation in MPP; OTOP → Part inspection, PPVT in SOP); Homologation:

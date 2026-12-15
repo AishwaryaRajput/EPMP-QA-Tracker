@@ -222,6 +222,10 @@ type SorStep =
   | 'sic' | 'sicToPic' | 'sicToVendor' // the SIC decides; one point back to the PIC / to the vendor
   | 'dpm' // the DPM decides
   | 'dpmToPic' // the DPM sent a point back to the PIC
+  | 'approved' // every point accepted by the PIC, the SIC and the DPM
+
+/** Category sets for the other sample parts' SOR confirmation (client, Dec 16: real points, not "Disagreed point 1"). */
+export const SOR_CATEGORY_SETS: SorCategory[][] = [[MATERIAL, SURFACE], [DIMENSIONAL, TESTING], [MATERIAL, PACKAGING], [SURFACE, DIMENSIONAL], [TESTING, PACKAGING]]
 
 export interface SorConfCase {
   partNo: string
@@ -286,6 +290,11 @@ export function sorConfEntry(def: ActivityDefinition, c: SorConfCase, today: str
       if (i === 1) decide(i, 'DPM', { dpm_decision: 'Reject', dpm_comment: 'Class 8.8 is not accepted on the motor mount joint: keep 10.9 and give the cost impact.' }, at(-1, '17:00'))
       else decide(i, 'DPM', { dpm_decision: 'Accept', dpm_comment: '' }, at(-1, '17:00'))
     }
+  }
+  if (c.step === 'approved') {
+    for (let i = 0; i < n; i++) accept(i)
+    for (let i = 0; i < n; i++) decide(i, 'SIC', { sic_decision: 'Accept', sic_comment: '' }, at(-2, '12:00'))
+    for (let i = 0; i < n; i++) decide(i, 'DPM', { dpm_decision: 'Accept', dpm_comment: '' }, at(-1, '17:00'))
   }
   const values = { sor_categories: categories, disagreed_points: rows }
   return { values, state: reviewEntryState(def, values) ?? 'Submitted' }

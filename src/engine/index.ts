@@ -2353,7 +2353,7 @@ export function taskOf(
     const idx = entry?.currentStepIndex ?? 0
     const step = steps[idx] ?? steps[steps.length - 1]
     if (!step) return null
-    return `${step.role} ${idx >= steps.length - 1 ? 'Approve' : 'Review'}`
+    return `${step.role} ${idx >= steps.length - 1 || /approv/i.test(step.label ?? '') ? 'Approve' : 'Review'}`
   }
   const first = steps[0]
   if (!first) return null
@@ -2395,7 +2395,7 @@ export function flowTasks(
   const tasks: { label: string; role: string }[] = [
     ...(vendorFirst ? [{ label: 'PIC Release', role: 'PIC' }, { label: 'Vendor Acknowledge', role: 'Vendor' }] : []),
     { label: vendorFirst ? 'Vendor Submit' : `${steps[0].role} Data Entry`, role: steps[0].role },
-    ...steps.slice(1).map((s, k) => ({ label: `${s.role} ${k === steps.length - 2 ? 'Approve' : 'Review'}`, role: s.role })),
+    ...steps.slice(1).map((s, k) => ({ label: `${s.role} ${k === steps.length - 2 || /approv/i.test(s.label ?? '') ? 'Approve' : 'Review'}`, role: s.role })),
     ...(steps.length === 1 ? [{ label: `${steps[0].role} Approve`, role: steps[0].role }] : []),
   ]
   // Client, Dec 15: a shared screen whose rows are worked (rowWork): the rows' own steps between the entry and the

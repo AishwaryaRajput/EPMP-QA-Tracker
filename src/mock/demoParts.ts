@@ -3,7 +3,7 @@
  * (qaStore's initial state) and "Reset demo data" brings them back.
  */
 import { staffIdOf } from '../domain/people'
-import { makeEntryId, plannedDateOwner } from '../domain'
+import { approvedPlanDates, makeEntryId, plannedDateOwner } from '../domain'
 import { deriveTechnicalCategory } from '../domain/timelineCatalog'
 import type {
   Action,
@@ -23,10 +23,10 @@ import type {
 import { addDays, followsMainPart, getFilteredData, resolveInstanceDates, evaluateCalculatedFields, evaluateConditionalRules, getMilestoneMrd, rowsFromActivityTable, rowsFromCount } from '../engine'
 import { subTypeMrdKey } from '../domain/timelineCatalog'
 import { rowsToStart, ruleExtra, stampSubmittedCells } from '../engine/rules'
-import { newRowFor, reviewFields } from '../engine/rowReview'
+import { newRowFor, reviewEntryState, reviewFields } from '../engine/rowReview'
 import { sapTier2Rows } from './index'
 import { inspectionShowcaseCases, otopShowcaseCases } from './otopShowcase'
-import { SORA_SHOWCASE, SOR_CONF_SHOWCASE, soraPpSorValues, soraValues, sorConfEntry } from './sorAdherenceShowcase'
+import { SORA_SHOWCASE, SOR_CONF_SHOWCASE, SOR_CATEGORY_SETS, soraPpSorValues, soraValues, sorConfEntry } from './sorAdherenceShowcase'
 import { APP_TODAY } from '../domain/today'
 import { sampleIntakeAttrs } from './partIntakeFields'
 
@@ -280,6 +280,190 @@ function sampleValue(field: FieldDefinition, n: number, mrd: string, partNo: str
   }
 }
 
+/**
+ * Sample values follow the activity's own checks (client, Dec 16: old cases opened with today's rules must agree):
+ * "A + B must equal C" on fields, and the date checks — not in the future, "end on or after start", "start before end".
+ */
+const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+export function settleSample(def: ActivityDefinition, values: Record<string, any>, today = APP_TODAY): void {
+  const rules = def.validationRules ?? []
+  const has = (v: unknown) => v !== undefined && v !== null && v !== ''
+  for (const r of rules) {
+    if (r.scope !== 'fields' || (r.type && r.type !== 'sum') || r.op !== '=' || r.right.length !== 1 || r.right[0].includes('.')) continue
+    const right = def.fields.find((f) => f.key === r.right[0])
+    // "table.column" adds the column over the table's rows.
+    const valueOf = (k: string) => {
+      if (!k.includes('.')) return Number(values[k]) || 0
+      const [t, c] = k.split('.')
+      return (Array.isArray(values[t]) ? values[t] : []).reduce((n: number, row: Record<string, any>) => n + (Number(row?.[c]) || 0), 0)
+    }
+    const sum = r.left.reduce((t, k) => t + valueOf(k), 0)
+    if (!r.left.some((k) => (k.includes('.') ? Array.isArray(values[k.split('.')[0]]) : has(values[k])))) continue
+    if (right && right.source !== 'calculated' && !right.calc && right.enteredBy !== 'System') values[r.right[0]] = sum
+    else if (!r.left.some((k) => k.includes('.'))) {
+      const last = r.left[r.left.length - 1]
+      values[last] = Math.max(0, (Number(values[r.right[0]]) || 0) - (sum - (Number(values[last]) || 0)))
+    }
+  }
+  const dateRules = rules.filter((r) => r.scope === 'fields' && r.field && (r.type === 'compare' || r.type === 'notFuture' || r.type === 'requires'))
+  for (let pass = 0; pass < 8; pass++) {
+    let changed = false
+    for (const r of dateRules) {
+      const k = r.field!
+      const v = values[k]
+      if (r.type === 'requires') {
+        if (has(v) && r.requiresField && !has(values[r.requiresField])) { values[r.requiresField] = isDay(v) ? addDays(v, -1) : v; changed = true }
+        continue
+      }
+      if (!isDay(v)) continue
+      if (r.type === 'notFuture') {
+        if (v > today) { values[k] = today; changed = true }
+        continue
+      }
+      const o = r.compareTo?.kind === 'field' ? values[(r.compareTo as { key: string }).key] : undefined
+      if (!isDay(o)) continue
+      const ok = r.op === '>=' ? v >= o : r.op === '>' ? v > o : r.op === '<=' ? v <= o : r.op === '<' ? v < o : true
+      if (!ok) { values[k] = r.op === '>' ? addDays(o, 1) : r.op === '<' ? addDays(o, -1) : o; changed = true }
+    }
+    if (!changed) break
+  }
+}
+
+/** The one check row of a form (e.g. the OT check): the filler's date on time (before the MRD), OK-type statuses;
+ *  MSIL's side (its status and verification date) only once the form is approved. */
+function checkRow(f: FieldDefinition, approved: boolean, mrd: string, lastPlanned?: string): Record<string, any> {
+  let day = addDays(mrd, -15) < APP_TODAY ? addDays(mrd, -15) : addDays(APP_TODAY, -3)
+  if (lastPlanned && lastPlanned < day) day = lastPlanned
+  const row: Record<string, any> = {}
+  for (const c of f.columns ?? []) {
+    if (c.calc || c.autoFill || c.enteredBy === 'System') continue
+    const by = c.enteredBy ?? f.enteredBy
+    if (by !== 'Vendor' && !(approved && by === 'PIC')) continue
+    if (c.type === 'date') row[c.key] = by === 'Vendor' ? day : addDays(day, 2)
+    else if (c.type === 'dropdown') row[c.key] = (c.options ?? [])[0] ?? ''
+    else if (c.type === 'text' && c.required) row[c.key] = 'No ECN'
+  }
+  return row
+}
+
+/** "A + B + C = Total" on each row of a table: the last part takes what is left (or the total grows to the sum). */
+export function settleTableSums(def: ActivityDefinition, values: Record<string, any>): void {
+  for (const r of def.validationRules ?? []) {
+    if (r.scope === 'fields' || (r.type && r.type !== 'sum') || r.op !== '=' || r.right.length !== 1 || !r.left.length) continue
+    const rows: Record<string, any>[] = Array.isArray(values[r.scope.tableField]) ? values[r.scope.tableField] : []
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue
+      const total = Number(row[r.right[0]]) || 0
+      const sum = r.left.reduce((t, k) => t + (Number(row[k]) || 0), 0)
+      if (sum === total) continue
+      const last = r.left[r.left.length - 1]
+      const others = sum - (Number(row[last]) || 0)
+      if (others <= total) row[last] = total - others
+      else row[r.right[0]] = sum
+    }
+  }
+}
+
+/**
+ * The sample values of one generic case (scenario 0 approved, 1 submitted, 2 sent back, 3 draft = the form's first
+ * half), made to agree with the activity's rules: dates in order and on time, flow tables empty, sums matching,
+ * calculated values worked out, hidden fields dropped.
+ */
+function genericValues(def: ActivityDefinition, part: PartRecord, mrd: string, n: number, scenario: number, entries: ActivityEntry[]): Record<string, any> {
+  let values: Record<string, any> = {}
+  def.fields.forEach((f, fi) => {
+    if (f.dataOnly) return // fed by the system, not entered
+    // Draft = the first half of the form, in order (a later step's date never before an earlier one's).
+    if (scenario === 3 && fi >= Math.ceil(def.fields.length / 2)) return
+    values[f.key] = sampleValue(f, n + fi, mrd, part.partNo)
+  })
+  // Derived tables: SAP rows, or rows taken from the earlier activity's table (PP04 is built before PP05).
+  for (const f of def.fields) {
+    const d = f.derivedRows
+    if (!d || !(f.key in values)) continue
+    // Derived columns replace the generated sample cells; the other columns keep their sample values.
+    const sample: Record<string, any>[] = Array.isArray(values[f.key]) ? values[f.key] : []
+    let incoming: Record<string, any>[]
+    if (d.from === 'sap') {
+      incoming = sapTier2Rows(part.partNo)
+    } else if (d.from === 'count') {
+      // Keep the sample counts small and consistent: agree + disagree = total, 1–2 disagreed points per category.
+      const srcRows: Record<string, any>[] = Array.isArray(values[d.fieldKey]) ? values[d.fieldKey] : []
+      srcRows.forEach((r, i) => {
+        r.total = 5
+        r.disagree = (i % 2) + 1
+        r.agree = 5 - r.disagree
+      })
+      incoming = rowsFromCount(srcRows, d)
+    } else {
+      const src = entries.find((e) => e.activityId === d.activityId && e.partNo === part.partNo)?.values[d.fieldKey]
+      incoming = rowsFromActivityTable(src, d.where, { code: 'code', name: 'name' })
+    }
+    values[f.key] = incoming.map((r, i) => ({ ...(sample[i % Math.max(sample.length, 1)] ?? {}), ...r }))
+  }
+  // Client, Dec 16: planned dates in the form's order, one after the other, before the MRD; each actual on its
+  // planned date (never after today) — a generic sample is on time; the late cases have their own examples.
+  {
+    const planned = def.fields.filter((f) => f.type === 'date' && /planned/.test(f.key) && f.key in values)
+    // Ending before the activity's own target (e.g. OT: MRD − 60 days), else MRD − 5.
+    const target = Number((def.parameters ?? []).find((x) => x.key === 'target_days')?.value) || 0
+    const last = addDays(mrd, -target - 5)
+    planned.forEach((f, i) => { values[f.key] = addDays(last, -(planned.length - 1 - i) * 4) })
+    for (const f of def.fields) {
+      if (f.type !== 'date' || !/actual/.test(f.key) || !(f.key in values)) continue
+      const p = values[f.key.replace('actual', 'planned')] ?? values[f.key.replace('_actual_date', '_planned_date')]
+      if (typeof p === 'string') values[f.key] = p < APP_TODAY ? p : addDays(APP_TODAY, -1)
+    }
+  }
+  // Client, Dec 16: tables the flow builds itself (review points, next rounds, delay reasons) start empty — random rows
+  // there made no sense against today's rules (a "round 7" with a rejected closure on a part never sent back). A
+  // check row (one per form, e.g. the OT check) gets the filler's on-time date and status; MSIL's side once approved.
+  for (const f of def.fields) {
+    if (f.type !== 'table' || !(f.key in values) || f.derivedRows) continue
+    const host = (!!(f.showUnderGroupsOf || f.showUnderGroupsOfElse) && f.maxRows === 1 && !f.nextRow) || (f.maxRows === 1 && f.minRows === 1 && !f.rowReview)
+    if (host) values[f.key] = [checkRow(f, scenario === 0, mrd, def.fields.filter((x) => x.type === 'date' && /planned/.test(x.key)).map((x) => values[x.key]).filter((v): v is string => typeof v === 'string').pop())]
+    else if (f.rowReview || f.nextRow || f.minRows) values[f.key] = []
+  }
+  // Make the random sample numbers satisfy the activity's sum rules so sample parts open without warnings.
+  for (const rule of def.validationRules ?? []) {
+    if (rule.scope === 'fields') {
+      if (rule.op === '<=' && rule.left.length === 1 && rule.right.length === 1 && !rule.left[0].includes('.') && !rule.right[0].includes('.')) {
+        const cap = Number(values[rule.right[0]])
+        if (Number.isFinite(cap) && Number(values[rule.left[0]]) > cap) values[rule.left[0]] = cap
+      }
+    } else {
+      const rows: Record<string, any>[] = Array.isArray(values[rule.scope.tableField]) ? values[rule.scope.tableField] : []
+      if (rule.op === '=' && rule.right.length === 1 && rule.left.length >= 1) {
+        for (const r of rows) {
+          const last = rule.left[rule.left.length - 1]
+          const others = rule.left.slice(0, -1).reduce((t, k) => t + (Number(r[k]) || 0), 0)
+          r[last] = Math.max(0, (Number(r[rule.right[0]]) || 0) - others)
+        }
+      }
+    }
+  }
+  settleSample(def, values)
+  values = evaluateCalculatedFields(def, values, part, mrd)
+  // Drop values of hidden fields; repeat because hiding one field can hide fields that depend on it.
+  for (let pass = 0; pass < 4; pass++) {
+    const cond = evaluateConditionalRules(def.fields, values)
+    // Only entered values a rule hides (calculated and "not on the form" fields stay: other rules read them).
+const hidden = def.fields.filter((f) => cond[f.key] && !cond[f.key].visible && f.key in values && !f.hiddenFromForm && f.source !== 'calculated')
+    if (hidden.length === 0) break
+    for (const f of hidden) delete values[f.key]
+  }
+  // Client, Dec 16: the SOR confirmation's points follow their review (startReview / decideRow), with real points;
+  // random decisions on them showed points "sent back" on forms that were approved.
+  if (def.id === 'pp-3' && reviewFields(def).length) {
+    values = sorConfEntry(def, {
+      partNo: part.partNo, partName: part.partName, department: part.department, note: '',
+      categories: SOR_CATEGORY_SETS[n % SOR_CATEGORY_SETS.length],
+      step: scenario === 0 ? 'approved' : scenario === 1 ? 'pic' : scenario === 2 ? 'picSentBack' : 'ready'
+    }, '2026-10-13').values
+  }
+  return values
+}
+
 export interface DemoData {
   parts: PartRecord[]
   entries: ActivityEntry[]
@@ -378,77 +562,27 @@ export function buildDemoData(
         }
         if (scenario === 4) return
         const mrd = getMilestoneMrd(model, row.subType ? subTypeMrdKey(row.milestoneId, row.subType) : row.milestoneId) ?? '2026-10-24'
-        const vendorFlow = def.flow.steps.length > 1
+        const vendorFlow = def.flow.steps[0]?.role === 'Vendor'
         // Not released yet: the vendor has done nothing; the PIC's own activities are only started (draft).
         if (DEMO_PARTS[pi].fresh && (vendorFlow || scenario !== 3)) return
-        let values: Record<string, any> = {}
-        def.fields.forEach((f, fi) => {
-          if (f.dataOnly) return // fed by the system, not entered
-          if (scenario === 3 && fi % 2 === 1) return // draft = half filled
-          values[f.key] = sampleValue(f, pi * 3 + ri + fi, mrd, part.partNo)
-        })
-        // Derived tables: SAP rows, or rows taken from the earlier activity's table (PP04 is built before PP05).
-        for (const f of def.fields) {
-          const d = f.derivedRows
-          if (!d || !(f.key in values)) continue
-          // Derived columns replace the generated sample cells; the other columns keep their sample values.
-          const sample: Record<string, any>[] = Array.isArray(values[f.key]) ? values[f.key] : []
-          let incoming: Record<string, any>[]
-          if (d.from === 'sap') {
-            incoming = sapTier2Rows(part.partNo)
-          } else if (d.from === 'count') {
-            // Keep the sample counts small and consistent: agree + disagree = total, 1–2 disagreed points per category.
-            const srcRows: Record<string, any>[] = Array.isArray(values[d.fieldKey]) ? values[d.fieldKey] : []
-            srcRows.forEach((r, i) => {
-              r.total = 5
-              r.disagree = (i % 2) + 1
-              r.agree = 5 - r.disagree
-            })
-            incoming = rowsFromCount(srcRows, d)
-          } else {
-            const src = entries.find((e) => e.activityId === d.activityId && e.partNo === part.partNo)?.values[d.fieldKey]
-            incoming = rowsFromActivityTable(src, d.where, { code: 'code', name: 'name' })
-          }
-          values[f.key] = incoming.map((r, i) => ({ ...(sample[i % Math.max(sample.length, 1)] ?? {}), ...r }))
-        }
-        // Make the random sample numbers satisfy the activity's sum rules so sample parts open without warnings.
-        for (const rule of def.validationRules ?? []) {
-          if (rule.scope === 'fields') {
-            if (rule.op === '<=' && rule.left.length === 1 && rule.right.length === 1 && !rule.left[0].includes('.') && !rule.right[0].includes('.')) {
-              const cap = Number(values[rule.right[0]])
-              if (Number.isFinite(cap) && Number(values[rule.left[0]]) > cap) values[rule.left[0]] = cap
-            }
-          } else {
-            const rows: Record<string, any>[] = Array.isArray(values[rule.scope.tableField]) ? values[rule.scope.tableField] : []
-            if (rule.op === '=' && rule.right.length === 1 && rule.left.length >= 1) {
-              for (const r of rows) {
-                const last = rule.left[rule.left.length - 1]
-                const others = rule.left.slice(0, -1).reduce((t, k) => t + (Number(r[k]) || 0), 0)
-                r[last] = Math.max(0, (Number(r[rule.right[0]]) || 0) - others)
-              }
-            }
-          }
-        }
-        values = evaluateCalculatedFields(def, values, part, mrd)
-        // Drop values of hidden fields; repeat because hiding one field can hide fields that depend on it.
-        for (let pass = 0; pass < 4; pass++) {
-          const cond = evaluateConditionalRules(def.fields, values)
-          // Only entered values a rule hides (calculated and "not on the form" fields stay: other rules read them).
-      const hidden = def.fields.filter((f) => cond[f.key] && !cond[f.key].visible && f.key in values && !f.hiddenFromForm && f.source !== 'calculated')
-          if (hidden.length === 0) break
-          for (const f of hidden) delete values[f.key]
-        }
+        let values = genericValues(def, part, mrd, pi * 3 + ri, scenario, entries)
 
         const history: HistoryLog[] = []
         let validationState: ActivityEntry['validationState'] = 'Draft'
         let step = 0
+        const stepsN = def.flow.steps.length
+        // The approvals after the entry, in the flow's order (client, Dec 16: the PIC first, then the SIC, then the DPM).
+        const approvals = (upTo: number, last: string) => def.flow.steps.slice(1, upTo).map((st, k, all) => ({
+          timestamp: `${addDays(last, k - all.length)}T${String(10 + k).padStart(2, '0')}:00:00Z`, persona: st.role, ...(st.role === 'PIC' ? { actorName: part.pic } : {}), action: 'Approved'
+        }) as HistoryLog)
         if (scenario === 0) {
           validationState = 'Approved'
-          step = def.flow.steps.length - 1
+          step = stepsN - 1
           // Spread the completion dates over the past weeks (so progress-over-time charts have a shape).
           const done = addDays('2026-10-14', -(((pi * 7 + ri * 3) % 28) + 1))
-          if (vendorFlow) history.push({ timestamp: `${addDays(done, -2)}T10:00:00Z`, persona: 'Vendor', action: 'Submitted' })
-          history.push({ timestamp: `${done}T10:00:00Z`, persona: 'PIC', actorName: part.pic, action: 'Approved' })
+          history.push({ timestamp: `${addDays(done, -3)}T10:00:00Z`, persona: vendorFlow ? 'Vendor' : 'PIC', ...(vendorFlow ? {} : { actorName: part.pic }), action: 'Submitted' })
+          history.push(...approvals(stepsN, done))
+          if (stepsN === 1) history.push({ timestamp: `${done}T10:00:00Z`, persona: 'PIC', actorName: part.pic, action: 'Approved' })
         } else if (scenario === 1 && vendorFlow) {
           validationState = 'Submitted'
           step = 1
@@ -456,21 +590,32 @@ export function buildDemoData(
         } else if (scenario === 2 && vendorFlow) {
           validationState = 'Sent back'
           history.push({ timestamp: '2026-10-12T10:00:00Z', persona: 'Vendor', action: 'Submitted' })
-          // Mostly the PIC sends back; every fourth one the SIC does (shows on the PIC's "Returned to vendor" by SIC).
-          history.push(ri % 4 === 0
-            ? { timestamp: '2026-10-13T10:00:00Z', persona: 'SIC', action: 'Sent back', comment: 'Evidence missing, please resubmit with the report.' }
-            : { timestamp: '2026-10-13T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Sent back', comment: 'Please re-check the values and resubmit.' })
-        } else if (scenario === 2 && pi % 2 === 0) {
-          // PIC-only activity the SIC returned to the PIC for correction (the SIC's "Returned to PIC").
+          history.push({ timestamp: '2026-10-13T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Sent back', comment: 'Please re-check the values and resubmit.' })
+        } else if (scenario === 1 && stepsN > 1) {
+          // The PIC's own form, submitted: waiting for the PIC's approval, the SIC's or the DPM's, in turn across parts.
+          validationState = 'Submitted'
+          step = 1 + ((pi + ri) % (stepsN - 1))
+          history.push({ timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Submitted' })
+          history.push(...approvals(step, '2026-10-13'))
+        } else if (scenario === 2 && pi % 2 === 0 && stepsN > 2) {
+          // The PIC's own form the SIC returned to the PIC for correction (the SIC's "Returned to PIC").
           validationState = 'Sent back'
           step = 0
-          history.push({ timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Submitted' })
+          history.push({ timestamp: '2026-10-10T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Submitted' })
+          history.push({ timestamp: '2026-10-11T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Approved' })
           history.push({ timestamp: '2026-10-12T15:00:00Z', persona: 'SIC', action: 'Sent back', comment: 'Please correct and confirm again.' })
         } else if (scenario === 1 || scenario === 2) {
-          // PIC-only activity: show it as approved so the list stays varied
+          // Approved by everyone, so the list stays varied.
           validationState = 'Approved'
-          step = 0
-          history.push({ timestamp: '2026-10-09T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Approved' })
+          step = stepsN - 1
+          history.push({ timestamp: '2026-10-06T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Submitted' })
+          history.push(...approvals(stepsN, '2026-10-09'))
+          if (stepsN === 1) history.push({ timestamp: '2026-10-09T10:00:00Z', persona: 'PIC', actorName: part.pic, action: 'Approved' })
+        }
+        // The SOR confirmation's points carry their own review state (genericValues): the form follows it.
+        if (reviewFields(def).length && def.id === 'pp-3') {
+          validationState = reviewEntryState(def, values) ?? validationState
+          if (validationState === 'Draft' || validationState === 'Sent back') step = 0
         }
         entries.push({
           id: makeEntryId(row.id, part.partNo),
@@ -560,6 +705,42 @@ export function buildDemoData(
   seedSoraShowcase(entries, parts, actById, templateRows, models)
   seedSorConfShowcase(entries, parts, actById, templateRows)
   delayReasons.push(...seedVendorDelays(entries, parts, activities, templateRows, models, partReleases, partAcks, delayReasons))
+  // An activity that reads another one (derivedRows from an activity) has nothing before that one is approved: its
+  // samples on a part whose source is not approved are not started (a later step may have moved the source back).
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]
+    const sources = (actById.get(e.activityId)?.fields ?? []).flatMap((f) => (f.derivedRows?.from === 'activity' ? [f.derivedRows.activityId] : []))
+    if (sources.some((a) => entries.find((x) => x.activityId === a && x.partNo === e.partNo)?.validationState !== 'Approved')) entries.splice(i, 1)
+  }
+  // Client, Dec 16: every sample case, whatever made it, agrees with today's checks (sums, date order, nothing in the
+  // future); a case changed here has its calculated values worked out again.
+  for (const e of entries) {
+    const def = actById.get(e.activityId)
+    if (!def) continue
+    const before = JSON.stringify(e.values)
+    // Planned dates the vendor's approved plan gives (FieldDefinition.fromVendorPlan) hold that plan, as the form shows it.
+    const plan = def.followVendorPlan ? approvedPlanDates(e.vendorPlan) : undefined
+    if (plan) for (const f of def.fields) {
+      const d = f.fromVendorPlan === 'start' ? plan.start : f.fromVendorPlan === 'end' ? plan.date : undefined
+      if (d && f.key in e.values) e.values[f.key] = d
+    }
+    // … and an on-time sample stays on time against it (an actual never after its planned date when no delay is given).
+    if (plan && !def.fields.some((f) => f.type === 'table' && f.minRows && Array.isArray(e.values[f.key]) && e.values[f.key].length > 0)) for (const f of def.fields) {
+      if (f.type !== 'date' || !/actual/.test(f.key) || typeof e.values[f.key] !== 'string') continue
+      const p = e.values[f.key.replace('actual', 'planned')]
+      if (typeof p === 'string' && e.values[f.key] > p && p <= APP_TODAY) e.values[f.key] = p
+    }
+    settleSample(def, e.values)
+    // (A form still being filled may hold a sum not finished yet.)
+    if (e.validationState === 'Submitted' || e.validationState === 'Approved') settleTableSums(def, e.values)
+    if (JSON.stringify(e.values) === before) continue
+    const part = parts.find((p) => p.partNo === e.partNo)
+    const row = templateRows.find((r) => r.id === e.templateRowId)
+    if (!part || !row) continue
+    const model = models.find((m) => m.name === part.model)
+    const mrd = getMilestoneMrd(model, row.subType ? subTypeMrdKey(row.milestoneId, row.subType) : row.milestoneId) ?? '2026-10-24'
+    e.values = evaluateCalculatedFields(def, e.values, part, mrd)
+  }
   return { parts, entries, partReleases, partAcks, delayReasons, models }
 }
 
@@ -1126,18 +1307,26 @@ function seedVendorDelays(
     )
   })
   // Only the 10 chosen below should wait on the vendor. Any other late item the vendor holds is shown as already submitted.
+  // Client, Dec 16: a form shown as submitted has what a submit asks for (no empty or half-filled "submitted" forms).
+  const fullValues = (i: (typeof insts)[number], n: number) => {
+    const model = models.find((m) => m.name === i.part.model)
+    const mrd = getMilestoneMrd(model, i.row.subType ? subTypeMrdKey(i.row.milestoneId, i.row.subType) : i.row.milestoneId) ?? '2026-10-24'
+    return genericValues(i.activity, i.part, mrd, n, 1, entries)
+  }
+  let nth = 0
   const settle = (i: (typeof insts)[number]) => {
     const id = makeEntryId(i.row.id, i.part.partNo)
     const e = entries.find((x) => x.id === id)
     if (e) {
       if (e.validationState === 'Draft' || e.validationState === 'Sent back') {
+        e.values = reviewFields(i.activity).length ? fullValues(i, nth++) : { ...fullValues(i, nth++), ...e.values }
         e.validationState = 'Submitted'
         e.currentStepIndex = 1
         e.history = [{ timestamp: '2026-10-13T10:00:00Z', persona: 'Vendor', action: 'Submitted' }]
       }
     } else {
       entries.push({
-        id, templateRowId: i.row.id, activityId: i.activity.id, partNo: i.part.partNo, values: {}, validationState: 'Submitted',
+        id, templateRowId: i.row.id, activityId: i.activity.id, partNo: i.part.partNo, values: fullValues(i, nth++), validationState: 'Submitted',
         history: [{ timestamp: '2026-10-13T10:00:00Z', persona: 'Vendor', action: 'Submitted' }], currentStepIndex: 1,
         updatedAt: NOW, updatedBy: 'Vendor'
       })
@@ -1161,6 +1350,11 @@ function seedVendorDelays(
     const id = makeEntryId(i.row.id, i.part.partNo)
     const e = entries.find((x) => x.id === id)
     if (e) {
+      // With the vendor again: points under review go back to the vendor's own (client, Dec 16).
+      if (reviewFields(i.activity).length && i.activity.id === 'pp-3') {
+        const model = models.find((m) => m.name === i.part.model)
+        e.values = genericValues(i.activity, i.part, getMilestoneMrd(model, i.row.milestoneId) ?? '2026-10-24', n, n % 3 === 2 ? 2 : 3, entries)
+      }
       e.validationState = n % 3 === 2 ? 'Sent back' : 'Draft'
       e.currentStepIndex = 0
       e.history = e.validationState === 'Sent back'

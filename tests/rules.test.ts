@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 217)
+  assert.equal(STORE_VERSION, 218)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -1349,12 +1349,15 @@ t('Client 182 / 183 / 185: a late tool step pushes the later ones and the part\'
   // At risk: OT itself and the same part's Part inspection (not yet approved).
   const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
   const ot = d.entries.find((e) => e.activityId === 'pp-9')!
-  const entries = [...d.entries.filter((e) => e !== ot), { ...ot, validationState: 'Draft' as const, values: { ...ot.values, ...v } }]
+  // (Only these tool dates: the sample's own later dates are on time and would catch the delay up.)
+  const otherThanDates = Object.fromEntries(Object.entries(ot.values).filter(([k]) => !/_date$/.test(k) && k !== 'ot_check'))
+  const entries = [...d.entries.filter((e) => e !== ot), { ...ot, validationState: 'Draft' as const, values: { ...otherThanDates, ...v } }]
   const insts = getFilteredData(entries, SEED_ACTIVITIES, d.parts, SEED_TEMPLATE_ROWS, SEED_MODELS, { milestone: 'All', section: 'All', model: 'All', vendor: 'All', type: 'All' }, 'overview')
   const mine = insts.filter((i) => i.part.partNo === ot.partNo)
   assert.equal(mine.find((i) => i.activity.id === 'pp-9')?.atRisk?.days, 10)
   const pi = mine.find((i) => i.activity.id === 'pp-11')
-  if (pi && pi.status !== 'Approved') assert.equal(pi.atRisk?.from, 'Tool cutting start')
+  // At risk from the OT cascade — or from its own lateness when that is the larger (the worst risk is the one shown).
+  if (pi && pi.status !== 'Approved') assert.ok(pi.atRisk && (pi.atRisk.from === 'Tool cutting start' || pi.atRisk.days >= 10), JSON.stringify(pi.atRisk))
 })
 t('Homologation: PIC\'s two answers hand the form to the vendor (camera available + status); Approve only when not applicable or the camera is verified', async () => {
   const { sendBackDue, approveAllowed, evaluateCalculatedFields, evaluateFieldStates } = await import('../src/engine')
@@ -1541,6 +1544,7 @@ t('Part inspection: every judged value is split Vendor | PIC under one header; t
 
 t('Part inspection: point by point — plan + target (PIC ✓), then the vendor\'s closure and judgment and MSIL\'s Accept / Reject per point; open points carry on; OK only when all are accepted', async () => {
   const { rowsToStart, sendBackDue, evaluateCalculatedFields, newRowFor, cellEditable, carryRows, rowRuleFor, startReview, decideRow, pendingByPoint, pendingCounts } = await import('../src/engine')
+  const { syncCarried } = await import('../src/engine/rules')
   const pi = PP_ACTIVITIES.find((a) => a.id === 'pp-11')!
   const ng = pi.fields.find((f) => f.key === 'ng_rows')!
   const re = pi.fields.find((f) => f.key === 'reinspection')!
@@ -1548,7 +1552,8 @@ t('Part inspection: point by point — plan + target (PIC ✓), then the vendor\
   // Client, Dec 10: who each point is with at each step (role + what), and the counts at the top of the form.
   const owners = (v: Record<string, any>) => [...pendingByPoint(ng, v.ng_rows).entries()].map(([k, steps]) => [k, steps.map((s) => `${s.role}:${s.what}${s.waiting ? '(waiting)' : ''}`).join(' + ')])
   const counts = (v: Record<string, any>, who: string) => { const c = pendingCounts(ng, v.ng_rows, who); return [c.mine.points, c.theirs.points] }
-  const calc = (v: Record<string, any>) => evaluateCalculatedFields(pi, v, undefined, '2026-12-01', '2026-11-20', extra)
+  // As the form shows it: carried copies follow their point's earlier round (carry.sync, e.g. the plan MSIL accepted).
+  const calc = (v: Record<string, any>) => evaluateCalculatedFields(pi, syncCarried(pi, v), undefined, '2026-12-01', '2026-11-20', extra)
   const col = (k: string) => ng.columns!.find((c) => c.key === k)!
   const pic = (r: any, d: string, remark?: string) => decideRow(ng, r, 'PIC', { pic_decision: d, ...(remark ? { pic_remark: remark } : {}) }).row!
   const submit = (v: Record<string, any>) => calc(startReview(pi, v))
@@ -1604,7 +1609,8 @@ t('Part inspection: point by point — plan + target (PIC ✓), then the vendor\
   const v5 = calc({ ...s2, ng_rows: [...v3.ng_rows, c1, c2] })
   assert.equal(v5.inspection_status, 'NG')
   assert.equal(sendBackDue(pi, v5, extra), true, 'new plan owed')
-  assert.deepEqual(owners(v5), [['p-1', ''], ['p-2', 'Vendor:plan']], 'point 1 closed (nothing open); point 2 closure rejected: a new plan with the vendor')
+  // (A closure MSIL rejected with a remark goes back as "revise the action plan (sent back)".)
+  assert.deepEqual(owners(v5), [['p-1', ''], ['p-2', 'Vendor:plan-again']], 'point 1 closed (nothing open); point 2 closure rejected: a new plan with the vendor')
   assert.deepEqual([counts(v5, 'PIC'), counts(v5, 'Vendor')], [[0, 1], [1, 0]])
   assert.equal(rowRuleFor(pi, v5, extra)(col('plan').requiredRule!, c2), true)
   assert.deepEqual(newRowFor(ng, 'PIC', v5), { round: 2, point_no: 3, raised_by: 'PIC' }, 'new points in any round')
@@ -1651,7 +1657,9 @@ t('Rounds never stall: an accepted point with no plan (old data) goes back to th
   const pes = demo.entries.filter((x: any) => x.activityId === 'pp-11' && x.values.reinspection); assert.ok(pes.length > 0, 'sample has re-inspected cases')
   for (const e of pes) {
     const v = evaluateCalculatedFields(pi, e.values, undefined, '2026-12-01', '2026-11-20', { ...ruleExtra2(pi, {}), mrd: '2026-12-01' })
-    const closed = v.ng_rows.filter((r: any) => r.round === 2).every((r: any) => r.pic_judgment === 'Accept')
+    // OK once the points re-inspected in round 2 are all accepted (a re-inspection only just opened has none yet).
+    const r2 = v.ng_rows.filter((r: any) => r.round === 2)
+    const closed = r2.length > 0 && r2.every((r: any) => r.pic_judgment === 'Accept')
     assert.equal(v.inspection_status, closed ? 'OK' : 'NG', e.partNo)
   }
 })
@@ -3496,4 +3504,55 @@ t('An always-editable vendor field (OT tool dates) is open while the form is ope
   assert.equal(canEditField(f, 'Vendor', { validationState: 'Submitted' } as any, {}), true)
   assert.equal(canEditField(f, 'Vendor', { validationState: 'Approved' } as any, {}), false)
   assert.equal(canEditField(f, 'Vendor', { validationState: 'Approved' } as any, { reopened: true }), true)
+})
+
+t('Sample data (client, Dec 16): every submitted or approved sample case passes today\'s checks; calculated values are current; points agree with their form', async () => {
+  const { validateSave, ruleContext, evaluateRules } = await import('../src/engine/saveRules')
+  const { reviewEntryState, hasReviewRows } = await import('../src/engine/rowReview')
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const problems: string[] = []
+  for (const e of d.entries) {
+    if (e.notApplicable) continue
+    const def = SEED_ACTIVITIES.find((a) => a.id === e.activityId)!
+    const row = SEED_TEMPLATE_ROWS.find((r) => r.id === e.templateRowId)!
+    const part = d.parts.find((p) => p.partNo === e.partNo)!
+    const extra = ruleContext(def, row, part, e, d.models.find((m) => m.name === part.model))
+    const filler = def.flow.steps[0]?.role ?? 'PIC'
+    if (e.validationState === 'Submitted' || e.validationState === 'Approved') {
+      for (const i of validateSave(def, e, e.values, part, extra, { persona: filler, mandatory: true }).issues) if (i.severity === 'block') problems.push(`${def.id} ${e.partNo} [${e.validationState}]: ${i.message}`)
+    }
+    const { values: live } = evaluateRules(def, { ...e.values }, part, extra)
+    for (const f of def.fields) {
+      if (!(f.source === 'calculated' || f.calc) || f.type === 'table' || e.values[f.key] === undefined || live[f.key] === undefined) continue
+      if (JSON.stringify(e.values[f.key]) !== JSON.stringify(live[f.key])) problems.push(`${def.id} ${e.partNo}: stored ${f.key} ${JSON.stringify(e.values[f.key])}, now ${JSON.stringify(live[f.key])}`)
+    }
+    // A form approved has no point still open; one with MSIL has none waiting on nobody (the showcase's "round open
+    // while the plan waits" cases show points with the vendor on a form with MSIL, by design).
+    if (hasReviewRows(def, live) && e.validationState === 'Approved' && reviewEntryState(def, live) === 'Sent back') problems.push(`${def.id} ${e.partNo}: approved with points sent back`)
+  }
+  assert.deepEqual(problems, [])
+})
+
+t('The PIC\'s own forms (client, Dec 16): the PIC submits and approves first, then the SIC approves, then the DPM', async () => {
+  const { transitionEntry, taskOf } = await import('../src/engine')
+  for (const id of ['pp-1', 'pp-2', 'pp-5', 'pp-6', 'pp-16']) {
+    const def = act(id)
+    assert.deepEqual(def.flow.steps.map((s) => s.role), ['PIC', 'PIC', 'SIC', 'DPM'], id)
+    let e: any = { id: 'e', templateRowId: 'r', activityId: id, partNo: 'P', values: {}, validationState: 'Draft', history: [], currentStepIndex: 0, updatedAt: '', updatedBy: 'PIC' }
+    const task = () => taskOf({ activity: def, entry: e, part: { partNo: 'P' } as any, status: e.validationState }, { releases: [], acks: [] })
+    assert.equal(task(), 'PIC Data Entry')
+    e = transitionEntry(def, e, 'Submit', undefined, 'PIC')
+    assert.deepEqual([e.validationState, e.currentStepIndex, task()], ['Submitted', 1, 'PIC Approve'])
+    e = transitionEntry(def, e, 'Approve', undefined, 'PIC')
+    assert.deepEqual([e.validationState, e.currentStepIndex, task()], ['Submitted', 2, 'SIC Approve'])
+    e = transitionEntry(def, e, 'Approve', undefined, 'SIC')
+    assert.deepEqual([e.validationState, e.currentStepIndex, task()], ['Submitted', 3, 'DPM Approve'])
+    e = transitionEntry(def, e, 'Approve', undefined, 'DPM')
+    assert.equal(e.validationState, 'Approved')
+  }
+  // Sample forms waiting at the SIC or the DPM show the earlier approvals in their history.
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const waiting = d.entries.filter((e) => ['pp-1', 'pp-6'].includes(e.activityId) && e.validationState === 'Submitted')
+  assert.ok(waiting.some((e) => e.currentStepIndex === 2) && waiting.some((e) => e.currentStepIndex === 3))
+  for (const e of waiting) assert.equal(e.history.filter((h) => h.action === 'Approved').length, e.currentStepIndex - 1, e.partNo)
 })

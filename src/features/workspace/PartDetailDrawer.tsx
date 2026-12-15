@@ -951,6 +951,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   // A bundled part following its main part takes no actions here (they happen on the main part).
   const isSubmitted = entryState === 'Submitted' && !isNa && !following
   const isPic = currentPersona === 'PIC' || currentPersona === 'SIC' || currentPersona === 'DPM'
+  // Client, Dec 16: approvals go in the flow's order — the PIC first, then the SIC, then the DPM. A submitted form is
+  // approved (or sent back) only by the role of the step it waits at.
+  const atMyStep = currentPersona === 'Admin' || activity.flow.steps[entry?.currentStepIndex ?? 0]?.role === currentPersona
   const canSubmit = (entryState === 'Draft' || entryState === 'Sent back') && !isNa && !following
   const isVendorActivity = activity.ownerPersona === 'Vendor' || activity.flow?.steps?.[0]?.role === 'Vendor'
   const isWaitingForVendor = isVendorActivity && canSubmit && currentPersona !== 'Vendor' && currentPersona !== 'Admin' && (!rowReviewActive || (entryState === 'Draft' && decisionInfo.awaiting.length === 0))
@@ -2137,7 +2140,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           )}
           {/* Also on a form with reviewed rows once nothing waits for a decision and its close condition holds (e.g. an OT
               case closed by the PIC's OT check after earlier Non-OT rounds): otherwise nothing could close it (E2E, Dec 16). */}
-          {isPic && isSubmitted && objections.rows.length === 0 && (!rowReviewActive || (!!activity.approveWhen && canApprove && decisionInfo.awaiting.length === 0)) && (
+          {isPic && isSubmitted && atMyStep && objections.rows.length === 0 && (!rowReviewActive || (!!activity.approveWhen && canApprove && decisionInfo.awaiting.length === 0)) && (
             <div className="flex w-full flex-wrap items-center gap-2">
               <label htmlFor="pic-approve-comment" className="sr-only">Comment (optional)</label>
               <input

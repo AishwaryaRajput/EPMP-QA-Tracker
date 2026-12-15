@@ -39,7 +39,7 @@ import { ATTRIBUTE_CATALOGUE } from '../mock/attributeCatalogue'
 import { syncArchetype } from '../domain/governance'
 import { mainPartOf } from '../domain/bundling'
 import { putBlob, deleteBlob, clearBlobs } from './docBlobs'
-import { newRowFor, startReview, reopenRows, rowStage } from '../engine/rowReview'
+import { hasReviewRows, newRowFor, startReview, reopenRows, rowStage } from '../engine/rowReview'
 import { reopenSubmittedCells, resolveEnteredBy, detectNotifyChanges, toChange, groupSubmit, groupDecide, canDecideGroup, groupFieldKeys, groupsToRepeat, groupRepeat, rowsToStart, rowsToWithdraw, carryRows, joinRows, uncarryRows, rowRuleFor, sendBackDue, approveAllowed, ruleExtra, deviationRequired, overrideEvents, overrideNotices, fieldMissing, openLoopMessage } from '../engine/rules'
 import { evaluateRules, validateSave, issuesForTouched } from '../engine/saveRules'
 import type { SaveIssue } from '../engine/saveRules'
@@ -2115,6 +2115,12 @@ export const useQAStore = create<QAStoreState>()(
             currentPersona === 'PIC' && part
               ? getPicOn(part, state.picAssignments, DEMO_TODAY).name || undefined
               : undefined
+          // Client, Dec 16: a submitted form is approved or sent back by the role of the step it waits at (PIC first, then SIC,
+          // then DPM). Forms whose reviewed rows drive the state (decisions per point) follow those rows instead.
+          if ((action === 'Approve' || action === 'Send back') && entry.validationState === 'Submitted' && (currentPersona === 'PIC' || currentPersona === 'SIC' || currentPersona === 'DPM') && !hasReviewRows(activity, entry.values)) {
+            const stepRole = activity.flow.steps[entry.currentStepIndex]?.role
+            if (stepRole && stepRole !== currentPersona) return {}
+          }
           // Submit / Approve wait until every open review loop of the entry is accepted.
           if (action === 'Submit' || action === 'Approve') {
             const row = state.templateRows.find((r) => r.id === entry.templateRowId)

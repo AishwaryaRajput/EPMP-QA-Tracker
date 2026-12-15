@@ -132,8 +132,17 @@ const FLOW_VENDOR_PIC: ApprovalFlow = {
     { stepIndex: 1, role: 'PIC', label: 'PIC Validation', allowedOutcomes: ['Approve', 'Edit', 'Send back'] }
   ]
 }
+/**
+ * The PIC's own forms (client, Dec 16): the PIC fills and submits, then approves first; the SIC approves next, then the
+ * DPM. Each approves only at its own step; a send-back returns the form to the PIC.
+ */
 const FLOW_PIC: ApprovalFlow = {
-  steps: [{ stepIndex: 0, role: 'PIC', label: 'PIC Confirmation', allowedOutcomes: ['Approve', 'Edit'] }]
+  steps: [
+    { stepIndex: 0, role: 'PIC', label: 'PIC Confirmation', allowedOutcomes: ['Submit'] },
+    { stepIndex: 1, role: 'PIC', label: 'PIC approval', allowedOutcomes: ['Approve', 'Edit', 'Send back'] },
+    { stepIndex: 2, role: 'SIC', label: 'SIC approval', allowedOutcomes: ['Approve', 'Send back'] },
+    { stepIndex: 3, role: 'DPM', label: 'DPM approval', allowedOutcomes: ['Approve', 'Send back'] }
+  ]
 }
 
 /** Activity names after the configured renames (PpActivityConfig.name). */
