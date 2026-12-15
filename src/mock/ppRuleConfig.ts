@@ -631,8 +631,9 @@ export const PP9_CONFIG: PpActivityConfig = {
     // Client, Dec 9: the part's OTOP is at risk too.
     downstream: ['pp-11', 'mpp-1']
   },
-  // Client: the OT dates as one table, event by event (go-ahead → tool cutting → assembly → trial → OT). Same fields,
-  // same rules; one-date events sit under Planned end / Actual end. The OT row shows the OT check (entered below).
+  // Client: the OT dates as one table, event by event (go-ahead → tool cutting → assembly → trial). Same fields,
+  // same rules; one-date events sit under Planned end / Actual end. OT itself is in the OT check below (client, Dec 16:
+  // no OT row in the table).
   fieldGrid: [{
     id: 'ot-dates', title: 'OT dates by event',
     columns: ['Planned start', 'Planned end', 'Actual start', 'Actual end', 'Status', 'Delay remark'],
@@ -640,8 +641,7 @@ export const PP9_CONFIG: PpActivityConfig = {
       { label: 'Tool go-ahead (MSIL)', cells: [null, 'msil_tool_go_ahead_date', null, null, 'applicability_of_msil_tool_go_ahead', 'tool_go_ahead_remark'] },
       { label: 'Tool cutting', cells: ['tool_cutting_planned_start_date', 'tool_cutting_planned_end_date', 'tool_cutting_actual_start_date', 'tool_cutting_actual_end_date', 'tool_cutting_status', 'tool_cutting_delay_remark'] },
       { label: 'Tool assembly', cells: ['tool_assembly_planned_start_date', 'tool_assembly_planned_end_date', 'tool_assembly_actual_start_date', 'tool_assembly_actual_end_date', 'tool_assembly_status', 'tool_assembly_delay_remark'] },
-      { label: 'Tool trial', cells: [null, 'tool_trial_planned_date', null, 'tool_trial_actual_date', 'tool_trial_status', 'tool_trial_delay_remark'] },
-      { label: 'OT', cells: [null, 'ot_planned_date', null, 'actual_ot_date', 'ot_status', null], note: 'Actual OT date: entered in the OT check below' }
+      { label: 'Tool trial', cells: [null, 'tool_trial_planned_date', null, 'tool_trial_actual_date', 'tool_trial_status', 'tool_trial_delay_remark'] }
     ]
   }],
   // OT status has its own Delay reason field, so the generic "Reason for delay" pop-up is off.

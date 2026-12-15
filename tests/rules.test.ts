@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 215)
+  assert.equal(STORE_VERSION, 216)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3394,10 +3394,10 @@ t('My Work "Approval workflow": sent back by SIC / DPM counts whole forms and si
 })
 
 section('OT dates by event (client, Dec 15)')
-t('OT status: the dates are one table, a row per event (go-ahead → OT); every cell is a field of the form; each step\'s delay remark can be given whenever its dates can change', () => {
+t('OT status: the dates are one table, a row per event (go-ahead → trial; OT stays in the OT check); every cell is a field of the form; each step\'s delay remark can be given whenever its dates can change', () => {
   const g = (pp9.fieldGrid ?? [])[0]
   assert.ok(g, 'OT has its dates table')
-  assert.deepEqual(g.rows.map((r) => r.label), ['Tool go-ahead (MSIL)', 'Tool cutting', 'Tool assembly', 'Tool trial', 'OT'])
+  assert.deepEqual(g.rows.map((r) => r.label), ['Tool go-ahead (MSIL)', 'Tool cutting', 'Tool assembly', 'Tool trial'])
   assert.deepEqual(g.columns, ['Planned start', 'Planned end', 'Actual start', 'Actual end', 'Status', 'Delay remark'])
   for (const r of g.rows) {
     assert.equal(r.cells.length, g.columns.length, r.label)

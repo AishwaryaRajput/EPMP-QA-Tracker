@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 215
+export const STORE_VERSION = 216
+// v216: client — OT dates table without the OT row (OT stays in the OT check)
 // v215: client — OT status: the dates as one table, a row per event (go-ahead, tool cutting, assembly, trial, OT);
 // each step's delay remark can be given whenever its dates can change
 // v214: client — My Work "Approval workflow" (pending for SIC / DPM approval, sent back by SIC / DPM); an SOR
