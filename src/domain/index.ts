@@ -27,6 +27,12 @@ export type FieldType =
  */
 export interface TableColumn {
   /**
+   * Its `required` / `requiredRule` is owed by its own role (`enteredBy`) whoever owns the table (e.g. the PIC's date in
+   * the vendor's inspection row), and only to send the form on (Submit, Approve, decisions, a save while the form is
+   * with that role); a draft save goes without it.
+   */
+  requiredOnSubmit?: boolean
+  /**
    * A date the system writes: today's date as soon as this row condition holds (e.g. the action marked Closed), kept from
    * then on; cleared again if the condition stops holding (e.g. the closure undone before it was submitted).
    */
@@ -202,6 +208,11 @@ export interface RowReviewStage {
   reopenColumns?: string[]
   /** Filler cells cleared (and open again) when this stage sends the row back to the vendor, e.g. an action already marked Closed while its plan is sent back. */
   clearOnReject?: string[]
+  /**
+   * Columns of this stage kept when the row is sent back or sent again (the others are cleared to be decided anew),
+   * e.g. the day the PIC checked a closure, needed later for the re-inspection date.
+   */
+  keepColumns?: string[]
 }
 
 /** A destination for a rejected row: close it, return it to the Vendor, or return it to an earlier stage's role. */
@@ -629,6 +640,8 @@ export type DerivedRows =
 export interface FieldDefinition {
   /** A date field the system writes: today's date as soon as this condition holds (e.g. the activity closed), then kept. */
   stampDateWhen?: ConditionNode
+  /** Mandatory only to send the form on (Submit, Approve, a save while the form is with its role); a draft save goes without it. */
+  requiredOnSubmit?: boolean
   key: string
   label: string
   type: FieldType

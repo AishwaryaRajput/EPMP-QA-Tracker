@@ -45,6 +45,11 @@ export function stageColumnKeys(st: RowReviewStage): string[] {
   return [...new Set([st.decisionColumn, st.routeColumn, st.commentColumn, ...st.columns].filter((k): k is string => !!k))]
 }
 
+/** The stage's columns cleared when the row is sent back or sent again: all but its `keepColumns`. */
+export function clearedStageKeys(st: RowReviewStage): string[] {
+  return stageColumnKeys(st).filter((k) => !(st.keepColumns ?? []).includes(k))
+}
+
 /** Index of the stage that fills this column, or -1 when it is a Vendor (or plain) column. */
 export function columnStage(rv: RowReview, key: string): number {
   return rv.stages.findIndex((s) => stageColumnKeys(s).includes(key))
@@ -319,7 +324,8 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
 
   if (st.recordTo && isBlank(row[st.recordTo.column]) && (!st.recordTo.when || matches(st.recordTo.when, row))) {
     row[st.recordTo.column] = decision
-    if (st.recordTo.dateColumn) row[st.recordTo.dateColumn] = at.slice(0, 10)
+    // A date the reviewer typed (e.g. the day the PIC really checked the closure) is kept; else the day of the decision.
+    if (st.recordTo.dateColumn && isBlank(row[st.recordTo.dateColumn])) row[st.recordTo.dateColumn] = at.slice(0, 10)
   }
 
   // Client #239: accepted, the remark of this stage's last rejection is history (kept in the row's log), not the
@@ -334,7 +340,7 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
 
   const clearFrom = (from: number) => {
     stageIndexList(rv, from).forEach((s) => {
-      for (const k of stageColumnKeys(rv.stages[s])) delete row[k]
+      for (const k of clearedStageKeys(rv.stages[s])) delete row[k]
     })
   }
 
@@ -370,7 +376,7 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
   if (route.to === 'Vendor' && rv.mustChangeOnResend?.length) row._returned = Object.fromEntries(rv.mustChangeOnResend.map((k) => [k, row[k] ?? null]))
   // RowReviewStage.reopenColumns: only those filler cells go back (cleared, open again); the row stays at this stage.
   if (route.to === 'Vendor' && st.reopenColumns?.length) {
-    for (const k of stageColumnKeys(st)) if (k !== st.commentColumn) delete row[k]
+    for (const k of clearedStageKeys(st)) if (k !== st.commentColumn) delete row[k]
     for (const k of st.reopenColumns) delete row[k]
     if (Array.isArray(row._sent)) row._sent = row._sent.filter((k: string) => !st.reopenColumns!.includes(k))
     if (st.commentColumn && noteText) row[st.commentColumn] = noteText
@@ -526,7 +532,7 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
       if (unchangedSinceSendBack(rv, r)) return r
       const o: Row = submitLate(f, { ...r, _stage: 0 }, at)
       delete o._returned
-      for (const st of rv.stages) for (const k of stageColumnKeys(st)) delete o[k]
+      for (const st of rv.stages) for (const k of clearedStageKeys(st)) delete o[k]
       const again = rowLog(r).length > 0 || !!r._note
       // Changes against what was last sent (client, Dec 9: a date changed then saved as a draft before sending was missed
       // when compared with the last save); rows sent before this snapshot existed fall back to the last save.
@@ -725,6 +731,38 @@ export function reviewEntryState(def: Pick<ActivityDefinition, 'fields'>, values
   if (withVendor) return 'Sent back'
   // Every row closed approves the form, unless the table says more follows (the reviewer then approves it).
   return inReview || fields.some((f) => f.rowReview!.approveWhenClosed === false) ? 'Submitted' : 'Approved'
+}
+
+/**
+ * Client, Dec 15: where the rows stand on a shared screen — a reviewed table filled by a role that does not start the
+ * form's flow (e.g. the vendor's observations in an audit the PIC runs), whose rows go back and forth on their own:
+ *  - 'filler': some row waits for its filler (new, sent back, or its decision waiting for the filler, e.g. a closure);
+ *  - 'review': none does, and some row awaits a reviewer (`role`);
+ *  - 'done': every row is decided.
+ * `returned`: a row is back with the filler after a reviewer sent it back; `resent`: a row was sent again after that.
+ * Null when the activity has no such table or it has no rows (the form's own state then tells).
+ */
+export function rowWork(def: Pick<ActivityDefinition, 'fields' | 'flow'>, values: Record<string, any> | undefined): { kind: 'filler' | 'review' | 'done'; role: string; returned: boolean; resent: boolean } | null {
+  const first = def.flow?.steps?.[0]?.role
+  const fields = reviewFields(def).filter((f) => f.enteredBy && f.enteredBy !== first)
+  let any = false, filler = '', reviewer = '', returned = false, resent = false
+  for (const f of fields) {
+    const rv = f.rowReview!
+    const rows: Row[] = Array.isArray(values?.[f.key]) ? values![f.key] : []
+    for (const r of rows) {
+      any = true
+      const s = rowStage(r, rv)
+      const waiting = s >= 0 && s < rv.stages.length && !!rv.stages[s].waitFor && !matches(rv.stages[s].waitFor!, r)
+      if (r?._note) returned = true
+      if (s >= 0 && rowLog(r).some((e) => typeof e !== 'string' && (e.action === 'Resubmitted' || e.action === 'Sent again'))) resent = true
+      if (s < 0 || waiting) filler ||= f.enteredBy!
+      else if (s < rv.stages.length && !isRowHeld(rv, rows, r)) reviewer ||= rv.stages[s].role
+    }
+  }
+  if (!any) return null
+  if (filler) return { kind: 'filler', role: filler, returned, resent }
+  if (reviewer) return { kind: 'review', role: reviewer, returned, resent }
+  return { kind: 'done', role: first ?? '', returned, resent }
 }
 
 /** Roles that currently have rows to decide (for the My Work queues). */

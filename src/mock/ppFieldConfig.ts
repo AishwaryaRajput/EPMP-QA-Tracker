@@ -65,6 +65,8 @@ export interface PpFieldSpec {
   lockSubmittedCells?: boolean
   keepSubmittedOnSendBack?: boolean
   lockOnceSubmitted?: boolean
+  /** Mandatory only to send the form on (FieldDefinition.requiredOnSubmit). */
+  requiredOnSubmit?: boolean
   /** Table: rows under a heading per value of this column (FieldDefinition.groupRowsBy). */
   groupRowsBy?: string
   /** Table: the read-only points summary above its rounds (FieldDefinition.pointsSummary). */
@@ -453,6 +455,7 @@ const POINT_COLS: TableColumn[] = [
   { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) , tags: [{ when: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), label: 'Beyond MRD', tone: 'danger' }] },
   // One decision column: on a point's action plan and timeline (a new point, or one not closed) or on its closure.
   pointDecisionCol(NEEDS_PLAN),
+  ...INSP_LIVE.picClosureCols(),
   { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
 ]
 const PP11: PpFieldSpec[] = [
@@ -478,11 +481,10 @@ const PP11: PpFieldSpec[] = [
       { key: 'vendor_date', label: 'Vendor', group: 'Actual inspection date', type: 'date', enteredBy: 'Vendor', required: true },
       // The PIC's date and status open once the vendor's actual inspection date is in (client, Dec 8, as OTOP), unless already given.
       // Client, Dec 9: owed by the PIC (and marked) once the vendor has given its date.
-      // Client, Dec 10: never left blank — filled by the system with the day the PIC first judges round 1 (its OK / NG, an
-      // NG point it raises, or a decision on a vendor's point); the PIC may change it, also once round 2 has opened.
-      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual inspection date', type: 'date', enteredBy: 'PIC', requiredRule: OR(filled(F('msil_status')), filled(F('vendor_date'))), lockRule: AND(blank(F('vendor_date')), blank(F('msil_date'))), lockMessage: 'Opens once the vendor gives the actual inspection date.',
-        // (Its NG by default is the system's, not a judgment: only an OK, or NG with no point yet, is the PIC's own.)
-        stampDateWhen: OR(filled(F('msil_date')), AND(filled(F('msil_status')), ne(F('msil_status'), F('pic_ng_default'))), gt(F('pic_round1_acts'), K(0))), reopenWhen: filled(F('vendor_date')), openInEarlierRows: true },
+      // Client, Dec 13: typed by the PIC (no longer filled by the system), editable, and owed before the PIC sends the
+      // form on (a draft save goes without it); the PIC may change it, also once round 2 has opened.
+      { key: 'msil_date', label: 'PIC (MSIL)', group: 'Actual inspection date', type: 'date', enteredBy: 'PIC', requiredRule: OR(filled(F('msil_status')), filled(F('vendor_date'))), requiredOnSubmit: true, lockRule: AND(blank(F('vendor_date')), blank(F('msil_date'))), lockMessage: 'Opens once the vendor gives the actual inspection date.',
+        reopenWhen: filled(F('vendor_date')), openInEarlierRows: true },
       { key: 'ecn', label: 'ECN against which the part was checked', type: 'text', enteredBy: 'Vendor', required: true },
       { key: 'vendor_status', label: 'Vendor', group: 'Inspection status', type: 'dropdown', options: OK_NG, enteredBy: 'Vendor', required: true },
       // Client, Dec 10: NG by default as soon as round 1 has an NG point; it stays as the record of what the PIC found at
@@ -642,7 +644,12 @@ const PP6: PpFieldSpec[] = [
 // approved, the PIC closes the activity.
 /** An observation is addressed: its plan and its closure approved by the PIC. */
 const OBS_ADDRESSED = AND(eq(F('pic_decision'), K('Accept')), eq(F('pic_closure_decision'), K('Accept')))
-const OBS_STATUSES = ['Awaiting plan', 'Plan rejected', 'Awaiting MSIL', 'Plan approved', 'Closure awaiting MSIL', 'Closure rejected', 'Closed']
+/**
+ * Client, Dec 15: MSIL found the point still open (closure rejected, its remark not yet answered): the vendor gives a
+ * new target date and a comment (the accepted action plan stays), with or before closing it again.
+ */
+const OBS_CLOSURE_REJECTED = AND(eq(F('pic_decision'), K('Accept')), filled(F('pic_closure_remark')), blank(F('pic_closure_decision')))
+const OBS_STATUSES = ['Awaiting plan', 'Plan rejected', 'Awaiting MSIL', 'Plan approved', 'Closure awaiting MSIL', 'Closure rejected', 'New target date given', 'Closed']
 const MPP5: PpFieldSpec[] = [
   // SAP defect report (integrated table): the latest 10 defects of parts with the same part name, lessons-learnt columns.
   { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: {
@@ -653,7 +660,8 @@ const MPP5: PpFieldSpec[] = [
     mark: { label: 'Implemented', on: 'Implemented', off: 'Not implemented', by: 'PIC' }
   } },
   { k: 'audit_planned_date', l: 'Audit planned date', t: 'date', by: 'PIC', vendor: true, fromPlan: 'end' },
-  { k: 'audit_actual_date', l: 'Audit actual date', t: 'date', by: 'PIC', vendor: true },
+  // Client, Dec 13: the PIC's audit date is owed before the PIC submits (a draft save goes without it).
+  { k: 'audit_actual_date', l: 'Audit actual date', t: 'date', by: 'PIC', vendor: true, req: true, requiredOnSubmit: true },
   {
     k: 'audit_completed_pending', l: 'Audit completed / pending', t: 'dropdown', o: ['Completed', 'Pending'], by: 'System', src: 'calculated', vendor: true, dash: true, list: true,
     calc: { rules: [{ when: filled(F('audit_actual_date')), value: val('Completed') }], else: val('Pending') }
@@ -680,6 +688,7 @@ const MPP5: PpFieldSpec[] = [
           { when: OBS_ADDRESSED, value: val('Closed') },
           { when: AND(eq(F('pic_decision'), K('Accept')), eq(F('action_status'), K('Closed'))), value: val('Closure awaiting MSIL') },
           { when: AND(eq(F('pic_decision'), K('Accept')), filled(F('pic_closure_remark'))), value: val('Closure rejected') },
+          { when: AND(eq(F('pic_decision'), K('Accept')), filled(F('revised_target_date'))), value: val('New target date given') },
           { when: eq(F('pic_decision'), K('Accept')), value: val('Plan approved') },
           { when: ge(F('_stage'), K(0)), value: val('Awaiting MSIL') },
           { when: filled(F('pic_remark')), value: val('Plan rejected') }
@@ -696,11 +705,18 @@ const MPP5: PpFieldSpec[] = [
       // What was done to close it: given with the Closed status, fixed once submitted.
       { key: 'closure_remarks', label: 'Closure Remarks', type: 'longText', enteredBy: 'Vendor', fillAfterSubmit: true, showRule: eq(F('action_status'), K('Closed')), requiredRule: eq(F('action_status'), K('Closed')) },
       { key: 'closure_date', label: 'Closure Date', type: 'date', enteredBy: 'System', showRule: eq(F('action_status'), K('Closed')), stampOnSubmitOf: 'action_status' },
+      // Client, Dec 15: MSIL found the point still open → the vendor's new target date and its comment (the accepted
+      // action plan stays); given with or before closing it again, then kept (cleared again by a further rejection).
+      { key: 'revised_target_date', label: 'New target date', type: 'date', enteredBy: 'Vendor', fillAfterSubmit: true, showRule: OR(OBS_CLOSURE_REJECTED, filled(F('revised_target_date'))), requiredRule: OBS_CLOSURE_REJECTED },
+      { key: 'vendor_comment', label: 'Vendor comment', type: 'longText', enteredBy: 'Vendor', fillAfterSubmit: true, showRule: OR(OBS_CLOSURE_REJECTED, filled(F('vendor_comment'))), requiredRule: OBS_CLOSURE_REJECTED },
       { key: 'pic_decision', label: PLAN_DECISION.label, optionLabels: PLAN_DECISION.optionLabels, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true },
       { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } },
       // Then the closure: once the vendor marks the action Closed (with remarks), the PIC approves or rejects it.
       { key: 'pic_closure_decision', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ACCEPT_REJECT, enteredBy: 'PIC', required: true, showRule: OR(eq(F('action_status'), K('Closed')), filled(F('pic_closure_decision'))) },
-      { key: 'pic_closure_remark', label: 'PIC closure remark', type: 'longText', enteredBy: 'PIC', showRule: OR(eq(F('pic_closure_decision'), K('Reject')), filled(F('pic_closure_remark'))), clearWhenChanged: ['pic_closure_decision'], requiredWhen: { column: 'pic_closure_decision', equals: ['Reject'] } }
+      // Client, Dec 13: the day the PIC checked the closure, filled with today once Closed / Open is chosen, editable
+      // while deciding; and its comment, also on Closed (optional there, required on Open).
+      { key: 'pic_closed_on', label: 'PIC closed on', altLabel: { when: eq(F('pic_closure_decision'), K('Reject')), label: 'PIC checked on' }, type: 'date', enteredBy: 'PIC', showRule: filled(F('pic_closure_decision')), stampDateWhen: filled(F('pic_closure_decision')) },
+      { key: 'pic_closure_remark', label: 'PIC closure comment', type: 'longText', enteredBy: 'PIC', showRule: OR(filled(F('pic_closure_decision')), filled(F('pic_closure_remark'))), clearWhenChanged: ['pic_closure_decision'], requiredWhen: { column: 'pic_closure_decision', equals: ['Reject'] } }
     ],
     rowReview: {
       stages: [
@@ -708,7 +724,7 @@ const MPP5: PpFieldSpec[] = [
         // Sent back: an action the vendor already marked Closed opens again too (client, Dec 8: back to "Mark closed").
         { role: 'PIC', decisionColumn: 'pic_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_remark'], commentColumn: 'pic_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }], clearOnReject: ['action_status', 'closure_remarks', 'closure_date'] },
         // 2. The closure: waits for the vendor's Action Status Closed; rejected → only the closure goes back to the vendor.
-        { role: 'PIC', decisionColumn: 'pic_closure_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_closure_remark'], commentColumn: 'pic_closure_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }], waitFor: { column: 'action_status', equals: ['Closed'] }, reopenColumns: ['action_status', 'closure_remarks', 'closure_date'] }
+        { role: 'PIC', decisionColumn: 'pic_closure_decision', acceptValue: 'Accept', rejectValue: 'Reject', columns: ['pic_closed_on', 'pic_closure_remark'], commentColumn: 'pic_closure_remark', rejectTo: [{ label: 'Send back to Vendor', to: 'Vendor' }], waitFor: { column: 'action_status', equals: ['Closed'] }, reopenColumns: ['action_status', 'closure_remarks', 'closure_date', 'revised_target_date', 'vendor_comment'] }
       ],
       // The PIC closes the activity once every observation is addressed (not on the plans alone).
       approveWhenClosed: false,
@@ -718,7 +734,7 @@ const MPP5: PpFieldSpec[] = [
       mustChangeOnResend: ['action_plan'],
       fillerEditsWhilePending: true
     },
-    rowStatus: { column: 'obs_status', tones: { 'Awaiting plan': 'neutral', 'Plan rejected': 'warning', 'Awaiting MSIL': 'accent', 'Plan approved': 'accent', 'Closure awaiting MSIL': 'accent', 'Closure rejected': 'warning', Closed: 'success' } }
+    rowStatus: { column: 'obs_status', tones: { 'Awaiting plan': 'neutral', 'Plan rejected': 'warning', 'Awaiting MSIL': 'accent', 'Plan approved': 'accent', 'Closure awaiting MSIL': 'accent', 'Closure rejected': 'warning', 'New target date given': 'accent', Closed: 'success' } }
   }
 ]
 

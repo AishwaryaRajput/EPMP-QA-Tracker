@@ -293,8 +293,6 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
       lockRule: OR(CLOSURE_DECIDED, filled(F('vendor_judgment')), AND(filled(F('revise')), ge(F('_stage'), K(0)))) },
     // The closure MSIL left open (the decision column then decides the new plan); a closed point shows it there.
     { key: 'pic_judgment', label: CLOSURE_DECISION.label, optionLabels: CLOSURE_DECISION.optionLabels, type: 'dropdown', options: ['Accept', 'Reject'], enteredBy: 'System', showRule: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))) },
-    // The day MSIL checked the closure (accepted or not), client Dec 9: the re-inspection's MSIL date.
-    { key: 'pic_judged_on', label: 'MSIL checked on', type: 'date', enteredBy: 'System', visibleTo: ['System'] },
     // From the point's previous round (carry.sync): MSIL's decision on the plan this point carries.
     { key: 'plan_ok', label: 'Action plan accepted (previous round)', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
     // The action plan a point carries on: its own plan where it was raised; on a carried point, the one it brought (a
@@ -309,8 +307,25 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
       { when: AND(CARRIED_ROW, blank(F('pic_judgment')), blank(F('vendor_judgment')), OR(blank(F(o.plan)), blank(F(o.date)))), value: val('No') }
     ], else: val('Yes') } }
   ]
+  /**
+   * Client, Dec 13: as the vendor's "Closed on", the PIC gives the day it checked a closure (Closed or Open), filled with
+   * today once a decision is chosen and editable while deciding, then kept (also when the point goes back to the vendor):
+   * the re-inspection's PIC date is the latest of them (carry.hostLatestOf). A comment of its own on a closure it closes
+   * (optional, shown only on Closed).
+   */
+  const CLOSURE_JUDGED = filled(F('pic_judgment'))
+  const CLOSURE_BEING_DECIDED = AND(CARRIED_ROW, VENDOR_CLOSED, blank(F('pic_judgment')), filled(F('pic_decision')))
+  const CLOSING = AND(CARRIED_ROW, VENDOR_CLOSED, eq(F('pic_decision'), K('Accept')), ne(F('pic_judgment'), K('Reject')))
+  const picClosureCols = (): TableColumn[] => [
+    { key: 'pic_judged_on', label: 'PIC closed on', altLabel: { when: OR(eq(F('pic_judgment'), K('Reject')), AND(blank(F('pic_judgment')), eq(F('pic_decision'), K('Reject')))), label: 'PIC checked on' },
+      type: 'date', enteredBy: 'PIC', showRule: AND(CARRIED_ROW, OR(VENDOR_CLOSED, CLOSURE_JUDGED), OR(CLOSURE_JUDGED, filled(F('pic_decision')), filled(F('pic_judged_on')))),
+      stampDateWhen: OR(filled(F('pic_judged_on')), CLOSURE_BEING_DECIDED), lockRule: CLOSURE_JUDGED },
+    { key: 'pic_closure_comment', label: 'PIC closure comment', type: 'longText', enteredBy: 'PIC', showRule: CLOSING, showWhen: { column: 'pic_decision', equals: ['Accept'] } }
+  ]
+  /** A remark column beside them: not offered on a closure being closed (the closure comment is), unless already given. */
+  const REMARK_SHOWN = OR(filled(F('pic_remark')), blank(F('carried')), ne(F('vendor_judgment'), K('Closed')), ne(F('pic_decision'), K('Accept')), eq(F('pic_judgment'), K('Reject')))
   /** MSIL's review: the closure waits for the plan's acceptance. */
-  const stage = (): RowReview['stages'][number] => ({ ...pointStage(), waitFor: { column: 'decide_ok', equals: ['Yes'] }, waitNote: 'Waiting: the vendor closes the point or gives a new plan and timeline; a closure after its action plan is accepted' })
+  const stage = (): RowReview['stages'][number] => ({ ...pointStage(), columns: ['pic_remark', 'pic_judged_on', 'pic_closure_comment'], keepColumns: ['pic_judged_on'], waitFor: { column: 'decide_ok', equals: ['Yes'] }, waitNote: 'Waiting: the vendor closes the point or gives a new plan and timeline; a closure after its action plan is accepted' })
   /** nextRow.carry settings: the copy follows its plan's decision; a rejected plan takes the copy (and any closure on it) back. */
   const carryLive = { sync: [{ to: 'plan_ok', from: 'pic_decision' }, { to: 'pt_plan', from: 'plan_src' }], dropWhenSourceLeaves: { note: 'Action plan rejected: the closure given in the next round is set aside; the point stays in this round.' } }
   /**
@@ -332,7 +347,7 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
       ]
     }]
   }
-  return { VENDOR_CLOSED, OVERDUE, REVISING, NEEDS, READY, changeCols, CLOSURE_OWED, STATUSES, statusCalc, ROW_STATUS, closureCols: closureColsLive, stage, carryLive }
+  return { VENDOR_CLOSED, OVERDUE, REVISING, NEEDS, READY, changeCols, CLOSURE_OWED, STATUSES, statusCalc, ROW_STATUS, closureCols: closureColsLive, picClosureCols, REMARK_SHOWN, stage, carryLive }
 }
 export const pointCols = (nextNoField: string): TableColumn[] => [
   { key: 'point_no', label: '#', type: 'number', enteredBy: 'System', autoFill: { from: 'field', key: nextNoField } },
@@ -416,12 +431,15 @@ const STATUS_COLS: TableColumn[] = [
     }
   },
   // MSIL's judgment is required on an OT (client point 187): the dashboards show "Awaiting MSIL" until it is given.
-  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OT status', type: 'dropdown', options: ['OT', 'Non-OT'], enteredBy: 'PIC', showRule: eq(F('system_status'), K('OT')), requiredRule: eq(F('system_status'), K('OT')) }
+  { key: 'pic_status', label: 'PIC (MSIL)', group: 'OT status', type: 'dropdown', options: ['OT', 'Non-OT'], enteredBy: 'PIC', showRule: eq(F('system_status'), K('OT')), requiredRule: eq(F('system_status'), K('OT')) },
+  // Client, Dec 13: the day MSIL verified the OT (as OTOP), owed by the PIC before it sends the form on.
+  { key: 'pic_verify_date', label: 'MSIL Verification Date', group: 'OT status', type: 'date', enteredBy: 'PIC', showRule: eq(F('system_status'), K('OT')), requiredRule: eq(F('system_status'), K('OT')), requiredOnSubmit: true }
 ]
 /** A revised OT check: Non-OT while a reason of its round is not yet accepted by MSIL, whatever the date. */
 const REVISED_STATUS_COLS: TableColumn[] = [
   { ...STATUS_COLS[0], calc: { ...STATUS_COLS[0].calc!, rules: [{ when: AND(gt(F('latest_round'), K(1)), gt(F('latest_round_open'), K(0))), value: val('Non-OT') }, ...STATUS_COLS[0].calc!.rules] } },
-  STATUS_COLS[1]
+  STATUS_COLS[1],
+  STATUS_COLS[2]
 ]
 // Delay ≠ Non-OT: the vendor slipped past their own plan (or the plan is past the system target date) but is still
 // within MRD. Never shown together with Non-OT, so a delay and a deviation cannot both be asked for.
@@ -550,7 +568,8 @@ const PP9: PpFieldSpec[] = [
       { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', showRule: OT_LIVE.NEEDS, requiredRule: OT_LIVE.NEEDS },
       ...OT_LIVE.changeCols(),
       pointDecisionCol(OT_LIVE.NEEDS),
-      { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
+      ...OT_LIVE.picClosureCols(),
+      { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showRule: OT_LIVE.REMARK_SHOWN, showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
     ],
     rowStatus: OT_LIVE.ROW_STATUS,
     rowReview: {
@@ -780,7 +799,7 @@ const OTOP_STATUS_COLS: TableColumn[] = [
   // unless the PIC had already given it).
   { key: 'pic_status', label: 'PIC (MSIL)', group: 'OTOP status', type: 'dropdown', options: ['OTOP', 'Non-OTOP'], enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: eq(F('system_status'), K('OTOP')), lockRule: AND(blank(F('actual_end')), blank(F('pic_status'))), lockMessage: 'Opens once the vendor gives the OTOP actual end date.' },
   // The date MSIL verified it, given with the PIC's status (client, Dec 8).
-  { key: 'pic_reverify_date', label: 'MSIL Verification Date', group: 'OTOP status', type: 'date', enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: filled(F('pic_status')), lockRule: AND(blank(F('actual_end')), blank(F('pic_status'))), lockMessage: 'Opens once the vendor gives the OTOP actual end date.' }
+  { key: 'pic_reverify_date', label: 'MSIL Verification Date', group: 'OTOP status', type: 'date', enteredBy: 'PIC', showRule: OR(filled(F('system_status')), filled(F('planned_end'))), requiredRule: OR(filled(F('pic_status')), filled(F('actual_end'))), requiredOnSubmit: true, lockRule: AND(blank(F('actual_end')), blank(F('pic_status'))), lockMessage: 'Opens once the vendor gives the OTOP actual end date.' }
 ]
 const OTOP_REVISED_STATUS_COLS: TableColumn[] = [
   { ...OTOP_STATUS_COLS[0], calc: { ...OTOP_STATUS_COLS[0].calc!, rules: [{ when: AND(gt(F('otop_latest_round'), K(1)), gt(F('otop_latest_round_open'), K(0))), value: val('Non-OTOP') }, ...OTOP_STATUS_COLS[0].calc!.rules] } },
@@ -930,7 +949,8 @@ const MPP1: PpFieldSpec[] = [
       ...OTOP_LIVE.changeCols(),
       // One PIC decision per step: on the action plan and revised OTOP date, or (a point the vendor closed) on the closure.
       pointDecisionCol(OTOP_NEEDS),
-      { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
+      ...OTOP_LIVE.picClosureCols(),
+      { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showRule: OTOP_LIVE.REMARK_SHOWN, showWhen: { column: 'pic_decision', equals: ['Accept', 'Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
     ],
     rowStatus: OTOP_ROW_STATUS,
     rowReview: {

@@ -76,6 +76,10 @@ export interface ValidateSaveOpts {
   /** Restrict mandatory + checks to these keys (a review loop). */
   onlyKeys?: string[]
   fieldVisible?: (f: ActivityDefinition['fields'][number]) => boolean
+  /** With mandatory: a draft save — what is owed only to send the form on (requiredOnSubmit) is not asked for. */
+  draft?: boolean
+  /** With mandatory: only what is owed to send the form on (requiredOnSubmit), e.g. before the reviewer's decisions go. */
+  submitRequiredOnly?: boolean
 }
 
 export function validateSave(
@@ -98,6 +102,7 @@ export function validateSave(
   if (opts.mandatory) {
     for (const f of activity.fields) {
       if (f.dataOnly || (only && !only.has(f.key)) || (!only && othersLoop.has(f.key))) continue
+      if (f.requiredOnSubmit ? opts.draft : opts.submitRequiredOnly) continue
       const st = states[f.key]
       if (!st?.visible || !st.mandatory) continue
       if (!canEditField(f, opts.persona, entry, st, inGroup.has(f.key))) continue
@@ -110,10 +115,15 @@ export function validateSave(
     for (const f of activity.fields) {
       if (f.type !== 'table' || f.rowReview || f.dataOnly || (only && !only.has(f.key))) continue
       const st = states[f.key]
-      if (st?.visible === false || !vis[f.key]?.visible || !canEditField(f, opts.persona, entry, st, inGroup.has(f.key))) continue
+      if (st?.visible === false || !vis[f.key]?.visible) continue
+      const ownTable = canEditField(f, opts.persona, entry, st, inGroup.has(f.key))
+      // TableColumn.requiredOnSubmit: owed by the column's own role whoever owns the table (e.g. the PIC's date in the
+      // vendor's row), only to send the form on; never on a table locked as a whole.
+      const sendOn = (c: NonNullable<typeof f.columns>[number]) => !!c.requiredOnSubmit && !opts.draft && !st?.readOnly && c.enteredBy === opts.persona
+      if (!ownTable && !(f.columns ?? []).some(sendOn)) continue
       const rows: Record<string, any>[] = Array.isArray(values[f.key]) ? values[f.key] : []
       // Required always, or on a row where its "mandatory on a row when" holds (e.g. a delay reason when the target is missed).
-      const mine = (f.columns ?? []).filter((c) => (c.required || c.requiredRule) && (c.enteredBy ?? f.enteredBy) === opts.persona)
+      const mine = (f.columns ?? []).filter((c) => (c.required || c.requiredRule) && (c.requiredOnSubmit ? sendOn(c) : ownTable && !opts.submitRequiredOnly && (c.enteredBy ?? f.enteredBy) === opts.persona))
       // A cell its row lock keeps closed (TableColumn.lockRule, e.g. waiting for MSIL's decisions) is not owed yet.
       const reqOn = (c: (typeof mine)[number], r: Record<string, any>) => (c.required || (!!c.requiredRule && rowRule(c.requiredRule, r))) && (!c.showRule || rowRule(c.showRule, r)) && !(c.lockRule && rowRule(c.lockRule, r))
       // Earlier rows of a "latest row only" table are history: only the latest one can still be completed, and an
@@ -121,10 +131,11 @@ export function validateSave(
       const bad = rows.map((r, i) => ({ sl: r?._sl ?? i + 1, miss: isBlankExtraRow(f, r, i) || (f.lockEarlierRows && i < rows.length - 1 && !(f.earlierRowsOpenWhile && rowRule(f.earlierRowsOpenWhile, r))) ? [] : mine.filter((c) => reqOn(c, r) && isBlank(r?.[c.key])).map((c) => (c.group ? `${c.group} ${c.label}` : c.label)) })).filter((x) => x.miss.length)
       if (bad.length) issues.push({ field: f.key, message: `${f.label}: fill ${bad[0].miss.join(', ')} on row ${bad.map((x) => x.sl).join(', ')}`, severity: 'block' })
       // TableColumn.needsYouWhen: still to be changed by its owner (e.g. a plan MSIL sent back): no submit before (client, Dec 11).
-      const change = rows.map((r, i) => ({ sl: r?._sl ?? i + 1, cols: (f.columns ?? []).filter((c) => c.needsYouWhen && (c.enteredBy ?? f.enteredBy) === opts.persona && (!c.showRule || rowRule(c.showRule, r)) && rowRule(c.needsYouWhen, r)).map((c) => c.label) })).filter((x) => x.cols.length)
+      const change = !ownTable || opts.submitRequiredOnly ? [] : rows.map((r, i) => ({ sl: r?._sl ?? i + 1, cols: (f.columns ?? []).filter((c) => c.needsYouWhen && (c.enteredBy ?? f.enteredBy) === opts.persona && (!c.showRule || rowRule(c.showRule, r)) && rowRule(c.needsYouWhen, r)).map((c) => c.label) })).filter((x) => x.cols.length)
       if (change.length) issues.push({ field: f.key, message: `${f.label}: change the ${change[0].cols.join(' / ')} MSIL sent back on row ${change.map((x) => x.sl).join(', ')}`, severity: 'block' })
     }
   }
+  if (opts.submitRequiredOnly) return { issues, values, states }
   if (!only) {
     for (const v of evaluateValidationRules(activity, values, vis)) issues.push({ ruleId: v.ruleId, message: v.message, severity: 'block' })
   }

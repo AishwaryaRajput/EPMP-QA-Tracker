@@ -16,7 +16,13 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 209
+export const STORE_VERSION = 211
+// v211: client, Dec 13 — the PIC's inspection dates are typed by the PIC and owed before it sends the form on (Part
+// inspection first inspection, OT and OTOP verification dates, Process audit actual date; a draft save goes without
+// them); each point the PIC checks has its "PIC closed on" date (editable, kept) and an optional closure comment
+// v210: client, Dec 15 — Process audit: a closure MSIL finds open asks the vendor for a new target date and a comment
+// (the accepted plan stays); the rows tell the step and the title tag on shared screens; generic sample rows no longer
+// seeded on shared screens (the Process audit examples stay)
 // v209: client, Dec 13 — PPVT keeps the last status at the top while a new round waits for its judgment; Part
 // Category "B" (sop-?, sop-17 and the part attributes)
 // v208: client #242 — the form's planned-date fields (OTOP, Spec meeting, Tier-2, Mizenboshi, Process audit) are filled

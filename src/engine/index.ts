@@ -5,6 +5,7 @@ import { approvedPlanDates, isLiveActivity, makeEntryId } from '../domain'
 import { subTypeMrdKey, deriveTechnicalCategory } from '../domain/timelineCatalog'
 import { buildRuleCtx, evalCondition, applyCalcFields, cascadeRisk, deviationPending, deviationStage, evaluateFieldStates, raisedAnswers, RULE_TODAY, type CascadeRisk, type DeviationStage } from './rules'
 import type { RuleExtra } from './rules'
+import { reviewFields, rowWork } from './rowReview'
 export * from './rules'
 export * from './saveRules'
 import type {
@@ -2274,6 +2275,10 @@ export function taskOf(
   const { activity, entry, part, status, notApplicable } = inst
   if (notApplicable || status === 'Approved') return null
   const steps = activity.flow.steps
+  // Client, Dec 15: on a shared screen (rows of another role going back and forth, e.g. the vendor's observations in
+  // the PIC's audit) the rows tell the step, not the form's state: "Vendor Update", "PIC Review", then "PIC Approve".
+  const rw = rowWork(activity, entry?.values)
+  if (rw) return rw.kind === 'filler' ? `${rw.role} Update` : rw.kind === 'review' ? `${rw.role} Review` : `${steps[steps.length - 1]?.role ?? rw.role} Approve`
   if (status === 'Submitted') {
     const idx = entry?.currentStepIndex ?? 0
     const step = steps[idx] ?? steps[steps.length - 1]
@@ -2323,6 +2328,14 @@ export function flowTasks(
     ...steps.slice(1).map((s, k) => ({ label: `${s.role} ${k === steps.length - 2 ? 'Approve' : 'Review'}`, role: s.role })),
     ...(steps.length === 1 ? [{ label: `${steps[0].role} Approve`, role: steps[0].role }] : []),
   ]
+  // Client, Dec 15: a shared screen whose rows are worked (rowWork): the rows' own steps between the entry and the
+  // approval — "<filler> Update", "<reviewer> Review" — and the current one from where the rows stand.
+  const rw = inst.notApplicable || inst.status === 'Approved' ? null : rowWork(inst.activity, inst.entry?.values)
+  const shared = reviewFields(inst.activity).find((f) => f.enteredBy && f.enteredBy !== steps[0].role)
+  if (rw && shared && !vendorFirst) {
+    const filler = shared.enteredBy!, reviewer = shared.rowReview!.stages[0].role
+    tasks.splice(1, 0, { label: `${filler} Update`, role: filler }, { label: `${reviewer} Review`, role: reviewer })
+  }
   const entryAt = vendorFirst ? 2 : 0
   // Where the item is now.
   let current = -1
@@ -2331,9 +2344,11 @@ export function flowTasks(
   else if (inst.status === 'Approved') current = tasks.length
   else if (now === 'PIC Release') current = 0
   else if (now === 'Vendor Acknowledge') current = 1
+  else if (rw && shared && !vendorFirst) current = rw.kind === 'filler' ? entryAt + 1 : rw.kind === 'review' ? entryAt + 2 : tasks.length - 1
   else if (inst.status === 'Submitted') current = steps.length === 1 ? entryAt + 1 : entryAt + Math.max(1, inst.entry?.currentStepIndex ?? 1)
   else current = entryAt
-  const reworking = inst.status === 'Sent back'
+  // (On a shared screen the rows tell the step: no "Rework" from the form's state.)
+  const reworking = inst.status === 'Sent back' && !(rw && shared && !vendorFirst)
   // Planned windows: split the activity's span evenly.
   const d = inst.dates
   const span = d && d.status === 'resolved' ? { a: Date.parse(`${d.start}T00:00:00Z`), b: Date.parse(`${d.end}T00:00:00Z`) } : null

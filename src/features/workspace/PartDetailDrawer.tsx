@@ -58,6 +58,7 @@ import {
   returnOpenRows,
   reviewEntryState,
   reviewFields,
+  rowWork,
   rowStage,
   unchangedSinceSendBack,
   newRowFor,
@@ -84,6 +85,7 @@ import { fmtDate, fieldVisibleToPersona, DEMO_TODAY, canMarkNotApplicable, canRe
 import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRenderer'
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
 import { SapRecordsLink } from '../../components/SapRecordsLink'
+import type { StatusValue } from '../../components/StatusPill'
 import { PointsSummary } from '../../components/PointsSummary'
 import { buildPointsSummary, pointRisks, PLAN_RESEND_DAYS, type PointRisk, type PointsSummaryModel } from '../../components/pointsSummaryModel'
 import { PointWorkspace } from '../../components/PointWorkspace'
@@ -485,14 +487,17 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
 
   const inGroupKeys = useMemo(() => new Set((activity.groupReviews ?? []).flatMap((g) => groupFieldKeys(activity, g))), [activity])
   /** The shared validation step (mandatory, sums, field checks, change reason, override remark). */
-  function validateForm(): boolean {
-    const { issues } = validateSave(activity, entry, localValues, part, extra, { persona: currentPersona, mandatory: true, fieldVisible: (f) => fieldVisibleToPersona(f, currentPersona) })
+  // Client, Dec 13: what is owed only to send the form on (requiredOnSubmit, e.g. the PIC's inspection date) does not
+  // hold up a draft save; `submitRequiredOnly` checks just that, before the reviewer's decisions go.
+  function validateForm(mode: { draft?: boolean; submitRequiredOnly?: boolean } = {}): boolean {
+    const { issues } = validateSave(activity, entry, localValues, part, extra, { persona: currentPersona, mandatory: true, fieldVisible: (f) => fieldVisibleToPersona(f, currentPersona), ...mode })
     const errors: Record<string, string> = {}
     for (const i of issues) if (i.severity === 'block' && i.field && !errors[i.field]) errors[i.field] = i.message
     setFieldErrors(errors)
     // A block on a field that is not on the form (e.g. a count the system works out) is said at the top instead.
     const offForm = (k?: string) => { const f = k ? activity.fields.find((x) => x.key === k) : undefined; return !!f && (f.source === 'calculated' || !!f.hiddenFromForm) }
-    const unseen = issues.filter((i) => i.severity === 'block' && offForm(i.field)).map((i) => i.message)
+    // Before decisions go (submitRequiredOnly), what is owed is said at the top too: the decision buttons sit far from it.
+    const unseen = issues.filter((i) => i.severity === 'block' && (mode.submitRequiredOnly || offForm(i.field))).map((i) => i.message)
     if (unseen.length) setStoreIssues(unseen)
     return !issues.some((i) => i.severity === 'block')
   }
@@ -562,8 +567,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     onClose()
   }
 
-  function handleSave(sendRows = false): boolean {
-    if (!validateForm()) return false
+  /** `send`: the save sends the form on (Submit, Send to vendor), not only keeps it (Save draft / Save changes). */
+  function handleSave(sendRows = false, send = sendRows): boolean {
+    if (!validateForm({ draft: !send })) return false
     // A late cell given without the others it needs (e.g. Action Status Closed without its Closure Remarks): the
     // line under its table says what is missing.
     if (Object.keys(lateMissing).length) return false
@@ -831,6 +837,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     if (!reviewField || decisionInfo.missing || objections.missing || (decisionInfo.awaiting.length === 0 && objections.rows.length === 0)) return
     const rv = reviewField.rowReview!
     if (!rv.stages.some((s) => s.role === currentPersona)) return
+    if (!validateForm({ submitRequiredOnly: true })) return
     const rows: Array<Record<string, any>> = localValues[reviewField.key] ?? []
     // Only the rows awaiting this role (with "whole set", rows held for an earlier stage wait) that it has decided; the
     // others stay with it for later (client, Dec 9).
@@ -853,6 +860,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const rows: Array<Record<string, any>> = localValues[fieldKey] ?? []
     const ready = new Set(decisionStatus(f, rows, currentPersona).decided.filter((i) => rowIndexes.includes(i)))
     if (!ready.size) return
+    if (!validateForm({ submitRequiredOnly: true })) return
     let error = ''
     const next = rows.map((r, i) => {
       if (!ready.has(i)) return r
@@ -1740,15 +1748,16 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 </span>
               )}
               {/* Client, Dec 10: a form worked point by point shows one tag only, its result (Part inspection NG / OK). */}
-              {!isNa && !reportField && <span className="flex-none"><StatusPill
-                status={
-                  entryState === 'Submitted' ? 'Submitted'
-                  : entryState === 'Sent back' ? 'SentBack'
-                  : entryState === 'Approved' ? 'Approved'
-                  : 'Draft'
-                }
-                size="sm"
-              /></span>}
+              {!isNa && !reportField && (() => {
+                // Client, Dec 15: on a shared screen the rows tell where the form stands (rowWork), not the form's state.
+                const rw = entryState === 'Approved' ? null : rowWork(activity, calculatedValues)
+                const tag: [StatusValue, string | undefined] = !rw
+                  ? [entryState === 'Submitted' ? 'Submitted' : entryState === 'Sent back' ? 'SentBack' : entryState === 'Approved' ? 'Approved' : 'Draft', undefined]
+                  : rw.kind === 'filler' ? (rw.returned ? ['SentBack', `Sent back to ${rw.role.toLowerCase()}`] : ['Draft', `With ${rw.role.toLowerCase()}`])
+                    : rw.kind === 'review' ? ['Submitted', rw.resent ? 'Resubmitted' : 'Submitted']
+                      : ['Approved', 'Ready to close']
+                return <span className="flex-none" data-testid="form-state-tag"><StatusPill status={tag[0]} label={tag[1]} size="sm" /></span>
+              })()}
               {/* (The next step from the flow, once a "Task" chip here, is in the status strip below: client, Dec 12.) */}
               {/* Client #251: the activity's current status, Red / Yellow / Green (ActivityDefinition.headline). */}
               {activity.headline && !isNa && (() => {
@@ -2109,8 +2118,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 if (handOver.length > 0) return <Button variant="primary" size="sm" onClick={() => handleSendToFiller(handOver)}>Send to {handOver[0].fillerRole === 'Vendor' ? 'vendor' : handOver[0].fillerRole}</Button>
                 // This save returns the form to the vendor (e.g. the PIC's NG points need the vendor's plan).
                 // (With decisions to take, "Submit decisions" sends them and the new points together.)
-                if (currentPersona !== 'Vendor' && decisionInfo.awaiting.length === 0 && (entryState === 'Submitted' || entryState === 'Approved') && sendBackDue(activity, calculatedValues, extra)) return <Button variant="primary" size="sm" onClick={() => handleSave()}>Send to vendor</Button>
-                if (resend.length > 0) return <Button variant="primary" size="sm" onClick={() => handleSave()}>Submit to {resend[0].reviewerRole}</Button>
+                if (currentPersona !== 'Vendor' && decisionInfo.awaiting.length === 0 && (entryState === 'Submitted' || entryState === 'Approved') && sendBackDue(activity, calculatedValues, extra)) return <Button variant="primary" size="sm" onClick={() => handleSave(false, true)}>Send to vendor</Button>
+                if (resend.length > 0) return <Button variant="primary" size="sm" onClick={() => handleSave(false, true)}>Submit to {resend[0].reviewerRole}</Button>
                 // The vendor adding to a form that is already with MSIL (e.g. the next date of a staged entry): it is sent
                 // to MSIL as it is saved, so the button says Submit.
                 // Rows sent one by one (e.g. Process audit): the vendor's Submit sends every finished row (client, Dec 8).

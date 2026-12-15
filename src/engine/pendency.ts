@@ -8,7 +8,7 @@
  *  - a planned-date change waiting for the PIC, or rejected and back with the vendor (ActivityDefinition.followVendorPlan).
  */
 import type { ActivityDefinition, ActivityEntry, FieldDefinition, PartRecord } from '../domain'
-import { cellEditable, decisionStatus, isRequired, reviewFields } from './rowReview'
+import { canSendRow, cellEditable, decisionStatus, isRequired, matches, reviewFields, rowStage } from './rowReview'
 import { rowRuleFor, type RuleExtra } from './rules'
 import { validateSave } from './saveRules'
 
@@ -59,8 +59,26 @@ export function pendencyOf(
       const noun = f.rowNoun ?? 'row'
       const awaiting = new Set(decisionStatus(f, rows, role).awaiting)
       if (awaiting.size) items.push({ text: `${plural(awaiting.size, noun)} to decide` })
-      const toUpdate = rows.filter((r, i) => !awaiting.has(i) && (f.columns ?? []).some((c) => isRequired(c, r, rule) && cellEditable(f, c, r, role, state, rule) && blank(r[c.key]))).length
-      if (toUpdate) items.push({ text: `${plural(toUpdate, noun)} to update` })
+      // Client, Dec 15: how many rows and how many cells (not one per row): every required blank cell the role may fill,
+      // and on a row whose decision waits for the role (RowReviewStage.waitFor, e.g. the vendor's Action Status) that cell.
+      const rv = f.rowReview!
+      let rowsOwed = 0, cellsOwed = 0
+      rows.forEach((r, i) => {
+        if (awaiting.has(i)) return
+        let n = (f.columns ?? []).filter((c) => isRequired(c, r, rule) && cellEditable(f, c, r, role, state, rule) && blank(r[c.key])).length
+        const s = rowStage(r, rv)
+        const wf = s >= 0 && s < rv.stages.length ? rv.stages[s].waitFor : undefined
+        const wfCol = wf ? (f.columns ?? []).find((c) => c.key === wf.column) : undefined
+        if (wf && wfCol && !matches(wf, r) && cellEditable(f, wfCol, r, role, state, rule)) n += 1
+        if (n) { rowsOwed++; cellsOwed += n }
+      })
+      if (rowsOwed) items.push({ text: cellsOwed > rowsOwed ? `${plural(rowsOwed, noun)} · ${plural(cellsOwed, 'cell')} to fill` : `${plural(rowsOwed, noun)} to update` })
+      // Rows the filler finished but has not sent yet, on a screen where rows go one by one while the form is MSIL's
+      // (RowReview.sendEachRow, the flow not started by the filler: e.g. the vendor's observations in a PIC's audit).
+      if (rv.sendEachRow && activity.flow.steps[0]?.role !== f.enteredBy) {
+        const toSend = rows.filter((r) => canSendRow(f, r, role, state, rule)).length
+        if (toSend) items.push({ text: `${plural(toSend, noun)} to send` })
+      }
     }
     const fieldsOwed = new Set(checked.issues.filter((i) => i.severity === 'block' && i.field && !reviewKeys.has(i.field)).map((i) => i.field!))
     if (fieldsOwed.size) items.push({ text: `${plural(fieldsOwed.size, 'field')} to fill` })

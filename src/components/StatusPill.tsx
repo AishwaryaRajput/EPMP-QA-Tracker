@@ -19,10 +19,12 @@ const STATUS_META: Record<StatusValue, { label: string; bg: string; text: string
 interface StatusPillProps {
   status: StatusValue
   size?: 'sm' | 'md'
+  /** Words other than the status's own (its colours stay), e.g. "Sent back to vendor". */
+  label?: string
 }
 
 /** EPMP badge: 6px radius, hairline border, leading status dot. */
-export function StatusPill({ status, size = 'md' }: StatusPillProps) {
+export function StatusPill({ status, size = 'md', label }: StatusPillProps) {
   const meta = STATUS_META[status]
   const padding = size === 'sm' ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1 text-[10.5px]'
   return (
@@ -31,7 +33,7 @@ export function StatusPill({ status, size = 'md' }: StatusPillProps) {
       style={{ backgroundColor: meta.bg, color: meta.text, borderColor: meta.border }}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
-      {meta.label}
+      {label ?? meta.label}
     </span>
   )
 }

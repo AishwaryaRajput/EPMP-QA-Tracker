@@ -23,7 +23,7 @@ import type {
 import { addDays, followsMainPart, getFilteredData, resolveInstanceDates, evaluateCalculatedFields, evaluateConditionalRules, getMilestoneMrd, rowsFromActivityTable, rowsFromCount } from '../engine'
 import { subTypeMrdKey } from '../domain/timelineCatalog'
 import { rowsToStart, ruleExtra, stampSubmittedCells } from '../engine/rules'
-import { newRowFor } from '../engine/rowReview'
+import { newRowFor, reviewFields } from '../engine/rowReview'
 import { sapTier2Rows } from './index'
 import { inspectionShowcaseCases, otopShowcaseCases } from './otopShowcase'
 import { APP_TODAY } from '../domain/today'
@@ -348,6 +348,10 @@ export function buildDemoData(
         if (!def) return
         // A part seeded for some activities only (e.g. the Process audit examples): the rest are not started.
         if (DEMO_PARTS[pi].only && !DEMO_PARTS[pi].only!.includes(row.activityId)) return
+        // Client, Dec 15: a shared screen (rows another role works on, e.g. the vendor's observations in the PIC's
+        // audit) has its own examples; generic sample rows would not follow its review states (rows "with the
+        // vendor" holding random decisions, a send-back by a role not in its flow). The rest are not started.
+        if (!DEMO_PARTS[pi].only && reviewFields(def).some((f) => f.enteredBy && f.enteredBy !== def.flow.steps[0]?.role)) return
         // Scenario cycles so every part shows a mix of states.
         let scenario = (pi + ri) % 5 // 0 approved, 1 submitted, 2 sent back, 3 draft, 4 untouched
         // A stage part: with the filler (draft / sent back), with the PIC, or closed, in turn across the parts.
