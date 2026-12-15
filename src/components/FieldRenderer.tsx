@@ -17,7 +17,7 @@ import { Icon as FbIcon } from './Icon'
  *   fieldRendererRegistry[fieldType].editor({ field, value, onChange, disabled })
  */
 
-import type { ReactElement, ReactNode } from 'react'
+import { createContext, useContext, type ReactElement, type ReactNode } from 'react'
 import type { FieldDefinition } from '../domain'
 import { ReviewTable, usesTableRules } from './ReviewTable'
 import { cellSubmitted, earlierRowOpen, normalizeReasonRemark } from '../engine/rules'
@@ -82,7 +82,11 @@ function PreviewValue({ value, fallback = '—' }: { value: any; fallback?: stri
   return <span className="text-[var(--color-text)] text-sm">{display}</span>
 }
 
-function FieldWrapper({ label, children, className = '', hideLabel }: { label: string; children: React.ReactNode; className?: string; hideLabel?: boolean }) {
+/** Inside a field table (ActivityDefinition.fieldGrid) the column heading names the cell, so the label is for screen readers only. */
+export const HideFieldLabels = createContext(false)
+
+function FieldWrapper({ label, children, className = '', hideLabel: hide }: { label: string; children: React.ReactNode; className?: string; hideLabel?: boolean }) {
+  const hideLabel = useContext(HideFieldLabels) || hide
   return (
     <div className={`flex flex-col gap-0.5 ${className}`}>
       <label className={hideLabel ? 'sr-only' : 'field-label text-xs font-medium text-[var(--color-muted)] uppercase tracking-wide'}>{label}</label>

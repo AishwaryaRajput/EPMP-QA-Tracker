@@ -20,8 +20,10 @@ import type { ActivityDefinition } from '../src/domain'
 import { buildVendorScores } from '../src/features/lessons/insights'
 import { fieldVisibleToPersona } from '../src/features/scope'
 import { SOR_ADHERENCE } from '../src/mock/sorAdherence'
+import { SORA_SHOWCASE, SOR_CONF_SHOWCASE } from '../src/mock/sorAdherenceShowcase'
 import { diffEntry, historyFor, foldSave } from '../src/engine/changeLog'
 import { pulledTableRows, rowsFromCount as rowsFromCount2, evaluateValidationRules as evalRules2, evaluateAll as evalAll2, rowRuleFor as rowRule2, ruleExtra as ruleExtra2, columnVisible as colVis2 } from '../src/engine'
+import { buildUsage } from '../src/mock/usage'
 
 let pass = 0
 let fail = 0
@@ -459,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 212)
+  assert.equal(STORE_VERSION, 217)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3375,4 +3377,114 @@ t('Cascading (client, Dec 16): finish-to-start dependencies per trial, from the 
   assert.deepEqual([late.days, late.activity], [4, 'OTOP status'])
   assert.equal(predecessorDelay({ name: 'OTOP', finish: { finish: '2026-11-10', late: 0, done: false } }, 0, '2026-11-05'), undefined, 'on time: no risk')
   assert.equal(predecessorDelay({ name: 'OTOP', finish: { finish: '2026-11-03', late: 3, done: true } }, 0, '2026-11-05'), undefined, 'late, but still before this one starts')
+})
+
+section('SOR Adherence examples (client, Dec 15)')
+t('SOR Adherence showcase (client, Dec 15): every example opens without warnings, follows its closed PP SOR, numbers add up', () => {
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'mpp-12')!
+  const states = new Set<string>()
+  for (const c of SORA_SHOWCASE) {
+    const pp = d.entries.find((e) => e.partNo === c.partNo && e.activityId === 'pp-3')
+    const sora = d.entries.find((e) => e.partNo === c.partNo && e.activityId === 'mpp-12')
+    assert.ok(pp && sora, `${c.partNo}: both forms seeded`)
+    assert.equal(pp!.validationState, 'Approved', `${c.partNo}: PP SOR closed`)
+    assert.ok(pp!.values.disagreed_points.every((r: any) => r._stage === 3), `${c.partNo}: every PP disagreed point closed`)
+    states.add(sora!.validationState)
+    const v = sora!.values
+    // The form pulls these rows from the PP SOR: what is seeded is exactly what it would pull (pulled columns).
+    for (const key of ['adherence_summary', 'disagreed_points']) {
+      const f = def.fields.find((x) => x.key === key)!
+      const pulled = pulledTableRows(f, SEED_ACTIVITIES, pp!.values[f.derivedRows!.fieldKey!])
+      assert.equal(v[key].length, pulled.rows.length, `${c.partNo} ${key}: row count`)
+      pulled.rows.forEach((r, i) => { for (const [k, val] of Object.entries(r)) assert.equal(String(v[key][i][k]), String(val), `${c.partNo} ${key}[${i}].${k}`) })
+    }
+    for (const r of pp!.values.sor_categories) assert.equal(r.agree + r.disagree + r.not_applicable, r.total, `${c.partNo} ${r.sor_category_name}: PP counts add up`)
+    for (const r of v.adherence_summary) {
+      assert.equal(r.disagreed_impl + r.disagreed_under + r.disagreed_not_impl, v.disagreed_points.filter((x: any) => x.pp_category === r.sor_category && x.status).length, `${c.partNo}: disagreed split counted`)
+    }
+    // Under-implementation rows: one per counted agreed point, numbered as the form numbers them.
+    const f = def.fields.find((x) => x.key === 'agreed_under_points')!
+    assert.deepEqual(v.agreed_under_points.map((r: any) => r._sl), rowsFromCount2(v.adherence_summary, f.derivedRows as any).map((r) => r._sl), `${c.partNo}: agreed under rows`)
+    assert.deepEqual(evalRules2(def, v), [], `${c.partNo}: no sum warnings`)
+  }
+  assert.deepEqual([...states].sort(), ['Approved', 'Draft', 'Sent back', 'Submitted'])
+  // Generic SOR Adherence rows are no longer seeded: other parts hold at most a vendor plan (planned dates), no form data.
+  const others = d.entries.filter((e) => e.activityId === 'mpp-12' && !SORA_SHOWCASE.some((c) => c.partNo === e.partNo))
+  assert.deepEqual(others.filter((e) => Object.keys(e.values).length > 0).map((e) => e.partNo), [])
+  assert.ok(others.every((e) => e.validationState === 'Draft'), 'no empty form waiting on MSIL')
+})
+
+t('SOR confirmation showcase (client, Dec 15): one part per step of the point review, with real points, waiting on the right role', async () => {
+  const { waitingRoles, rowStage } = await import('../src/engine')
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const def = SEED_ACTIVITIES.find((a) => a.id === 'pp-3')!
+  const rv = def.fields.find((f) => f.key === 'disagreed_points')!.rowReview!
+  const expect: Record<string, [string | null, string[]]> = {
+    empty: [null, []], categories: ['Draft', []], ready: ['Draft', []], pic: ['Submitted', ['PIC']], picPartly: ['Submitted', ['PIC']],
+    picSentBack: ['Sent back', []], sic: ['Submitted', ['SIC']], sicToPic: ['Submitted', ['PIC']], sicToVendor: ['Sent back', []], dpm: ['Submitted', ['DPM']], dpmToPic: ['Submitted', ['PIC']]
+  }
+  for (const c of SOR_CONF_SHOWCASE) {
+    const e = d.entries.find((x) => x.partNo === c.partNo && x.activityId === 'pp-3')
+    const [state, roles] = expect[c.step]
+    assert.equal(e?.validationState ?? null, state, `${c.partNo} ${c.step}: state`)
+    if (!e) continue
+    const rows: any[] = e.values.disagreed_points
+    // One point row per disagreed point counted in the categories, each with its category and Sl.
+    assert.equal(rows.length, e.values.sor_categories.reduce((t: number, r: any) => t + r.disagree, 0))
+    for (const r of e.values.sor_categories) assert.equal(r.agree + r.disagree + r.not_applicable, r.total)
+    assert.deepEqual(waitingRoles(def, e.values), roles, `${c.partNo} ${c.step}: waiting on`)
+    if (c.step !== 'categories') assert.ok(rows.every((r) => r.requirement && r.reason), `${c.partNo}: points described`)
+    if (c.step === 'picSentBack' || c.step === 'sicToVendor') assert.ok(rows.some((r) => rowStage(r, rv) < 0 && r._note?.text), `${c.partNo}: a point back with the vendor, with the reason`)
+  }
+})
+
+t('My Work "Approval workflow": sent back by SIC / DPM counts whole forms and single points, ever; an acceptance is not a send-back', async () => {
+  const { sentBackBy } = await import('../src/features/mywork/workQueue')
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const byId = new Map(SEED_ACTIVITIES.map((a) => [a.id, a]))
+  const insts = d.entries.map((e) => ({ entry: e, activity: byId.get(e.activityId)!, notApplicable: false } as any)).filter((i) => i.activity)
+  const parts = (role: 'SIC' | 'DPM') => new Set(insts.filter((i) => sentBackBy(i, role)).map((i) => `${i.entry.partNo}|${i.entry.activityId}`))
+  const sic = parts('SIC'), dpm = parts('DPM')
+  // Points the SIC returned (to the PIC, to the vendor); the point the DPM returned to the PIC.
+  assert.ok(sic.has('74821-M99X50|pp-3') && sic.has('75321-M99X60|pp-3'), 'SIC point send-backs')
+  assert.ok(dpm.has('38731-M99X80|pp-3'), 'DPM point send-back')
+  // Whole forms the SIC sent back (form history).
+  assert.ok(insts.some((i) => i.entry.history.some((h: any) => h.persona === 'SIC' && h.action === 'Sent back') && sic.has(`${i.entry.partNo}|${i.entry.activityId}`)))
+  // Accepted everywhere: not a send-back.
+  for (const p of ['84621-M99X40', '38721-M99X70', '38711-M99W70']) assert.ok(!sic.has(`${p}|pp-3`) && !dpm.has(`${p}|pp-3`), p)
+  assert.ok(!dpm.has('74821-M99X50|pp-3'), 'an SIC send-back is not the DPM\'s')
+  // Still counted after the PIC re-decides it (ever): the SIC-returned point accepted again by the PIC.
+  const { decideRow } = await import('../src/engine')
+  const i = insts.find((x) => x.entry.partNo === '74821-M99X50' && x.entry.activityId === 'pp-3')!
+  const f = i.activity.fields.find((x: any) => x.key === 'disagreed_points')
+  const rows = i.entry.values.disagreed_points.map((r: any) => r._note ? decideRow(f, r, 'PIC', { pic_decision: 'Accept', classification: 'Cost Up', pic_remark: 'Rechecked: Cost Up.' }).row : r)
+  assert.ok(sentBackBy({ ...i, entry: { ...i.entry, values: { ...i.entry.values, disagreed_points: rows } } }, 'SIC'))
+})
+
+section('OT dates by event (client, Dec 15)')
+t('OT status: the dates are one table, a row per event (go-ahead → trial; OT stays in the OT check); every cell is a field of the form; each step\'s delay remark can be given whenever its dates can change', () => {
+  const g = (pp9.fieldGrid ?? [])[0]
+  assert.ok(g, 'OT has its dates table')
+  assert.deepEqual(g.rows.map((r) => r.label), ['Tool go-ahead (MSIL)', 'Tool cutting', 'Tool assembly', 'Tool trial'])
+  assert.deepEqual(g.columns, ['Planned start', 'Planned end', 'Actual start', 'Actual end', 'Status', 'Delay remark'])
+  for (const r of g.rows) {
+    assert.equal(r.cells.length, g.columns.length, r.label)
+    for (const k of r.cells) if (k) assert.ok(pp9.fields.some((f) => f.key === k), `${r.label}: ${k} is a field`)
+  }
+  // One-date events sit under Planned end / Actual end.
+  assert.deepEqual(g.rows[3].cells.slice(0, 4), [null, 'tool_trial_planned_date', null, 'tool_trial_actual_date'])
+  for (const s of ['tool_cutting', 'tool_assembly', 'tool_trial']) {
+    const f = pp9.fields.find((x) => x.key === `${s}_delay_remark`)!
+    assert.equal(f.alwaysEditable, true, s)
+    assert.ok((f.rules ?? []).some((r) => r.action === 'makeMandatory'), `${s}: required when late`)
+  }
+})
+
+section('Usage Report (client, Dec 16)')
+t('Usage Report: MSIL departments are the sections NP1–NP6, each with users', () => {
+  const u = buildUsage('2026-12-16', [{ code: 'V1001', name: 'Minda Industries' }])
+  const depts = new Set(u.users.filter((x) => x.kind === 'MSIL').map((x) => x.dept))
+  assert.deepEqual([...depts].sort(), ['NP1', 'NP2', 'NP3', 'NP4', 'NP5', 'NP6'])
+  assert.equal(u.users.find((x) => x.name === 'Rahul Verma')!.dept, 'NP1')
 })

@@ -4,7 +4,7 @@ import { Icon as FbIcon } from '../../components/Icon'
 import { toast } from '../../components/Toast'
 import { picLabel } from '../../domain/people'
 import { Fragment, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
-import type { ActivityDefinition, FieldDefinition, ActivityEntry, TemplateRow, PartRecord, GroupReview } from '../../domain'
+import type { ActivityDefinition, FieldDefinition, ActivityEntry, TemplateRow, PartRecord, GroupReview, FieldGrid } from '../../domain'
 import type { RuleExtra } from '../../engine'
 import { earlierRowOpen, resolveEnteredBy, stampFinalCells, stampSubmittedCells } from '../../engine/rules'
 import { makeEntryId } from '../../domain'
@@ -85,7 +85,7 @@ import {
 } from '../../engine'
 import { RygButton } from '../../components/RygButton'
 import { fmtDate, fieldVisibleToPersona, DEMO_TODAY, canMarkNotApplicable, canReverseNotApplicable, toRygStatus } from '../scope'
-import { getFieldRenderer, ReadOnlyFieldBox } from '../../components/FieldRenderer'
+import { getFieldRenderer, ReadOnlyFieldBox, HideFieldLabels } from '../../components/FieldRenderer'
 import { Button, SourceBadge, StatusPill, Modal, Tabs, ApplicabilityDialog, RygDot } from '../../components'
 import { SapRecordsLink } from '../../components/SapRecordsLink'
 import type { StatusValue } from '../../components/StatusPill'
@@ -1199,8 +1199,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   // the re-inspection strip of each round, though the PIC fills nothing in it).
   for (const f of visibleFields) if (!mineKeys.has(f.key) && [f.showUnderGroupsOf, f.showUnderGroupsOfElse].some((h) => !!h && mineKeys.has(h))) mineKeys.add(f.key)
   const canFilterMine = !!currentPersona && !isNa && mineKeys.size < visibleFields.length
-  // Reference links (e.g. the SAP lessons-learnt records) stay with "Fields I fill": they help fill the form.
-  const formShownFields = myFieldsOnly && canFilterMine ? visibleFields.filter((f) => mineKeys.has(f.key) || !!f.sapView) : visibleFields
+  // Reference links (e.g. the SAP lessons-learnt records) stay with "Fields I fill": they help fill the form. So does a
+  // dates table (ActivityDefinition.fieldGrid, e.g. OT's dates by event): the PIC checks the vendor's dates there.
+  const inGrid = (f: FieldDefinition) => (activity.fieldGrid ?? []).some((g) => g.rows.some((r) => r.cells.includes(f.key)))
+  const formShownFields = myFieldsOnly && canFilterMine ? visibleFields.filter((f) => mineKeys.has(f.key) || !!f.sapView || inGrid(f)) : visibleFields
 
   if (!part) {
     return (
@@ -2758,251 +2760,310 @@ function FormTab({
   // Client, Dec 11 (space): short fields (dates, dropdowns, numbers, short text) sit side by side, two or three to a
   // row as the width allows; tables, long text and cards take the whole row. Order and behaviour are unchanged.
   const COMPACT_TYPES = new Set(['text', 'number', 'percent', 'date', 'yesNo', 'dropdown', 'multiSelect', 'flag', 'derived', 'file'])
+  const drawField = (field: FieldDefinition, fieldIdx: number, cell = false): ReactNode => {
+      // Round cards: drawn once, where the first of their tables sits on the form.
+      const rounds = roundHost(field)
+      if (rounds) {
+        if (!rounds.here) return null
+        return (
+          <div key={`rounds-${rounds.host.key}`} className="col-span-full">
+            {roundCards(rounds.host)}
+            {fieldErrors[rounds.host.key] && <p className="text-xs text-destructive mt-0.5">{fieldErrors[rounds.host.key]}</p>}
+            {(tableIssues[rounds.host.key] ?? []).length > 0 && <p role="alert" className="mt-0.5 text-xs font-medium text-rose-600">{tableIssues[rounds.host.key].join(' · ')}</p>}
+          </div>
+        )
+      }
+      // A link to records pulled from SAP for this part (FieldDefinition.sapView).
+      if (field.sapView) {
+        const add = field.sapView.addTo
+        const tf = add ? activity.fields.find((f) => f.key === add.table) : undefined
+        const addBlocked = !tf ? undefined
+          : conditionalState[tf.key]?.visible === false ? `Set the audit status to NG to add ${tf.rowNoun ?? 'row'}s from here.`
+          : !canAddReviewRows(tf, currentPersona, entryState) ? `${tf.label} cannot be added to now.` : undefined
+        return (
+          <div key={field.key} className="col-span-full">
+            <SapRecordsLink field={field} part={part as unknown as Record<string, any>} values={localValues}
+              onChange={onFieldChange} persona={currentPersona} readOnly={following || !currentPersona || entryState === 'Approved'}
+              newRow={tf ? () => newRowFor(tf, currentPersona, calcValues ?? localValues) : undefined} addBlocked={addBlocked} />
+          </div>
+        )
+      }
+      const fieldState = conditionalState[field.key]
+      const isMandatory = fieldState?.mandatory ?? field.mandatory
+      const isEditable = !following && canEditField(field, currentPersona, entry, fieldState, inGroupKeys.has(field.key))
+      // C6: the review panel of a field group sits above the group's first visible field.
+      // Several loops may share a section (e.g. system value vs PIC override): the open one is shown.
+      const groupsHere = (activity.groupReviews ?? []).filter((g) => g.section === field.section && visibleFields.findIndex((f) => f.section === g.section) === fieldIdx)
+      const groupHere = groupsHere.find((g) => openLoopIds.has(g.id)) ?? groupsHere[0]
+      const history = entry?.fieldHistory?.[field.key] ?? []
+      const canOverride = !!field.override && field.override.role === currentPersona && overrideAllowed(field, localValues, { ...extra, def: activity })
+      const sysVal = localValues[`${field.key}__system`]
+      const ovVal = localValues[`${field.key}__override`]
+      const notifyReasonNeeded = !!field.notifyOnChange?.requireReason && !(field.notifyOnChange.reasonOnceSent && (entry?.validationState ?? 'Draft') === 'Draft') && entry?.values[field.key] !== undefined && entry?.values[field.key] !== '' && JSON.stringify(entry?.values[field.key]) !== JSON.stringify(localValues[field.key])
+      const renderer = getFieldRenderer(field.type)
+      // A table not typed into yet shows its first row as calculated (e.g. a "Delay in" the system fills).
+      const value = (() => {
+        const local = localValues[field.key]
+        const calc = calcValues?.[field.key]
+        if (field.type !== 'table' || !Array.isArray(calc) || !(field.columns ?? []).some((c) => c.calc)) return local
+        if (!Array.isArray(local) || local.length === 0) return (field.minRows ?? 0) >= 1 ? calc : local
+        // The calculated cells as they stand now (e.g. a "Delay in" the system fills), the rest as typed.
+        const calcKeys = (field.columns ?? []).filter((c) => c.calc).map((c) => c.key)
+        return local.map((r: Record<string, any>, i: number) => (calc[i] ? { ...r, ...Object.fromEntries(calcKeys.filter((k) => calc[i][k] !== undefined).map((k) => [k, calc[i][k]])) } : r))
+      })()
+      const fs = fetchState[field.key]
+      const error = fieldErrors[field.key]
+      const sentBackComment = sentBackFields[field.key]
+
+      // A table field can have columns owned by different personas (e.g. Vendor rows + PIC "Reason for
+      // acceptance"), so always render its editor and let it gate per column. It is fully disabled only
+      // when the entry is locked for everyone (Not applicable), handled by canPersonaEdit on scalar fields.
+      const isTable = field.type === 'table'
+      const tableOwnsAColumn =
+        isTable && (field.columns ?? []).some((c) => (c.enteredBy ?? field.enteredBy) === currentPersona)
+      // Section title above a section's first field (activity setting).
+      const prev = visibleFields[fieldIdx - 1]
+      const title = !cell && activity.showSectionTitles && field.section && field.section !== prev?.section
+        ? <h3 className="mb-2 mt-2 border-b border-[var(--color-border)] pb-1 text-sm font-semibold text-[var(--color-text)]">{field.section}</h3>
+        : null
+      // KPI tiles: a run of tile fields is drawn as one row of tiles, at the run's first field.
+      if (field.tile) {
+        if (prev?.tile && prev.section === field.section && !title) return null
+        const run: FieldDefinition[] = []
+        for (let j = fieldIdx; j < visibleFields.length && visibleFields[j].tile && (j === fieldIdx || visibleFields[j].section === field.section); j++) run.push(visibleFields[j])
+        // Tiles have no field label of their own: the run carries its section as title (in the field-label style).
+        return (
+          <div key={field.key} className="col-span-full">
+            {title ?? (field.section ? <div className="mb-1 text-xs font-medium uppercase tracking-wide text-[var(--color-muted)]">{field.section}</div> : null)}
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="kpi-tiles">
+              {run.map((t) => {
+                const v = localValues[t.key]
+                const sec = t.tile?.secondary ? localValues[t.tile.secondary] : undefined
+                return (
+                  <div key={t.key} className="rounded-xl border border-[var(--color-border)] bg-white p-3" data-testid={`tile-${t.key}`}>
+                    <div className="text-xs text-[var(--color-muted)]">{t.label}</div>
+                    <div className={`mt-1 font-semibold text-[var(--color-text)] ${typeof v === 'number' || v === undefined ? 'text-2xl' : 'text-sm'}`}>
+                      {v === undefined || v === '' ? '—' : String(v)}
+                      {sec !== undefined && sec !== '' && <span className="ml-2 text-sm font-medium text-[var(--color-muted)]">{String(sec)}{t.tile?.suffix ?? ''}</span>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )
+      }
+
+      // A short field shares its row; a table, long text, a review panel or a field with extra lines takes the row.
+      const compact = COMPACT_TYPES.has(field.type) && !field.pivotSummary && !(groupHere && !following) && !field.override && !notifyReasonNeeded
+      return (
+        <Fragment key={field.key}>
+        {title && <div className="col-span-full">{title}</div>}
+        <div className={`${compact || cell ? '' : 'col-span-full'} min-w-0 ${isMandatory ? 'req-field' : ''}`} data-grid-cell={cell ? field.key : undefined}>
+          {groupHere && !following && (
+            <GroupReviewPanel g={groupHere} activity={activity} entry={entry} templateRowId={templateRowId} partNo={partNo} persona={currentPersona} localValues={localValues} conditionalState={conditionalState as any} saveValues={saveValues} part={part} extra={extra} />
+          )}
+          {sentBackComment && (
+            <div className="mb-1 px-2 py-1 bg-[#fffbeb] border border-[#fde68a] rounded text-xs text-[#b45309]">
+              <FbIcon name="exclamation-circle" size={14} className="mr-1" />Sent back: {sentBackComment}
+            </div>
+          )}
+
+          <HideFieldLabels.Provider value={cell}>
+          <div className={error ? 'ring-1 ring-ryg-red rounded p-1' : needsYouField(field, isEditable, isMandatory, value) ? `${NEEDS_YOU_CLS} p-1.5` : ''} data-needs-you={(!error && needsYouField(field, isEditable, isMandatory, value)) || undefined} data-needs-you-label={field.label}>
+            {isTable || field.type === 'pivotSummary' || field.pivotSummary
+              ? renderer.editor({
+                  field: { ...field, mandatory: isMandatory },
+                  value,
+                  onChange: (v) => onFieldChange(field.key, v),
+                  // Row-review tables gate per column and row; any other table follows the field's own edit rights
+                  // (owner / also-editable-by, the vendor's draft window, review-loop locks).
+                  // (A role that owns a column of its own, e.g. the PIC's verification column, may fill that column.)
+                  // The Vendor fills its own columns only in its window (draft / sent back, a re-opened field, an open loop).
+                  disabled: following || (isTable ? tableDisabled(field) : !tableOwnsAColumn),
+                  currentPersona,
+                  entryState,
+                  allValues: localValues,
+                  rowRule,
+                  onAddToGroup: addToGroup(field),
+                  onDeleteRow: deleteRow(field),
+                  onSendRow: sendRow(field),
+                  onSendDecisions: field.rowReview && sendDecisions && !following ? (idx: number[]) => sendDecisions(field.key, idx) : undefined,
+                  newRow: () => newRowFor(field, currentPersona, calcValues ?? localValues),
+                })
+              : isEditable
+              ? renderer.editor({
+                  field: { ...field, mandatory: isMandatory },
+                  value,
+                  onChange: (v) => onFieldChange(field.key, v),
+                  currentPersona,
+                  entryState,
+                  allValues: localValues,
+                })
+              : <ReadOnlyFieldBox>{renderer.preview({ field, value, currentPersona, entryState, allValues: localValues, rowRule })}</ReadOnlyFieldBox>}
+          </div>
+          </HideFieldLabels.Provider>
+
+          {error && <p className="text-xs text-destructive mt-0.5">{error}</p>}
+          {fieldState?.readOnly && fieldState.lockNote && field.enteredBy === currentPersona && (
+            <p className="mt-0.5 text-[10.5px] italic text-amber-700" data-testid={`lock-note-${field.key}`}>{fieldState.lockNote}</p>
+          )}
+          {(tableIssues[field.key] ?? []).length > 0 && <p role="alert" className="mt-0.5 text-xs font-medium text-rose-600" data-testid={`table-issues-${field.key}`}>{tableIssues[field.key].join(' · ')}</p>}
+
+          {history.length > 0 && (
+            <p className="mt-0.5 text-[10.5px] text-[var(--color-muted)]" data-testid={`history-${field.key}`}>
+              Earlier: {history.map((h, i) => (
+                <span key={i} className="mr-2" title={`${h.by} · ${new Date(h.at).toLocaleString()}${h.reason ? ' · ' + h.reason : ''}`}>
+                  <s>{typeof h.value === 'object' ? JSON.stringify(h.value) : String(h.value)}</s>
+                </span>
+              ))}
+            </p>
+          )}
+          {notifyReasonNeeded && (
+            <div className="mt-1">
+              <input
+                value={String(localValues[`${field.key}__reason`] ?? '')}
+                onChange={(e) => onFieldChange(`${field.key}__reason`, e.target.value)}
+                placeholder={`Reason for changing ${field.label} (required)`}
+                aria-label={`Reason for changing ${field.label}`}
+                className="w-full rounded border border-[var(--color-border)] px-2 py-1 text-xs"
+              />
+              {fieldErrors[`${field.key}__reason`] && <p className="text-xs text-destructive mt-0.5">{fieldErrors[`${field.key}__reason`]}</p>}
+            </div>
+          )}
+          {field.override && (sysVal !== undefined || ovVal) && (
+            <div className="mt-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[10.5px]" data-testid={`override-${field.key}`}>
+              <span>{field.override.systemLabel ?? 'System value'}: <strong>{String(sysVal ?? '—')}</strong></span>
+              {!!ovVal && <span className="ml-3">{field.override.label ?? `Overridden by ${field.override.role}`}: <strong>{String(ovVal)}</strong></span>}
+              <span className="ml-3">Final: <strong>{String(localValues[field.key] ?? '—')}</strong></span>
+            </div>
+          )}
+          {canOverride && (
+            <div className="mt-1 flex items-center gap-2 text-[10.5px]">
+              <label className="font-medium text-[var(--color-muted)]">{field.override!.label ?? `Override by ${field.override!.role}`}</label>
+              <select
+                aria-label={`Override ${field.label}`}
+                value={String(ovVal ?? '')}
+                onChange={(e) => onFieldChange(`${field.key}__override`, e.target.value)}
+                className="rounded border border-[var(--color-border)] bg-white px-1.5 py-1"
+              >
+                <option value="">— keep system value —</option>
+                {overrideOptions(field).map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </div>
+          )}
+          {field.override && removing.has(field.key) && (
+            field.override.allowRemoveDeviation === false
+              ? <p className="mt-1 text-[10.5px] font-medium text-rose-600">This override would remove the deviation requirement and is not allowed.</p>
+              : (
+                <div className="mt-1">
+                  <input
+                    value={String(localValues[`${field.key}__override_remark`] ?? '')}
+                    onChange={(e) => onFieldChange(`${field.key}__override_remark`, e.target.value)}
+                    placeholder="Remark (required): this override removes the deviation requirement"
+                    aria-label={`Remark for overriding ${field.label}`}
+                    className="w-full rounded border border-[var(--color-border)] px-2 py-1 text-xs"
+                  />
+                  {fieldErrors[`${field.key}__override_remark`] && <p className="text-xs text-destructive mt-0.5">{fieldErrors[`${field.key}__override_remark`]}</p>}
+                </div>
+              )
+          )}
+
+          {/* Where a value comes from: shown only when it is not typed in (calculated / fetched). */}
+          {field.source && field.source !== 'manual' && !(cell && !isFetchedSource(field.source)) && (
+          <div className="flex items-center gap-2 mt-1 flex-wrap">
+            <SourceBadge source={field.source as any} size="sm" />
+
+            {isFetchedSource(field.source) && (
+              <div className="flex items-center gap-1.5 ml-auto">
+                {fs?.lastFetched && !fs.loading && (
+                  <span className="text-[10px] text-[var(--color-muted)]">
+                    Fetched {new Date(fs.lastFetched).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                )}
+                {fs?.error && (
+                  <span className="text-[10px] text-[#b45309]"><FbIcon name="exclamation-circle" size={12} className="mr-1" />Not available</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onFetchField(field)}
+                  disabled={fs?.loading}
+                  className={`text-[10px] px-1.5 py-0.5 rounded border border-[var(--color-border)] text-[var(--color-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)] transition-colors ${fs?.loading ? 'opacity-50 cursor-wait' : ''}`}
+                >
+                  <><FbIcon name="refresh" size={12} className="mr-1" />{fs?.loading ? 'Fetching…' : 'Refresh'}</>
+                </button>
+              </div>
+            )}
+          </div>
+          )}
+
+          {isFetchedSource(field.source) && fs?.error && (
+            <p className="text-[10.5px] text-[var(--color-muted)] mt-0.5 italic">
+              Not available in {field.source.toUpperCase()} — enter the target date manually if needed.
+            </p>
+          )}
+        </div>
+        </Fragment>
+      )
+  }
+  // Client (OT): fields drawn as one table, a row per event (ActivityDefinition.fieldGrid). Each cell is the field's own
+  // editor (drawField) with every rule it has; a field its rules hide shows "—", one kept as data shows its value.
+  const gridOf = new Map<string, FieldGrid>()
+  for (const g of activity.fieldGrid ?? []) for (const r of g.rows) for (const c of r.cells) if (c) gridOf.set(c, g)
+  const drawGrid = (g: FieldGrid) => (
+    <div key={`grid-${g.id}`} className="col-span-full" data-testid={`field-grid-${g.id}`}>
+      {g.title && <div className="mb-1 text-xs font-medium uppercase tracking-wide text-[var(--color-muted)]">{g.title}</div>}
+      <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
+        <table className="w-full min-w-[880px] table-fixed border-collapse text-sm">
+          {/* Dates and status take what they need; the remark gets the rest. */}
+          <colgroup>
+            <col className="w-[112px]" />
+            {g.columns.map((c, ci) => <col key={c} className={ci === g.columns.length - 1 ? '' : 'w-[128px]'} />)}
+          </colgroup>
+          <thead>
+            <tr className="bg-[var(--color-surface)] text-left text-[11px] uppercase tracking-wide text-[var(--color-muted)]">
+              <th className="px-2 py-1.5 font-medium">Event</th>
+              {g.columns.map((c) => <th key={c} className="px-2 py-1.5 font-medium">{c}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {g.rows.map((r) => (
+              <tr key={r.label} className="border-t border-[var(--color-border)] align-top" data-grid-row={r.label}>
+                <th scope="row" className="bg-white px-2 py-2 text-left font-medium text-[var(--color-text)]">
+                  {r.label}
+                  {r.note && <div className="mt-0.5 text-[10.5px] font-normal text-[var(--color-muted)]">{r.note}</div>}
+                </th>
+                {g.columns.map((_, ci) => {
+                  const key = r.cells[ci]
+                  const f = key ? activity.fields.find((x) => x.key === key) : undefined
+                  const at = f ? visibleFields.findIndex((x) => x.key === f.key) : -1
+                  const kept = f && at < 0 && (f.dataOnly || f.hiddenFromForm) && fieldVisibleToPersona(f, currentPersona)
+                  const v = f ? (calcValues?.[f.key] ?? localValues[f.key]) : undefined
+                  return (
+                    <td key={ci} className="bg-white px-1.5 py-2">
+                      {f && at >= 0 ? drawField(f, at, true)
+                        : kept && v !== undefined && v !== '' ? (
+                          <HideFieldLabels.Provider value>
+                            <ReadOnlyFieldBox>{getFieldRenderer(f.type).preview({ field: f, value: v, currentPersona, entryState, allValues: localValues })}</ReadOnlyFieldBox>
+                          </HideFieldLabels.Provider>
+                        )
+                        : <span className="text-[var(--color-muted)]" aria-label={f ? `${f.label}: not applicable now` : undefined}>—</span>}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
   return (
     <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3" data-form-fields>
       {visibleFields.map((field, fieldIdx) => {
-        // Round cards: drawn once, where the first of their tables sits on the form.
-        const rounds = roundHost(field)
-        if (rounds) {
-          if (!rounds.here) return null
-          return (
-            <div key={`rounds-${rounds.host.key}`} className="col-span-full">
-              {roundCards(rounds.host)}
-              {fieldErrors[rounds.host.key] && <p className="text-xs text-destructive mt-0.5">{fieldErrors[rounds.host.key]}</p>}
-              {(tableIssues[rounds.host.key] ?? []).length > 0 && <p role="alert" className="mt-0.5 text-xs font-medium text-rose-600">{tableIssues[rounds.host.key].join(' · ')}</p>}
-            </div>
-          )
-        }
-        // A link to records pulled from SAP for this part (FieldDefinition.sapView).
-        if (field.sapView) {
-          const add = field.sapView.addTo
-          const tf = add ? activity.fields.find((f) => f.key === add.table) : undefined
-          const addBlocked = !tf ? undefined
-            : conditionalState[tf.key]?.visible === false ? `Set the audit status to NG to add ${tf.rowNoun ?? 'row'}s from here.`
-            : !canAddReviewRows(tf, currentPersona, entryState) ? `${tf.label} cannot be added to now.` : undefined
-          return (
-            <div key={field.key} className="col-span-full">
-              <SapRecordsLink field={field} part={part as unknown as Record<string, any>} values={localValues}
-                onChange={onFieldChange} persona={currentPersona} readOnly={following || !currentPersona || entryState === 'Approved'}
-                newRow={tf ? () => newRowFor(tf, currentPersona, calcValues ?? localValues) : undefined} addBlocked={addBlocked} />
-            </div>
-          )
-        }
-        const fieldState = conditionalState[field.key]
-        const isMandatory = fieldState?.mandatory ?? field.mandatory
-        const isEditable = !following && canEditField(field, currentPersona, entry, fieldState, inGroupKeys.has(field.key))
-        // C6: the review panel of a field group sits above the group's first visible field.
-        // Several loops may share a section (e.g. system value vs PIC override): the open one is shown.
-        const groupsHere = (activity.groupReviews ?? []).filter((g) => g.section === field.section && visibleFields.findIndex((f) => f.section === g.section) === fieldIdx)
-        const groupHere = groupsHere.find((g) => openLoopIds.has(g.id)) ?? groupsHere[0]
-        const history = entry?.fieldHistory?.[field.key] ?? []
-        const canOverride = !!field.override && field.override.role === currentPersona && overrideAllowed(field, localValues, { ...extra, def: activity })
-        const sysVal = localValues[`${field.key}__system`]
-        const ovVal = localValues[`${field.key}__override`]
-        const notifyReasonNeeded = !!field.notifyOnChange?.requireReason && !(field.notifyOnChange.reasonOnceSent && (entry?.validationState ?? 'Draft') === 'Draft') && entry?.values[field.key] !== undefined && entry?.values[field.key] !== '' && JSON.stringify(entry?.values[field.key]) !== JSON.stringify(localValues[field.key])
-        const renderer = getFieldRenderer(field.type)
-        // A table not typed into yet shows its first row as calculated (e.g. a "Delay in" the system fills).
-        const value = (() => {
-          const local = localValues[field.key]
-          const calc = calcValues?.[field.key]
-          if (field.type !== 'table' || !Array.isArray(calc) || !(field.columns ?? []).some((c) => c.calc)) return local
-          if (!Array.isArray(local) || local.length === 0) return (field.minRows ?? 0) >= 1 ? calc : local
-          // The calculated cells as they stand now (e.g. a "Delay in" the system fills), the rest as typed.
-          const calcKeys = (field.columns ?? []).filter((c) => c.calc).map((c) => c.key)
-          return local.map((r: Record<string, any>, i: number) => (calc[i] ? { ...r, ...Object.fromEntries(calcKeys.filter((k) => calc[i][k] !== undefined).map((k) => [k, calc[i][k]])) } : r))
-        })()
-        const fs = fetchState[field.key]
-        const error = fieldErrors[field.key]
-        const sentBackComment = sentBackFields[field.key]
-
-        // A table field can have columns owned by different personas (e.g. Vendor rows + PIC "Reason for
-        // acceptance"), so always render its editor and let it gate per column. It is fully disabled only
-        // when the entry is locked for everyone (Not applicable), handled by canPersonaEdit on scalar fields.
-        const isTable = field.type === 'table'
-        const tableOwnsAColumn =
-          isTable && (field.columns ?? []).some((c) => (c.enteredBy ?? field.enteredBy) === currentPersona)
-        // Section title above a section's first field (activity setting).
-        const prev = visibleFields[fieldIdx - 1]
-        const title = activity.showSectionTitles && field.section && field.section !== prev?.section
-          ? <h3 className="mb-2 mt-2 border-b border-[var(--color-border)] pb-1 text-sm font-semibold text-[var(--color-text)]">{field.section}</h3>
-          : null
-        // KPI tiles: a run of tile fields is drawn as one row of tiles, at the run's first field.
-        if (field.tile) {
-          if (prev?.tile && prev.section === field.section && !title) return null
-          const run: FieldDefinition[] = []
-          for (let j = fieldIdx; j < visibleFields.length && visibleFields[j].tile && (j === fieldIdx || visibleFields[j].section === field.section); j++) run.push(visibleFields[j])
-          // Tiles have no field label of their own: the run carries its section as title (in the field-label style).
-          return (
-            <div key={field.key} className="col-span-full">
-              {title ?? (field.section ? <div className="mb-1 text-xs font-medium uppercase tracking-wide text-[var(--color-muted)]">{field.section}</div> : null)}
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="kpi-tiles">
-                {run.map((t) => {
-                  const v = localValues[t.key]
-                  const sec = t.tile?.secondary ? localValues[t.tile.secondary] : undefined
-                  return (
-                    <div key={t.key} className="rounded-xl border border-[var(--color-border)] bg-white p-3" data-testid={`tile-${t.key}`}>
-                      <div className="text-xs text-[var(--color-muted)]">{t.label}</div>
-                      <div className={`mt-1 font-semibold text-[var(--color-text)] ${typeof v === 'number' || v === undefined ? 'text-2xl' : 'text-sm'}`}>
-                        {v === undefined || v === '' ? '—' : String(v)}
-                        {sec !== undefined && sec !== '' && <span className="ml-2 text-sm font-medium text-[var(--color-muted)]">{String(sec)}{t.tile?.suffix ?? ''}</span>}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )
-        }
-
-        // A short field shares its row; a table, long text, a review panel or a field with extra lines takes the row.
-        const compact = COMPACT_TYPES.has(field.type) && !field.pivotSummary && !(groupHere && !following) && !field.override && !notifyReasonNeeded
-        return (
-          <Fragment key={field.key}>
-          {title && <div className="col-span-full">{title}</div>}
-          <div className={`${compact ? '' : 'col-span-full'} min-w-0 ${isMandatory ? 'req-field' : ''}`}>
-            {groupHere && !following && (
-              <GroupReviewPanel g={groupHere} activity={activity} entry={entry} templateRowId={templateRowId} partNo={partNo} persona={currentPersona} localValues={localValues} conditionalState={conditionalState as any} saveValues={saveValues} part={part} extra={extra} />
-            )}
-            {sentBackComment && (
-              <div className="mb-1 px-2 py-1 bg-[#fffbeb] border border-[#fde68a] rounded text-xs text-[#b45309]">
-                <FbIcon name="exclamation-circle" size={14} className="mr-1" />Sent back: {sentBackComment}
-              </div>
-            )}
-
-            <div className={error ? 'ring-1 ring-ryg-red rounded p-1' : needsYouField(field, isEditable, isMandatory, value) ? `${NEEDS_YOU_CLS} p-1.5` : ''} data-needs-you={(!error && needsYouField(field, isEditable, isMandatory, value)) || undefined} data-needs-you-label={field.label}>
-              {isTable || field.type === 'pivotSummary' || field.pivotSummary
-                ? renderer.editor({
-                    field: { ...field, mandatory: isMandatory },
-                    value,
-                    onChange: (v) => onFieldChange(field.key, v),
-                    // Row-review tables gate per column and row; any other table follows the field's own edit rights
-                    // (owner / also-editable-by, the vendor's draft window, review-loop locks).
-                    // (A role that owns a column of its own, e.g. the PIC's verification column, may fill that column.)
-                    // The Vendor fills its own columns only in its window (draft / sent back, a re-opened field, an open loop).
-                    disabled: following || (isTable ? tableDisabled(field) : !tableOwnsAColumn),
-                    currentPersona,
-                    entryState,
-                    allValues: localValues,
-                    rowRule,
-                    onAddToGroup: addToGroup(field),
-                    onDeleteRow: deleteRow(field),
-                    onSendRow: sendRow(field),
-                    onSendDecisions: field.rowReview && sendDecisions && !following ? (idx: number[]) => sendDecisions(field.key, idx) : undefined,
-                    newRow: () => newRowFor(field, currentPersona, calcValues ?? localValues),
-                  })
-                : isEditable
-                ? renderer.editor({
-                    field: { ...field, mandatory: isMandatory },
-                    value,
-                    onChange: (v) => onFieldChange(field.key, v),
-                    currentPersona,
-                    entryState,
-                    allValues: localValues,
-                  })
-                : <ReadOnlyFieldBox>{renderer.preview({ field, value, currentPersona, entryState, allValues: localValues, rowRule })}</ReadOnlyFieldBox>}
-            </div>
-
-            {error && <p className="text-xs text-destructive mt-0.5">{error}</p>}
-            {fieldState?.readOnly && fieldState.lockNote && field.enteredBy === currentPersona && (
-              <p className="mt-0.5 text-[10.5px] italic text-amber-700" data-testid={`lock-note-${field.key}`}>{fieldState.lockNote}</p>
-            )}
-            {(tableIssues[field.key] ?? []).length > 0 && <p role="alert" className="mt-0.5 text-xs font-medium text-rose-600" data-testid={`table-issues-${field.key}`}>{tableIssues[field.key].join(' · ')}</p>}
-
-            {history.length > 0 && (
-              <p className="mt-0.5 text-[10.5px] text-[var(--color-muted)]" data-testid={`history-${field.key}`}>
-                Earlier: {history.map((h, i) => (
-                  <span key={i} className="mr-2" title={`${h.by} · ${new Date(h.at).toLocaleString()}${h.reason ? ' · ' + h.reason : ''}`}>
-                    <s>{typeof h.value === 'object' ? JSON.stringify(h.value) : String(h.value)}</s>
-                  </span>
-                ))}
-              </p>
-            )}
-            {notifyReasonNeeded && (
-              <div className="mt-1">
-                <input
-                  value={String(localValues[`${field.key}__reason`] ?? '')}
-                  onChange={(e) => onFieldChange(`${field.key}__reason`, e.target.value)}
-                  placeholder={`Reason for changing ${field.label} (required)`}
-                  aria-label={`Reason for changing ${field.label}`}
-                  className="w-full rounded border border-[var(--color-border)] px-2 py-1 text-xs"
-                />
-                {fieldErrors[`${field.key}__reason`] && <p className="text-xs text-destructive mt-0.5">{fieldErrors[`${field.key}__reason`]}</p>}
-              </div>
-            )}
-            {field.override && (sysVal !== undefined || ovVal) && (
-              <div className="mt-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[10.5px]" data-testid={`override-${field.key}`}>
-                <span>{field.override.systemLabel ?? 'System value'}: <strong>{String(sysVal ?? '—')}</strong></span>
-                {!!ovVal && <span className="ml-3">{field.override.label ?? `Overridden by ${field.override.role}`}: <strong>{String(ovVal)}</strong></span>}
-                <span className="ml-3">Final: <strong>{String(localValues[field.key] ?? '—')}</strong></span>
-              </div>
-            )}
-            {canOverride && (
-              <div className="mt-1 flex items-center gap-2 text-[10.5px]">
-                <label className="font-medium text-[var(--color-muted)]">{field.override!.label ?? `Override by ${field.override!.role}`}</label>
-                <select
-                  aria-label={`Override ${field.label}`}
-                  value={String(ovVal ?? '')}
-                  onChange={(e) => onFieldChange(`${field.key}__override`, e.target.value)}
-                  className="rounded border border-[var(--color-border)] bg-white px-1.5 py-1"
-                >
-                  <option value="">— keep system value —</option>
-                  {overrideOptions(field).map((o) => <option key={o} value={o}>{o}</option>)}
-                </select>
-              </div>
-            )}
-            {field.override && removing.has(field.key) && (
-              field.override.allowRemoveDeviation === false
-                ? <p className="mt-1 text-[10.5px] font-medium text-rose-600">This override would remove the deviation requirement and is not allowed.</p>
-                : (
-                  <div className="mt-1">
-                    <input
-                      value={String(localValues[`${field.key}__override_remark`] ?? '')}
-                      onChange={(e) => onFieldChange(`${field.key}__override_remark`, e.target.value)}
-                      placeholder="Remark (required): this override removes the deviation requirement"
-                      aria-label={`Remark for overriding ${field.label}`}
-                      className="w-full rounded border border-[var(--color-border)] px-2 py-1 text-xs"
-                    />
-                    {fieldErrors[`${field.key}__override_remark`] && <p className="text-xs text-destructive mt-0.5">{fieldErrors[`${field.key}__override_remark`]}</p>}
-                  </div>
-                )
-            )}
-
-            {/* Where a value comes from: shown only when it is not typed in (calculated / fetched). */}
-            {field.source && field.source !== 'manual' && (
-            <div className="flex items-center gap-2 mt-1 flex-wrap">
-              <SourceBadge source={field.source as any} size="sm" />
-
-              {isFetchedSource(field.source) && (
-                <div className="flex items-center gap-1.5 ml-auto">
-                  {fs?.lastFetched && !fs.loading && (
-                    <span className="text-[10px] text-[var(--color-muted)]">
-                      Fetched {new Date(fs.lastFetched).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  )}
-                  {fs?.error && (
-                    <span className="text-[10px] text-[#b45309]"><FbIcon name="exclamation-circle" size={12} className="mr-1" />Not available</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onFetchField(field)}
-                    disabled={fs?.loading}
-                    className={`text-[10px] px-1.5 py-0.5 rounded border border-[var(--color-border)] text-[var(--color-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)] transition-colors ${fs?.loading ? 'opacity-50 cursor-wait' : ''}`}
-                  >
-                    <><FbIcon name="refresh" size={12} className="mr-1" />{fs?.loading ? 'Fetching…' : 'Refresh'}</>
-                  </button>
-                </div>
-              )}
-            </div>
-            )}
-
-            {isFetchedSource(field.source) && fs?.error && (
-              <p className="text-[10.5px] text-[var(--color-muted)] mt-0.5 italic">
-                Not available in {field.source.toUpperCase()} — enter the target date manually if needed.
-              </p>
-            )}
-          </div>
-          </Fragment>
-        )
+        const g = gridOf.get(field.key)
+        if (g) return visibleFields.findIndex((f) => gridOf.get(f.key) === g) === fieldIdx ? drawGrid(g) : null
+        return drawField(field, fieldIdx)
       })}
 
       {visibleFields.length === 0 && (

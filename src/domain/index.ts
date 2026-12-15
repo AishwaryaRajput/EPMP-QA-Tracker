@@ -974,6 +974,15 @@ export interface TestScenario {
   }
 }
 
+/** Fields drawn as one table (ActivityDefinition.fieldGrid). */
+export interface FieldGrid {
+  id: string
+  title?: string
+  /** Column headings after the row label (the first column is the event). */
+  columns: string[]
+  rows: { label: string; cells: (string | null)[]; note?: string }[]
+}
+
 export interface ActivityDefinition {
   id: string // e.g. 'pp-1'
   name: string
@@ -1028,6 +1037,13 @@ export interface ActivityDefinition {
    * at risk (RYG at least Yellow, with the reason).
    */
   dependsOn?: ActivityDependsOn[]
+  /**
+   * Client (OT): fields drawn as one table, one row per event — e.g. OT's tool steps with their planned / actual dates,
+   * status and delay remark. Each cell names a field (null = "—"); the field keeps every rule of its own (who fills it,
+   * when it opens, required, locks, delay remark when late); only where it is drawn changes. A field not shown by its
+   * rules shows its value read-only, or "—".
+   */
+  fieldGrid?: FieldGrid[]
   /** Sum-matching rules checked on Save / Submit (see ValidationRule). */
   validationRules?: ValidationRule[]
   /** Numbers rules can use, e.g. "days before MRD for the system target date". */

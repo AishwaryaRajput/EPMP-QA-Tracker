@@ -22,7 +22,8 @@ export interface UsageUser {
 export interface UsageDay { userId: string; date: string; hits: number; minutes: number }
 export interface UsageData { users: UsageUser[]; days: UsageDay[]; from: string; to: string }
 
-const DEPTS = ['Body', 'Electrical', 'Engine', 'Interior', 'Lighting', 'Chassis', 'Transmission']
+// Client: departments are the QA sections NP1–NP6 (as on parts: "Lighting / NP1").
+const DEPTS = ['NP1', 'NP2', 'NP3', 'NP4', 'NP5', 'NP6']
 const FIRST = ['Amit', 'Priya', 'Rohit', 'Neha', 'Vikram', 'Kavita', 'Arjun', 'Sneha', 'Manish', 'Pooja', 'Sandeep', 'Ritu', 'Deepak', 'Anjali', 'Rajesh', 'Meera', 'Sunil', 'Nisha', 'Gaurav', 'Swati', 'Ashok', 'Divya', 'Karan', 'Shalini', 'Harish', 'Preeti', 'Naveen', 'Asha']
 const LAST = ['Sharma', 'Gupta', 'Singh', 'Kumar', 'Verma', 'Jain', 'Mehta', 'Iyer', 'Reddy', 'Nair', 'Joshi', 'Bansal', 'Chopra', 'Kapoor', 'Malhotra', 'Saxena']
 const VENDOR_DIR: [string, string][] = [
@@ -68,15 +69,15 @@ export function buildUsage(today: string, vendors: { code: string; name: string 
 
   // MSIL Quality users: the sample-data people first, then a generated team.
   const known: [string, string, string][] = [
-    ['Rahul Verma', 'PIC', 'Lighting'], ['Anita Desai', 'PIC', 'Body'], ['Suresh Nair', 'PIC', 'Electrical'],
-    ['V. Rao', 'SIC', 'Body'], ['S. Mehta', 'SIC', 'Engine'], ['K. Iyer', 'SIC', 'Interior'],
+    ['Rahul Verma', 'PIC', 'NP1'], ['Anita Desai', 'PIC', 'NP2'], ['Suresh Nair', 'PIC', 'NP3'],
+    ['V. Rao', 'SIC', 'NP2'], ['S. Mehta', 'SIC', 'NP4'], ['K. Iyer', 'SIC', 'NP1'],
   ]
   known.forEach(([name, role, dept]) => { users.push({ id: staffIdOf(name), name, kind: 'MSIL', role, dept }); profile.set(staffIdOf(name), 'heavy') })
   for (let k = 0; k < 58; k++) {
     const name = `${FIRST[k % FIRST.length]} ${LAST[(k * 7) % LAST.length]}`
     const role = k % 10 === 0 ? 'DPM' : k % 5 === 1 ? 'SIC' : 'PIC'
     const id = `S${30100 + k * 13}`
-    users.push({ id, name, kind: 'MSIL', role, dept: DEPTS[(k * 3) % DEPTS.length] })
+    users.push({ id, name, kind: 'MSIL', role, dept: DEPTS[k % DEPTS.length] })
     profile.set(id, pickProfile(r(), false))
   }
   // Vendors: assigned via EPMP first, then the directory.

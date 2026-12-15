@@ -114,6 +114,8 @@ export interface PpActivityConfig {
   ryg?: ActivityDefinition['ryg']
   /** Finish-to-start dependencies (ActivityDefinition.dependsOn). */
   dependsOn?: ActivityDefinition['dependsOn']
+  /** Fields drawn as one table, one row per event (ActivityDefinition.fieldGrid). */
+  fieldGrid?: ActivityDefinition['fieldGrid']
   /** The status shown at the top of the page (ActivityDefinition.headline). */
   headline?: ActivityDefinition['headline']
   /** Client #242: planned dates follow the vendor's approved plan (ActivityDefinition.followVendorPlan). Absent = on. */

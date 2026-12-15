@@ -21,7 +21,7 @@ import { trialStatusFor } from '../../mock/partIntakeFields'
 import { ActivityUpdatePanel } from '../activityupdate/ActivityUpdatePage'
 import { ColumnFilter } from '../ColumnFilter'
 import { mineBucket, useModelStages } from './OverviewTab'
-import { isReturnedToPicBySic, isReturnedToVendor } from './workQueue'
+import { isReturnedToPicBySic, isReturnedToVendor, sentBackBy } from './workQueue'
 import { usePersonaStore } from '../../store/personaStore'
 import { ACK_SLA_DAYS, PLAN_SLA_DAYS, RELEASE_SLA_DAYS, usePlanningSla } from '../vendorplanning/planningSla'
 import type { PartRecord } from '../../domain'
@@ -34,6 +34,8 @@ type Ctx = {
   mine: MineKey | null; bucket: WorkBucket | null; stage: 'under' | 'developed' | 'past' | undefined
   /** Returned to the vendor (by the PIC or SIC) / to the PIC by the SIC or DPM; a vendor delay reason waits for review. */
   toVendor: boolean; toPic: boolean; delayReview: boolean
+  /** Ever sent back by the SIC / the DPM (whole form or a point): the Approval workflow tiles. */
+  backSIC: boolean; backDPM: boolean
   /** The part's timelines: release > 7 d, acknowledgement > 3 d, vendor planned dates pending / past ack + 15 d. */
   relOD: boolean; ackOD: boolean; planPend: boolean; planExc: boolean
 }
@@ -50,6 +52,7 @@ interface TileDef {
   groupBy?: Dim
 }
 const UNDER = 'Scope · Under Development'
+const AW = 'Approval workflow'
 const DEV = 'Scope · Developed (< SOP + 3 months)'
 const scopeTiles = (group: string, stage: 'under' | 'developed', color: string, withVendors: boolean): TileDef[] => [
   { id: `${stage}.models`, group, title: 'Unique models', color, icon: 'grid', counts: 'models', groupBy: 'model', test: (_i, c) => c.stage === stage },
@@ -74,8 +77,12 @@ const STATIC_TILES: TileDef[] = [
   { id: 'm.picUpdate', group: 'Pending with', title: 'PIC data entry pending', color: '#6d28d9', icon: 'pen', test: (_i, c) => c.mine === 'picUpdate' },
   { id: 'm.vendorUpdate', group: 'Pending with', title: 'Awaiting Vendor update', color: '#f97316', icon: 'clipboard', test: (_i, c) => c.mine === 'vendorUpdate' },
   { id: 'm.approvePIC', group: 'Pending with', title: 'Awaiting PIC approval', color: '#0891b2', icon: 'check', test: (_i, c) => c.mine === 'approvePIC' },
-  { id: 'm.approveSIC', group: 'Pending with', title: 'Awaiting SIC approval', color: '#8b5cf6', icon: 'check', test: (_i, c) => c.mine === 'approveSIC' },
-  { id: 'm.approveDPM', group: 'Pending with', title: 'Awaiting DPM approval', color: '#6366f1', icon: 'check', test: (_i, c) => c.mine === 'approveDPM' },
+  // Client: "Approval workflow" right after "Awaiting PIC approval" — what waits for the SIC and the DPM, and every
+  // activity each of them sent back (whole form or a point), listed with its current status. MSIL only.
+  { id: 'm.approveSIC', group: AW, title: 'Pending for SIC approval', color: '#8b5cf6', icon: 'check', test: (_i, c) => c.mine === 'approveSIC' },
+  { id: 'aw.backSIC', group: AW, title: 'Rejected / Sent back by SIC', color: '#c2410c', icon: 'reply', test: (_i, c) => c.backSIC },
+  { id: 'm.approveDPM', group: AW, title: 'Pending for DPM approval', color: '#6366f1', icon: 'check', test: (_i, c) => c.mine === 'approveDPM' },
+  { id: 'aw.backDPM', group: AW, title: 'Rejected / Sent back by DPM', color: '#9a3412', icon: 'reply', test: (_i, c) => c.backDPM },
   { id: 't.release', group: 'Part timelines', title: `Release overdue (> ${RELEASE_SLA_DAYS} d)`, color: '#b45309', icon: 'clipboard', counts: 'parts', test: (_i, c) => c.relOD },
   { id: 't.ack', group: 'Part timelines', title: `Ack overdue (> ${ACK_SLA_DAYS} d)`, color: '#dc2626', icon: 'clipboard', counts: 'parts', test: (_i, c) => c.ackOD },
   { id: 't.planPending', group: 'Part timelines', title: 'Vendor planned dates pending', color: '#ea580c', icon: 'calendar-month', counts: 'parts', test: (_i, c) => c.planPend },
@@ -140,23 +147,25 @@ export function MyScreen({ instances, parts, onOpen, filters = [], trials, delay
   const slaRows = usePlanningSla()
   const slaOf = useMemo(() => new Map(slaRows.map((s) => [s.part.partNo, s])), [slaRows])
   const { picAssignments, partReleases, partAcks } = useQAStore()
-  const { panels, setPanels } = useScreen()
+  const { panels: saved, setPanels } = useScreen()
   const stageOf = useModelStages(parts)
   // One button per model (opens that model's dashboard, by trial).
   const TILES = useMemo<TileDef[]>(() => [
     // "Returned to vendor" is the PIC's tile; "Returned to PIC" (approvals the SIC or DPM sent back) follows it for the PIC and for those who return them.
-    ...STATIC_TILES.filter((t) => (t.id !== 'r.toVendor' || currentPersona === 'PIC') && (t.id !== 'r.toPic' || currentPersona === 'PIC' || currentPersona === 'SIC' || currentPersona === 'DPM') && (t.id !== 't.release' || currentPersona !== 'Vendor')),
+    ...STATIC_TILES.filter((t) => (t.id !== 'r.toVendor' || currentPersona === 'PIC') && (t.id !== 'r.toPic' || currentPersona === 'PIC' || currentPersona === 'SIC' || currentPersona === 'DPM') && (t.id !== 't.release' || currentPersona !== 'Vendor') && (t.group !== AW || currentPersona !== 'Vendor')),
     ...[...new Set(instances.map((i) => i.part.model))].sort().map((m): TileDef => ({
       id: `model:${m}`, group: 'Models', title: m, detail: 'parts', color: stageOf.get(m) === 'developed' ? '#10b981' : '#2153f5', icon: 'grid',
       drill: [{ dim: 'model', value: m }], test: (i) => i.part.model === m,
     })),
   ], [instances, stageOf, currentPersona])
+  // Open panels kept in the browser: only those of tiles this role sees (a tile hidden from the vendor stays closed).
+  const panels = useMemo(() => saved.filter((p) => TILES.some((t) => t.id === p.tile)), [saved, TILES])
   // Status bucket, "who acts next" and the model's development stage per item, once.
   const tagged = useMemo(() => instances.map((i) => {
     const pend = pendencyOf(i, { picAssignments, releases: partReleases, acks: partAcks, today: DEMO_TODAY })
     return { i, ctx: {
       mine: mineBucket(pend, i.status), bucket: workBucket(i), stage: stageOf.get(i.part.model),
-      toVendor: isReturnedToVendor(i), toPic: isReturnedToPicBySic(i), delayReview: !!delayKeys?.has(`${i.row.id}|${i.part.partNo}`),
+      toVendor: isReturnedToVendor(i), toPic: isReturnedToPicBySic(i), backSIC: sentBackBy(i, 'SIC'), backDPM: sentBackBy(i, 'DPM'), delayReview: !!delayKeys?.has(`${i.row.id}|${i.part.partNo}`),
       relOD: !!slaOf.get(i.part.partNo)?.releaseOverdue, ackOD: !!slaOf.get(i.part.partNo)?.ackOverdue,
       planPend: !!slaOf.get(i.part.partNo)?.planPending, planExc: !!slaOf.get(i.part.partNo)?.planExceeded,
     } }

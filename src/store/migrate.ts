@@ -16,10 +16,22 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 212
-// v212: client, Dec 16 — RYG per activity from its configuration (duration / single-day / quality, worst wins, the reasons
+export const STORE_VERSION = 217
+// v217: client, Dec 16 — RYG per activity from its configuration (duration / single-day / quality, worst wins, the reasons
 // on click) and finish-to-start dependencies per trial for the cascading risk (OT → Part inspection in PP; OTOP → SOR
-// adherence, Part inspection, Process audit, Homologation in MPP; OTOP → Part inspection, PPVT in SOP)
+// adherence, Part inspection, Process audit, Homologation in MPP; OTOP → Part inspection, PPVT in SOP); Homologation:
+// the PIC's answers hand a new form to the vendor (Send to vendor) or close it
+// v216: client — OT dates table without the OT row (OT stays in the OT check)
+// v215: client — OT status: the dates as one table, a row per event (go-ahead, tool cutting, assembly, trial, OT);
+// each step's delay remark can be given whenever its dates can change
+// v214: client — My Work "Approval workflow" (pending for SIC / DPM approval, sent back by SIC / DPM); an SOR
+// confirmation example where the DPM sent a point back to the PIC
+// v213: client, Dec 15 — SOR confirmation (PP SOR) examples: 10 e Vitara parts, one per step of the point review
+// (vendor: not started / categories in / ready; PIC to decide / partly / one point sent back; SIC to decide / back to
+// the PIC / back to the vendor; DPM to decide), the points' states made by the review steps themselves
+// v212: client, Dec 15 — SOR Adherence examples: 10 e Vitara parts with a closed PP SOR (named categories, real
+// disagreed points) and the SOR Adherence at each step (7 with the vendor, 2 with MSIL, 1 closed); the generic SOR
+// Adherence sample rows (numbers that did not add up, blank disagreed points) are no longer seeded
 // v211: client, Dec 13 — the PIC's inspection dates are typed by the PIC and owed before it sends the form on (Part
 // inspection first inspection, OT and OTOP verification dates, Process audit actual date; a draft save goes without
 // them); each point the PIC checks has its "PIC closed on" date (editable, kept) and an optional closure comment

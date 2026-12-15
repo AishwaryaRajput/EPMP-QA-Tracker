@@ -52,7 +52,7 @@ export type SchemaId =
   | 'countRows' | 'sumRows' | 'pivotSummary' | 'fieldRule' | 'legacyRule' | 'notify' | 'override' | 'overrideNotify' | 'reasonRemark' | 'sapView'
   | 'sapAddTo' | 'sapMark' | 'tile' | 'pullFrom' | 'derivedSap' | 'derivedActivity' | 'derivedWhere' | 'derivedCount' | 'autoFillAuthor'
   | 'autoFillField' | 'insightResult' | 'insightNgCategory' | 'insightOnTime' | 'tag' | 'warn' | 'altLabel' | 'flow' | 'approvalStep'
-  | 'sendBackWhen' | 'headline' | 'cascade' | 'cascadeStep' | 'validationRule' | 'parameter' | 'groupReview' | 'groupOnAccept' | 'groupRepeat'
+  | 'sendBackWhen' | 'headline' | 'cascade' | 'cascadeStep' | 'fieldGrid' | 'fieldGridRow' | 'validationRule' | 'parameter' | 'groupReview' | 'groupOnAccept' | 'groupRepeat'
   | 'deviation' | 'raisedValues' | 'defaultWindow' | 'ryg' | 'rygDuration' | 'rygSingle' | 'rygQuality' | 'rygTable' | 'rygLimits' | 'dependency'
 
 export interface PropSpec {
@@ -362,6 +362,7 @@ const activity: Spec<ActivityDefinition> = {
   parameters: objs('parameter', 'Numbers rules can use'),
   groupReviews: objs('groupReview', 'Field-group review loops'),
   cascade: obj('cascade', 'Cascading delay steps'),
+  fieldGrid: objs('fieldGrid', 'Fields drawn as a table, one row per event', 'Each cell names a field; the field keeps its own rules.'),
   outsideView: obj('outsideView', 'How outside roles see the reviewers'),
   allowNotApplicable: b('The PIC may mark parts Not applicable'),
   showApplicability: b('Show the part\'s applicability at the top'),
@@ -391,6 +392,13 @@ const approvalStep: Spec<ApprovalStep> = {
 const sendBackWhen: Spec<NonNullable<ActivityDefinition['sendBackWhen']>> = { when: cond('When', undefined, true), comment: tx('Comment', undefined, true) }
 const headline: Spec<NonNullable<ActivityDefinition['headline']>> = { field: k({ t: 'field' }, 'Status field', undefined, true), label: tx('Put before it'), bad: k({ t: 'texts' }, 'Red values'), good: k({ t: 'texts' }, 'Green values'), detailField: k({ t: 'field' }, 'Detail after a red status') }
 const cascade: Spec<NonNullable<ActivityDefinition['cascade']>> = { steps: objs('cascadeStep', 'Steps in order', undefined, true), downstream: k({ t: 'texts' }, 'Downstream activity ids') }
+const fieldGrid: Spec<NonNullable<ActivityDefinition['fieldGrid']>[number]> = {
+  id: tx('Id', undefined, true), title: tx('Title'), columns: k({ t: 'texts' }, 'Column headings', undefined, true),
+  rows: objs('fieldGridRow', 'Rows (events)', undefined, true)
+}
+const fieldGridRow: Spec<NonNullable<ActivityDefinition['fieldGrid']>[number]['rows'][number]> = {
+  label: tx('Event', undefined, true), cells: k({ t: 'json' }, 'Cells: one field key per column (null = —)', undefined, true), note: tx('Note under the row')
+}
 const cascadeStep: Spec<NonNullable<ActivityDefinition['cascade']>['steps'][number]> = { label: tx('Step', undefined, true), planned: k({ t: 'field' }, 'Planned date', undefined, true), actual: k({ t: 'field' }, 'Actual date', undefined, true) }
 const validationRule: Spec<ValidationRule> = {
   id: tx('Rule id', undefined, true), type: sel('Check', ['sum', 'notFuture', 'compare', 'requires'], undefined, false, { sum: 'Sums match', notFuture: 'Date not in the future', compare: 'Compare', requires: 'Needs another field first' }),
@@ -447,7 +455,7 @@ const SPECS = {
   activity, field, column, rowReview, stage, route, recordTo, outsideView, rowStatus, nextRow, carry, copyRule, syncRule, hostPair, dropNote, hostLatest,
   workspaceStep, groupTitles, hiddenFrom, compare, comparePair, enteredByRule, countRows, sumRows, pivotSummary, fieldRule, legacyRule, notify, override,
   overrideNotify, reasonRemark, sapView, sapAddTo, sapMark, tile, pullFrom, derivedSap, derivedActivity, derivedWhere, derivedCount, autoFillAuthor,
-  autoFillField, insightResult, insightNgCategory, insightOnTime, tag, warn, altLabel, flow, approvalStep, sendBackWhen, headline, cascade, cascadeStep,
+  autoFillField, insightResult, insightNgCategory, insightOnTime, tag, warn, altLabel, flow, approvalStep, sendBackWhen, headline, cascade, cascadeStep, fieldGrid, fieldGridRow,
   validationRule, parameter, groupReview, groupOnAccept, groupRepeat, deviation, raisedValues, defaultWindow
 }
 // Every schema has an entry (and only those): the type check fails otherwise.

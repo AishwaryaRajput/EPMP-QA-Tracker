@@ -1,6 +1,7 @@
 import type { ActivityDefinition, TemplateRow } from '../../domain'
 import type { PersonaId } from '../../store/personaStore'
 import type { FilteredInstance } from '../../engine'
+import { reviewFields } from '../../engine'
 import type { RygStatus } from '../../components/RygDot'
 import { toRygStatus } from '../scope'
 
@@ -197,4 +198,22 @@ export const isReturnedToVendor = (inst: FilteredInstance) => {
 export const isReturnedToPicBySic = (inst: FilteredInstance) => {
   const r = returnedTo(inst)
   return !!r && r.to === 'PIC' && (r.by === 'SIC' || r.by === 'DPM')
+}
+
+/**
+ * Client (Approval workflow): has `role` (SIC or DPM) ever sent this activity back? Either the whole form (its history
+ * holds a "Sent back" by that role) or a point of a reviewed table (the point's log holds that role's reject decision,
+ * e.g. the SIC returning one SOR point to the PIC or the vendor). Counted whatever happened since: the tiles list every
+ * such activity with its current status.
+ */
+export function sentBackBy(inst: FilteredInstance, role: 'SIC' | 'DPM'): boolean {
+  if (inst.notApplicable || !inst.entry) return false
+  if (inst.entry.history.some((h) => h.action === 'Sent back' && h.persona === role)) return true
+  for (const f of reviewFields(inst.activity)) {
+    const st = f.rowReview!.stages.find((x) => x.role === role)
+    const rows = inst.entry.values?.[f.key]
+    if (!st || !Array.isArray(rows)) continue
+    if (rows.some((r: any) => Array.isArray(r?._log) && r._log.some((e: any) => e && typeof e === 'object' && e.by === role && e.action === st.rejectValue))) return true
+  }
+  return false
 }
