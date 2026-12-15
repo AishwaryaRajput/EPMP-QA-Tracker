@@ -460,7 +460,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 213)
+  assert.equal(STORE_VERSION, 214)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3352,7 +3352,7 @@ t('SOR confirmation showcase (client, Dec 15): one part per step of the point re
   const rv = def.fields.find((f) => f.key === 'disagreed_points')!.rowReview!
   const expect: Record<string, [string | null, string[]]> = {
     empty: [null, []], categories: ['Draft', []], ready: ['Draft', []], pic: ['Submitted', ['PIC']], picPartly: ['Submitted', ['PIC']],
-    picSentBack: ['Sent back', []], sic: ['Submitted', ['SIC']], sicToPic: ['Submitted', ['PIC']], sicToVendor: ['Sent back', []], dpm: ['Submitted', ['DPM']]
+    picSentBack: ['Sent back', []], sic: ['Submitted', ['SIC']], sicToPic: ['Submitted', ['PIC']], sicToVendor: ['Sent back', []], dpm: ['Submitted', ['DPM']], dpmToPic: ['Submitted', ['PIC']]
   }
   for (const c of SOR_CONF_SHOWCASE) {
     const e = d.entries.find((x) => x.partNo === c.partNo && x.activityId === 'pp-3')
@@ -3367,4 +3367,27 @@ t('SOR confirmation showcase (client, Dec 15): one part per step of the point re
     if (c.step !== 'categories') assert.ok(rows.every((r) => r.requirement && r.reason), `${c.partNo}: points described`)
     if (c.step === 'picSentBack' || c.step === 'sicToVendor') assert.ok(rows.some((r) => rowStage(r, rv) < 0 && r._note?.text), `${c.partNo}: a point back with the vendor, with the reason`)
   }
+})
+
+t('My Work "Approval workflow": sent back by SIC / DPM counts whole forms and single points, ever; an acceptance is not a send-back', async () => {
+  const { sentBackBy } = await import('../src/features/mywork/workQueue')
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const byId = new Map(SEED_ACTIVITIES.map((a) => [a.id, a]))
+  const insts = d.entries.map((e) => ({ entry: e, activity: byId.get(e.activityId)!, notApplicable: false } as any)).filter((i) => i.activity)
+  const parts = (role: 'SIC' | 'DPM') => new Set(insts.filter((i) => sentBackBy(i, role)).map((i) => `${i.entry.partNo}|${i.entry.activityId}`))
+  const sic = parts('SIC'), dpm = parts('DPM')
+  // Points the SIC returned (to the PIC, to the vendor); the point the DPM returned to the PIC.
+  assert.ok(sic.has('74821-M99X50|pp-3') && sic.has('75321-M99X60|pp-3'), 'SIC point send-backs')
+  assert.ok(dpm.has('38731-M99X80|pp-3'), 'DPM point send-back')
+  // Whole forms the SIC sent back (form history).
+  assert.ok(insts.some((i) => i.entry.history.some((h: any) => h.persona === 'SIC' && h.action === 'Sent back') && sic.has(`${i.entry.partNo}|${i.entry.activityId}`)))
+  // Accepted everywhere: not a send-back.
+  for (const p of ['84621-M99X40', '38721-M99X70', '38711-M99W70']) assert.ok(!sic.has(`${p}|pp-3`) && !dpm.has(`${p}|pp-3`), p)
+  assert.ok(!dpm.has('74821-M99X50|pp-3'), 'an SIC send-back is not the DPM\'s')
+  // Still counted after the PIC re-decides it (ever): the SIC-returned point accepted again by the PIC.
+  const { decideRow } = await import('../src/engine')
+  const i = insts.find((x) => x.entry.partNo === '74821-M99X50' && x.entry.activityId === 'pp-3')!
+  const f = i.activity.fields.find((x: any) => x.key === 'disagreed_points')
+  const rows = i.entry.values.disagreed_points.map((r: any) => r._note ? decideRow(f, r, 'PIC', { pic_decision: 'Accept', classification: 'Cost Up', pic_remark: 'Rechecked: Cost Up.' }).row : r)
+  assert.ok(sentBackBy({ ...i, entry: { ...i.entry, values: { ...i.entry.values, disagreed_points: rows } } }, 'SIC'))
 })

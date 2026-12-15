@@ -5,7 +5,7 @@ import { approvedPlanDates, isLiveActivity, makeEntryId } from '../domain'
 import { subTypeMrdKey, deriveTechnicalCategory } from '../domain/timelineCatalog'
 import { buildRuleCtx, evalCondition, applyCalcFields, cascadeRisk, deviationPending, deviationStage, evaluateFieldStates, raisedAnswers, RULE_TODAY, type CascadeRisk, type DeviationStage } from './rules'
 import type { RuleExtra } from './rules'
-import { reviewFields, rowWork } from './rowReview'
+import { reviewFields, rowWork, waitingRoles } from './rowReview'
 export * from './rules'
 export * from './saveRules'
 import type {
@@ -2248,6 +2248,12 @@ export function pendencyOf(
   let role: PersonaId | undefined =
     status === 'Submitted' ? steps[entry?.currentStepIndex ?? 0]?.role ?? steps[steps.length - 1]?.role : steps[0]?.role
   if (!role) return null
+  // Client (Approval workflow): a submitted form whose points wait for the SIC or the DPM (e.g. the SOR points, decided
+  // PIC → SIC → DPM after the form's own flow) is pending with them, not with the flow's last step.
+  if (status === 'Submitted' && entry) {
+    const later = waitingRoles(activity, entry.values).find((r) => r === 'SIC' || r === 'DPM')
+    if (later) role = later
+  }
   if (role === 'Vendor') {
     const rs = getReleaseState(part.partNo, ctx.releases, ctx.acks)
     if (rs === 'Pending' || rs === 'Returned') role = 'PIC' // PIC still has to release it to the vendor

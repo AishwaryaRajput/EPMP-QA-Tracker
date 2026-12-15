@@ -221,6 +221,7 @@ type SorStep =
   | 'pic' | 'picPartly' | 'picSentBack' // the PIC decides each point; one sent back to the vendor
   | 'sic' | 'sicToPic' | 'sicToVendor' // the SIC decides; one point back to the PIC / to the vendor
   | 'dpm' // the DPM decides
+  | 'dpmToPic' // the DPM sent a point back to the PIC
 
 export interface SorConfCase {
   partNo: string
@@ -241,7 +242,8 @@ export const SOR_CONF_SHOWCASE: SorConfCase[] = [
   { partNo: '84621-M99X40', partName: 'Door Mirror Cover', department: 'Body', categories: [SURFACE, PACKAGING], step: 'sic', note: 'every point accepted by the PIC: the SIC decides' },
   { partNo: '74821-M99X50', partName: 'Console Rear Panel', department: 'Interior', categories: [MATERIAL, SURFACE], step: 'sicToPic', note: 'the SIC sent one point back to the PIC' },
   { partNo: '75321-M99X60', partName: 'Floor Mat Hook', department: 'Interior', categories: [DIMENSIONAL, PACKAGING], step: 'sicToVendor', note: 'the SIC sent one point back to the vendor' },
-  { partNo: '38721-M99X70', partName: 'Charging Lid Hinge', department: 'Electrical', categories: [TESTING, PACKAGING], step: 'dpm', note: 'accepted by the PIC and the SIC: the DPM decides' }
+  { partNo: '38721-M99X70', partName: 'Charging Lid Hinge', department: 'Electrical', categories: [TESTING, PACKAGING], step: 'dpm', note: 'accepted by the PIC and the SIC: the DPM decides' },
+  { partNo: '38731-M99X80', partName: 'Charging Lid Spring', department: 'Electrical', categories: [MATERIAL, TESTING], step: 'dpmToPic', note: 'the DPM sent one point back to the PIC' }
 ]
 
 /** SOR confirmation values and state for a showcase part, `today` = the app's date (the review dated before it). */
@@ -271,12 +273,18 @@ export function sorConfEntry(def: ActivityDefinition, c: SorConfCase, today: str
     decide(1, 'PIC', { pic_decision: 'Send back', pic_remark: 'Give the joint calculation for class 8.8 and the torque audit result.' }, at(-3, '15:00'))
     for (let i = 2; i < n; i++) accept(i)
   }
-  if (['sic', 'sicToPic', 'sicToVendor', 'dpm'].includes(c.step)) for (let i = 0; i < n; i++) accept(i)
-  if (c.step === 'sicToPic' || c.step === 'sicToVendor' || c.step === 'dpm') {
+  if (['sic', 'sicToPic', 'sicToVendor', 'dpm', 'dpmToPic'].includes(c.step)) for (let i = 0; i < n; i++) accept(i)
+  if (c.step === 'sicToPic' || c.step === 'sicToVendor' || c.step === 'dpm' || c.step === 'dpmToPic') {
     for (let i = 0; i < n; i++) {
       if (i === 1 && c.step === 'sicToPic') decide(i, 'SIC', { sic_decision: 'Reject', sic_route: 'Send back to PIC', sic_comment: 'Classification should be Cost Up, not Alt Control: recheck with purchase.' }, at(-2, '12:00'))
       else if (i === 0 && c.step === 'sicToVendor') decide(i, 'SIC', { sic_decision: 'Reject', sic_route: 'Send back to Vendor', sic_comment: 'Share the tolerance study for the present die before we accept ±0.15 mm.' }, at(-2, '12:00'))
       else decide(i, 'SIC', { sic_decision: 'Accept', sic_comment: '' }, at(-2, '12:00'))
+    }
+  }
+  if (c.step === 'dpmToPic') {
+    for (let i = 0; i < n; i++) {
+      if (i === 1) decide(i, 'DPM', { dpm_decision: 'Reject', dpm_comment: 'Class 8.8 is not accepted on the motor mount joint: keep 10.9 and give the cost impact.' }, at(-1, '17:00'))
+      else decide(i, 'DPM', { dpm_decision: 'Accept', dpm_comment: '' }, at(-1, '17:00'))
     }
   }
   const values = { sor_categories: categories, disagreed_points: rows }
