@@ -96,6 +96,13 @@ export function ActivityLibrary() {
                         <span className="inline-flex items-center gap-1.5">
                           {act.name}
                           {act.inactive && <span className="rounded bg-[#f2f4f7] px-1.5 py-0.5 text-[10px] font-semibold text-[#475467]">Inactive</span>}
+                          {/* A new version changed settings the Admin had changed too: it won; what was replaced is listed. */}
+                          {!!act.mergeNotes?.length && (
+                            <span className="rounded bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-semibold text-[#92400e]" data-merge-notes
+                              title={act.mergeNotes.map((n) => `${n.at.slice(0, 10)}: the new version replaced your change to ${n.replaced.join('; ')}`).join('\n')}>
+                              Updated by new version ({act.mergeNotes.reduce((s, n) => s + n.replaced.length, 0)} of your changes replaced)
+                            </span>
+                          )}
                           <button type="button" onClick={() => setRenaming({ id: act.id, name: act.name })} aria-label={`Rename ${act.name}`} title="Rename"
                             className="rounded p-0.5 text-[var(--color-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-accent)]">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>

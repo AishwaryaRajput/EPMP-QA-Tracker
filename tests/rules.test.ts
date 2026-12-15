@@ -3248,3 +3248,62 @@ t('Client, Dec 13: the PIC\'s inspection dates are its own, owed to send the for
   assert.deepEqual(obs.rowReview!.stages[1].columns, ['pic_closed_on', 'pic_closure_remark'])
   assert.equal(obs.columns!.find((c) => c.key === 'pic_closure_remark')!.label, 'PIC closure comment')
 })
+
+section('Activity Builder: every setting configurable (client, Dec 15)')
+t('Builder: every setting of every shipped activity has a control in "All settings" (nothing only in code)', async () => {
+  const { validateObject, SCHEMAS, newObject, validateSetting } = await import('../src/features/builder/settings/schema')
+  const problems = SEED_ACTIVITIES.flatMap((a) => validateObject('activity', a, a.id))
+  assert.deepEqual(problems.slice(0, 15), [], `${problems.length} settings the Builder cannot edit`)
+  // New objects made by "+ Add" are valid as they are (their required settings filled in).
+  for (const id of Object.keys(SCHEMAS) as (keyof typeof SCHEMAS)[]) assert.deepEqual(validateObject(id, newObject(id), id), [], id)
+  // Process audit's whole review is there: the steps, the closure date, the close rule.
+  const pa = SEED_ACTIVITIES.find((a) => a.id === 'mpp-5')!
+  assert.ok(pa.approveWhen && validateSetting({ t: 'condition' }, pa.approveWhen, 'approveWhen').length === 0)
+  const obs = pa.fields.find((f) => f.key === 'ng_observations')!
+  assert.deepEqual(validateObject('rowReview', obs.rowReview, 'rowReview'), [])
+  assert.ok(SCHEMAS.stage.some((p) => p.key === 'keepColumns') && SCHEMAS.column.some((p) => p.key === 'requiredOnSubmit') && SCHEMAS.field.some((p) => p.key === 'sapView'))
+  // A setting the panel does not know is reported (e.g. a typo, or a property added without a Builder control).
+  assert.match(validateObject('column', { key: 'a', label: 'A', type: 'text', colour: 'red' }, 'c')[0], /no setting in the Builder for "colour"/)
+})
+t('New version (client, Dec 15): the activity takes the new version with the Admin\'s changes carried over; a clash → the new version wins, noted', async () => {
+  const { carryAdminEdits, diffEdits, applyEdits, editedBases } = await import('../src/store/configMerge')
+  const base = SEED_ACTIVITIES.find((a) => a.id === 'mpp-5')!
+  const col = (a: ActivityDefinition, k: string) => a.fields.find((f) => f.key === 'ng_observations')!.columns!.find((c) => c.key === k)!
+  // The Admin renames a column, adds a field after the first, and changes the close button's wording.
+  const extraField = { key: 'admin_note', label: 'Admin note', type: 'text', mandatory: false, enteredBy: 'PIC', source: 'manual', validatedBy: null, showOnDashboard: false } as any
+  const mine: ActivityDefinition = {
+    ...base, approveLabel: 'Close audit',
+    fields: [base.fields[0], extraField, ...base.fields.slice(1)].map((f) => (f.key === 'ng_observations' ? { ...f, columns: f.columns!.map((c) => (c.key === 'action_plan' ? { ...c, label: 'Vendor action plan' } : c)) } : f))
+  }
+  // The new version changes another column and the same close-button wording.
+  const next: ActivityDefinition = {
+    ...base, approveLabel: 'Close the audit',
+    fields: base.fields.map((f) => (f.key === 'ng_observations' ? { ...f, columns: f.columns!.map((c) => (c.key === 'target_date' ? { ...c, label: 'Target date (new)' } : c)) } : f))
+  }
+  const [out] = carryAdminEdits([mine], [next], { 'mpp-5': base }, '2026-12-15T00:00:00Z')
+  assert.equal(col(out, 'action_plan').label, 'Vendor action plan', 'the Admin\'s change kept')
+  assert.equal(col(out, 'target_date').label, 'Target date (new)', 'the new version\'s change in')
+  assert.deepEqual(out.fields.slice(0, 2).map((f) => f.key), [base.fields[0].key, 'admin_note'], 'the Admin\'s field where it put it')
+  assert.equal(out.approveLabel, 'Close the audit', 'a clash: the new version wins')
+  assert.deepEqual(out.mergeNotes, [{ at: '2026-12-15T00:00:00Z', replaced: ['approveLabel'] }])
+  // Nothing changed by the Admin: simply the new version. No base kept: the new version (as before).
+  assert.equal(carryAdminEdits([base], [next], { 'mpp-5': base }, 'x')[0], next)
+  assert.equal(carryAdminEdits([mine], [next], {}, 'x')[0], next)
+  // An activity the Admin made stays; only changed activities keep their base.
+  const own = { ...base, id: 'copy-x', name: 'My audit' }
+  assert.deepEqual(carryAdminEdits([own], [next], {}, 'x').map((a) => a.id), ['mpp-5', 'copy-x'])
+  assert.deepEqual(Object.keys(editedBases([mine, base], { 'mpp-5': base })), ['mpp-5'])
+  assert.deepEqual(editedBases([base], { 'mpp-5': base }), {})
+  // A removed setting goes; a list setting is one change.
+  const removed = applyEdits(next, diffEdits(base, { ...base, approveHint: undefined } as any)).result
+  assert.equal(removed.approveHint, undefined)
+})
+
+t('Builder: every shipped activity can be published again as it is (no Review-step error)', async () => {
+  const { validateDraft } = await import('../src/features/builder/steps/ReviewStep')
+  const bad = SEED_ACTIVITIES.filter((a) => !a.retired).flatMap((a) => validateDraft({ ...a, sourceId: a.id } as any).filter((m) => m.severity === 'error').map((m) => `${a.id}: ${m.message}`))
+  assert.deepEqual(bad, [])
+  // A field added in the Builder with a fetched source still needs its attribute.
+  const draft: any = { ...SEED_ACTIVITIES[0], sourceId: null, fields: [{ key: 'field_1_0', label: 'X', type: 'text', source: 'sap', mandatory: false, enteredBy: 'System', validatedBy: null, showOnDashboard: false }] }
+  assert.equal(validateDraft(draft).filter((m) => m.severity === 'error').length, 1)
+})

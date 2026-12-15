@@ -44,6 +44,7 @@ import { reopenSubmittedCells, resolveEnteredBy, detectNotifyChanges, toChange, 
 import { evaluateRules, validateSave, issuesForTouched } from '../engine/saveRules'
 import type { SaveIssue } from '../engine/saveRules'
 import { STORE_VERSION } from './migrate'
+import { carryAdminEdits, editedBases } from './configMerge'
 import { SEED_MASTER_LISTS } from '../mock/ppRuleConfig'
 import { DEMO_TODAY, canMarkNotApplicable, canReverseNotApplicable } from '../features/scope'
 import {
@@ -63,6 +64,32 @@ import { cleanMrds } from '../domain/mrds'
 import { deriveMilestones } from '../domain/wbsTree'
 import { buildDemoData } from '../mock/demoParts'
 import { diffEntry, foldSave } from '../engine/changeLog'
+
+/** This version's shipped activities, by id: what the Admin's changes made now are made on. */
+const SEED_BASE: Record<string, ActivityDefinition> = Object.fromEntries(SEED_ACTIVITIES.map((a) => [a.id, a]))
+
+/**
+ * A stored state of an older version: its activity configuration is kept (the new version's activities with the
+ * Admin's changes carried over, and the activities the Admin made with their template rows and dashboards); everything
+ * else starts again from this version's samples, as before.
+ */
+export function keepAdminConfig(persisted: unknown, at: string = new Date().toISOString()): Partial<QAStoreState> {
+  const p = (persisted ?? {}) as Partial<QAStoreState>
+  if (!Array.isArray(p.activities)) return {}
+  const activities = carryAdminEdits(p.activities, SEED_ACTIVITIES, p.seedBase ?? {}, at)
+  const seedIds = new Set(SEED_ACTIVITIES.map((a) => a.id))
+  const own = new Set(activities.filter((a) => !seedIds.has(a.id)).map((a) => a.id))
+  const unchanged = !own.size && activities.length === SEED_ACTIVITIES.length && activities.every((a, i) => a === SEED_ACTIVITIES[i])
+  if (unchanged) return {}
+  return {
+    activities,
+    seedBase: Object.fromEntries(activities.filter((a) => seedIds.has(a.id)).map((a) => [a.id, SEED_BASE[a.id]])),
+    ...(own.size ? {
+      templateRows: [...SEED_TEMPLATE_ROWS, ...(Array.isArray(p.templateRows) ? p.templateRows : []).filter((r) => own.has(r.activityId))],
+      dashboards: [generateOverviewDashboardConfig(), ...SEED_ACTIVITIES.map((act) => withDashboardExtras(generateDashboardConfig(act))), ...(Array.isArray(p.dashboards) ? p.dashboards : []).filter((d) => own.has(d.activityId))]
+    } : {})
+  }
+}
 import {
   evaluateCalculatedFields,
   getMilestoneMrd,
@@ -98,6 +125,11 @@ export interface QAStoreState {
   raiseConfiguredDeviation: (templateRowId: string, partNo: string, edocNumber: string, persona: PersonaId) => void
 
   activities: ActivityDefinition[]
+  /**
+   * The shipped version of each activity the Admin's changes were made on (store/configMerge): a new version carries
+   * the changes onto its own. Saved only for the activities that differ from it.
+   */
+  seedBase: Record<string, ActivityDefinition>
   entries: ActivityEntry[]
   dashboards: DashboardConfig[]
 
@@ -637,6 +669,7 @@ export const useQAStore = create<QAStoreState>()(
         get().addDeviation(templateRowId, partNo, { title: activity.deviation.title, description: activity.deviation.message, edocNumber }, persona)
       },
       activities: SEED_ACTIVITIES,
+      seedBase: SEED_BASE,
       dashboards: [generateOverviewDashboardConfig(), ...SEED_ACTIVITIES.map((act) => withDashboardExtras(generateDashboardConfig(act)))],
       sections: SEED_SECTIONS,
       milestones: SEED_MILESTONES,
@@ -2252,7 +2285,15 @@ export const useQAStore = create<QAStoreState>()(
       // Stale data is dropped, not migrated: a persisted state of an older version (the old target store was at v48) is
       // discarded and the seeds are used. The v47 → v209 chain in ./migrate (migrateStore) is kept for the rules tests only.
       version: STORE_VERSION,
-      migrate: () => ({})
+      // Client, Dec 15: work data still starts again from the samples, but the activity configuration takes the new
+      // version with the Admin's own changes carried over (store/configMerge); activities the Admin made are kept.
+      migrate: (persisted) => keepAdminConfig(persisted),
+      // The shipped versions the Admin's changes were made on: only for the activities that differ from them.
+      partialize: (s) => ({ ...s, seedBase: editedBases(s.activities, s.seedBase) }),
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<QAStoreState>
+        return { ...current, ...p, seedBase: { ...current.seedBase, ...(p.seedBase ?? {}) } }
+      }
     }
   )
 )

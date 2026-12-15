@@ -42,7 +42,10 @@ export function validateDraft(draft: BuilderDraft): ValidationMessage[] {
       msgs.push({ severity: 'error', message: `A field (key: ${field.key}) has an empty label.` })
     }
     const FETCHED = ['enovia', 'sap', 'edoc', 'regapp']
-    if (FETCHED.includes(field.source) && !(field as any).fetchedAttributeKey) {
+    // Only a field added in the Builder (its key made there) still needs its attribute picked: a configured field
+    // (e.g. the SAP defect-history link, a date fetched by its key) already says what it fetches.
+    const builderMade = /^field_\d/.test(field.key)
+    if (FETCHED.includes(field.source) && builderMade && !field.sapView && !(field as any).fetchedAttributeKey) {
       msgs.push({
         severity: 'error',
         message: `Field "${field.label || field.key}" has a fetched source (${field.source}) but no attribute is selected from the catalogue.`,

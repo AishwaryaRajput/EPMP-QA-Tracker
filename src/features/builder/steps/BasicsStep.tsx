@@ -14,6 +14,7 @@ import { PERSONAS } from '../../../store/personaStore'
 import { Link } from 'react-router-dom'
 import { useQAStore } from '../../../store/qaStore'
 import type { PersonaId } from '../../../store/personaStore'
+import { SettingsPanel, patchOf, useSettingsCtx } from '../settings/SettingsPanel'
 
 interface BasicsStepProps {
   draft: BuilderDraft
@@ -46,6 +47,7 @@ export function BasicsStep({ draft, onChange }: BasicsStepProps) {
   const trial = milestones.find((m) => m.id === draft.defaultMilestoneId)?.label ?? draft.defaultMilestoneId
 
   return (
+    <>
     <div className="space-y-5 max-w-2xl">
       {/* Where this activity comes from (Governance → archetype WBS) */}
       {arc && (
@@ -226,5 +228,16 @@ export function BasicsStep({ draft, onChange }: BasicsStepProps) {
         />
       </div>
     </div>
+    {/* Everything else about the activity: when it may be closed, send-backs, deviation, review loops, headline … */}
+    <div className="mt-5">
+      <ActivityAllSettings draft={draft} onChange={onChange} />
+    </div>
+    </>
   )
+}
+
+function ActivityAllSettings({ draft, onChange }: BasicsStepProps) {
+  const ctx = useSettingsCtx(draft.fields, draft.parameters)
+  return <SettingsPanel schema="activity" value={draft as unknown as Record<string, unknown>} onChange={(next) => onChange(patchOf(draft, next))} ctx={ctx}
+    title="All activity settings (close rule, send back, deviation, review loops, status at the top …)" />
 }

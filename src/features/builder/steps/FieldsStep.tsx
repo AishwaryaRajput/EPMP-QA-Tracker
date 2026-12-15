@@ -25,6 +25,8 @@ import { PERSONAS } from '../../../store/personaStore'
 import { Button } from '../../../components'
 import { ATTRIBUTE_CATALOGUE } from '../../../mock/attributeCatalogue'
 import { canBeListColumn } from '../../listColumns'
+import { SettingsPanel, patchOf, useSettingsCtx } from '../settings/SettingsPanel'
+import type { ActivityParameter } from '../../../domain'
 
 interface FieldsStepProps {
   draft: BuilderDraft
@@ -596,6 +598,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                               validationRules={draft.validationRules ?? []}
                               onValidationRulesChange={(next) => onChange({ validationRules: next })}
                               onUpdateOther={(key, u) => updateField(key, u)}
+                              parameters={draft.parameters}
                             />
                           </td>
                         </tr>
@@ -753,6 +756,15 @@ interface ExpandedProps {
   onValidationRulesChange: (next: ValidationRule[]) => void
   /** Changes another field of the activity (e.g. a table shown inside this one's cycles). */
   onUpdateOther: (key: string, u: Partial<FieldDefinition>) => void
+  /** The activity's numbers (rules can read them). */
+  parameters?: ActivityParameter[]
+}
+
+/** Every setting of the field (settings/schema), for what the controls above do not cover. */
+function FieldAllSettings({ field, onUpdate, allFields, parameters }: { field: FieldDefinition; onUpdate: (u: Partial<FieldDefinition>) => void; allFields: FieldDefinition[]; parameters?: ActivityParameter[] }) {
+  const ctx = useSettingsCtx(allFields, parameters, field.columns)
+  return <SettingsPanel schema="field" value={field as unknown as Record<string, unknown>} onChange={(next) => onUpdate(patchOf(field, next))} ctx={ctx}
+    title={field.type === 'table' ? 'All settings of this table (review steps, rounds, row status, locks …)' : 'All settings of this field'} />
 }
 
 /** Field types a formula can fill: numbers, and a dropdown / text for a rule's result (e.g. OK / NG). */
@@ -990,7 +1002,15 @@ function LockOptions({ field, onUpdate }: { field: FieldDefinition; onUpdate: (u
     </div>
   )
 }
-function FieldExpandedOptions({ field, onUpdate, optionsRaw, onOptionsChange, allFields, validationRules, onValidationRulesChange, onUpdateOther }: ExpandedProps) {
+function FieldExpandedOptions(props: ExpandedProps) {
+  return (
+    <div className="space-y-3">
+      <FieldExpandedMain {...props} />
+      <FieldAllSettings field={props.field} onUpdate={props.onUpdate} allFields={props.allFields} parameters={props.parameters} />
+    </div>
+  )
+}
+function FieldExpandedMain({ field, onUpdate, optionsRaw, onOptionsChange, allFields, validationRules, onValidationRulesChange, onUpdateOther, parameters }: ExpandedProps) {
   const isFetched = FETCHED_SOURCES.includes(field.source)
   const needsOptions = ['dropdown', 'multiSelect'].includes(field.type)
   const catalogueForSource = ATTRIBUTE_CATALOGUE.filter((a) => a.system === field.source)
@@ -998,7 +1018,7 @@ function FieldExpandedOptions({ field, onUpdate, optionsRaw, onOptionsChange, al
   if (field.type === 'table') {
     return (
       <div className="space-y-4 text-xs">
-        <TableColumnsEditor field={field} onUpdate={onUpdate} allFields={allFields} />
+        <TableColumnsEditor field={field} onUpdate={onUpdate} allFields={allFields} parameters={parameters} />
         <LockOptions field={field} onUpdate={onUpdate} />
         {/* A table nested inside another's cycles follows that table's cycles; others can run in cycles of their own. */}
         {field.showUnderGroupsOf
@@ -1686,8 +1706,9 @@ function ColumnOptionsInput({ options, onCommit }: { options: string[]; onCommit
   )
 }
 
-function TableColumnsEditor({ field, onUpdate, allFields }: { field: FieldDefinition; onUpdate: (u: Partial<FieldDefinition>) => void; allFields: FieldDefinition[] }) {
+function TableColumnsEditor({ field, onUpdate, allFields, parameters }: { field: FieldDefinition; onUpdate: (u: Partial<FieldDefinition>) => void; allFields: FieldDefinition[]; parameters?: ActivityParameter[] }) {
   const cols = field.columns ?? []
+  const settingsCtx = useSettingsCtx(allFields, parameters, cols)
   const d = field.derivedRows
   const setCols = (next: TableColumn[]) => onUpdate({ columns: next })
 
@@ -1838,6 +1859,13 @@ function TableColumnsEditor({ field, onUpdate, allFields }: { field: FieldDefini
                     </td>
                   </tr>
                 )}
+                {/* Every setting of the column (who fills it when, locks, stamps, decision words …). */}
+                <tr className="bg-[var(--color-surface)]/60">
+                  <td colSpan={8} className="px-2 pb-2 pt-0.5">
+                    <SettingsPanel schema="column" value={c as unknown as Record<string, unknown>} ctx={settingsCtx} title="All settings of this column"
+                      onChange={(next) => setCols(cols.map((x, j) => (j === ci ? (next as unknown as TableColumn) : x)))} />
+                  </td>
+                </tr>
                 </Fragment>
               ))}
             </tbody>

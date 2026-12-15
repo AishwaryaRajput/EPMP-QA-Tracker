@@ -1118,6 +1118,11 @@ export interface ActivityDefinition {
   inactive?: boolean
   /** ID of the draft copy in the builder store while editing */
   draftId?: string
+  /**
+   * Set by a new version (store/configMerge): the Admin's changes the new version replaced because it changed the same
+   * setting, with when. Shown in the Activity Library.
+   */
+  mergeNotes?: { at: string; replaced: string[] }[]
   /** Governance: the project archetype whose WBS template this activity comes from. */
   archetypeId?: string
   /** Governance: the WBS object (QA type) this activity configures. */
