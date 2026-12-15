@@ -3488,3 +3488,12 @@ t('Usage Report: MSIL departments are the sections NP1–NP6, each with users', 
   assert.deepEqual([...depts].sort(), ['NP1', 'NP2', 'NP3', 'NP4', 'NP5', 'NP6'])
   assert.equal(u.users.find((x) => x.name === 'Rahul Verma')!.dept, 'NP1')
 })
+
+section('End-to-end findings (Dec 16)')
+t('An always-editable vendor field (OT tool dates) is open while the form is open, and closed once MSIL has approved it', () => {
+  const f = pp9.fields.find((x) => x.key === 'tool_cutting_actual_end_date')!
+  assert.equal(f.alwaysEditable, true)
+  assert.equal(canEditField(f, 'Vendor', { validationState: 'Submitted' } as any, {}), true)
+  assert.equal(canEditField(f, 'Vendor', { validationState: 'Approved' } as any, {}), false)
+  assert.equal(canEditField(f, 'Vendor', { validationState: 'Approved' } as any, { reopened: true }), true)
+})

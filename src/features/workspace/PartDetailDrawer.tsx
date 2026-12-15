@@ -596,6 +596,11 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
    * the form, as after any submit (nothing on the form itself changes to show it went).
    */
   function submitUpdate() {
+    // Nothing typed since the form went to MSIL: say so, instead of "submitted to MSIL" for a send that sends nothing.
+    if (entry?.validationState === 'Submitted' && !editedRef.current) {
+      toast(`${activity.name} · ${partNo}: nothing new to send — MSIL already has this form.`)
+      return
+    }
     // Unfinished rows of a table sent row by row stay with the vendor (they go once filled): say which.
     const kept = reviewFields(activity).filter((f) => f.rowReview?.sendEachRow).flatMap((f) => {
       const rows: Record<string, any>[] = Array.isArray(localValues[f.key]) ? localValues[f.key] : []
@@ -950,7 +955,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const isVendorActivity = activity.ownerPersona === 'Vendor' || activity.flow?.steps?.[0]?.role === 'Vendor'
   const isWaitingForVendor = isVendorActivity && canSubmit && currentPersona !== 'Vendor' && currentPersona !== 'Admin' && (!rowReviewActive || (entryState === 'Draft' && decisionInfo.awaiting.length === 0))
   const canVendorEdit = (currentPersona === 'Vendor' || currentPersona === 'Admin') && canSubmit && isVendorActivity
-  const canPicEnter = (isPic || currentPersona === 'Admin') && canSubmit && !isVendorActivity
+  // MSIL's entry (no vendor step): the role of the entry step (the PIC) fills and submits. The SIC / DPM have no field of
+  // their own there, so a Submit of theirs would send the PIC's form on without the PIC's required fields and checks.
+  const entryRole = activity.flow?.steps?.[0]?.role ?? 'PIC'
+  const canPicEnter = (currentPersona === entryRole || currentPersona === 'Admin') && canSubmit && !isVendorActivity
   /** Some vendor field of the form is shown now (its turn has come, or it is filling already). */
   const vendorFieldsShown = activity.fields.some((f) => !f.dataOnly && f.enteredBy === 'Vendor' && conditionalState[f.key]?.visible !== false)
   /**
@@ -1177,8 +1185,12 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     if (isNa) return { tone: 'done', text: 'Not applicable: nothing to fill on this form.' }
     if (statusNow.tone === 'closed') return { tone: 'done', text: 'Closed: nothing pending on this form.' }
     const mine = statusNow.yours.items
-    if (statusNow.tone === 'yours' && mine.length) return { tone: 'yours', text: `Your next step: ${mine.join(' · ')} (buttons at the bottom of the form).` }
     const withOthers = statusNow.others.filter((o) => o.items.length > 0).map((o) => `${statusName(o.role)} (${o.items.join(' · ')})`)
+    // E2E, Dec 16: "Submit" is the viewer's step, but there is nothing to fill until MSIL gives its part (e.g. the PIC's
+    // "Homologation applicable"): say whom it waits for, not "Submit" on a button that stays off.
+    if (statusNow.tone === 'yours' && mine.length && mine.every((m) => /^Submit\b/.test(m)) && submitBlockReason?.startsWith('Nothing for you to fill yet'))
+      return { tone: 'waiting', text: `Nothing needs your input now. ${withOthers.length ? `Waiting for ${withOthers.join(' and ')}` : 'Waiting for MSIL to give its part first'}.` }
+    if (statusNow.tone === 'yours' && mine.length) return { tone: 'yours', text: `Your next step: ${mine.join(' · ')} (buttons at the bottom of the form).` }
     if (withOthers.length) return { tone: 'waiting', text: `Nothing needs your input now. Waiting for ${withOthers.join(' and ')}.` }
     return { tone: 'waiting', text: 'Nothing needs your input now.' }
   }
@@ -2123,7 +2135,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               )}
             </div>
           )}
-          {isPic && isSubmitted && !rowReviewActive && objections.rows.length === 0 && (
+          {/* Also on a form with reviewed rows once nothing waits for a decision and its close condition holds (e.g. an OT
+              case closed by the PIC's OT check after earlier Non-OT rounds): otherwise nothing could close it (E2E, Dec 16). */}
+          {isPic && isSubmitted && objections.rows.length === 0 && (!rowReviewActive || (!!activity.approveWhen && canApprove && decisionInfo.awaiting.length === 0)) && (
             <div className="flex w-full flex-wrap items-center gap-2">
               <label htmlFor="pic-approve-comment" className="sr-only">Comment (optional)</label>
               <input

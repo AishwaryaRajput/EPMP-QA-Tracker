@@ -1637,6 +1637,8 @@ export function canEditField(
   // FieldDefinition.lockOnceSubmitted: never edited again once the form has been submitted.
   if (f.lockOnceSubmitted && entry && ((entry.validationState ?? 'Draft') !== 'Draft' || (entry.history ?? []).some((h) => h.action === 'Submitted'))) return false
   if (f.enteredBy !== persona && !(f.alsoEditableBy ?? []).includes(persona as PersonaId)) return false
+  // E2E, Dec 16: "always editable" means while the form is open, not after MSIL has approved (closed) it.
+  if (persona === 'Vendor' && f.alwaysEditable && !inGroup && !state?.reopened && entry?.validationState === 'Approved') return false
   if (persona === 'Vendor' && !f.alwaysEditable && !inGroup && !state?.reopened) {
     const s = entry?.validationState ?? 'Draft'
     return s === 'Draft' || s === 'Sent back'
