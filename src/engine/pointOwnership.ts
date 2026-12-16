@@ -7,7 +7,7 @@
 import type { FieldDefinition } from '../domain'
 import { decisionOpen, isRowHeld, matches, rowStage, type Row } from './rowReview'
 
-export type PendingWhat = 'plan-review' | 'closure-review' | 'timeline-review' | 'plan' | 'plan-again' | 'closure-rejected' | 'closure' | 'new-timeline'
+export type PendingWhat = 'plan-review' | 'closure-review' | 'timeline-review' | 'plan' | 'plan-again' | 'plan-with-closure' | 'closure-rejected' | 'closure' | 'new-timeline'
 
 export interface PendingStep {
   /** The row (copy) the step is on. */
@@ -45,6 +45,8 @@ export function pendingStepOf(field: FieldDefinition, rows: Row[], index: number
   // With the filler (the vendor).
   const filler = field.enteredBy ?? 'Vendor'
   // E2E, Dec 16: a closure MSIL rejected is named so (the shared "Closure rejected"), not a plan sent back.
+  // Client, Dec 16: a closure given while its action plan is not sent yet waits for that plan (they go together).
+  if (carried && r.vendor_judgment === 'Closed' && r.plan_ok !== 'Accept') return { index, round, role: filler, what: 'plan-with-closure', waiting: false }
   if (r.pt_status === 'Closure rejected') return { index, round, role: filler, what: 'closure-rejected', waiting: false }
   if (r._note) return { index, round, role: filler, what: 'plan-again', waiting: false }
   if (!carried) return { index, round, role: filler, what: 'plan', waiting: false }
@@ -78,7 +80,8 @@ export function stepWords(p: PendingStep, mine: boolean): string {
       case 'timeline-review': return 'You: review the revised timeline'
       case 'plan': return 'You: give the action plan'
       case 'plan-again': return 'You: revise the action plan (sent back)'
-      case 'closure-rejected': return 'You: closure rejected: give a new plan and timeline'
+      case 'closure-rejected': return 'You: closure rejected: comment, new date, close again'
+      case 'plan-with-closure': return 'You: send the action plan (the closure goes with it)'
       case 'closure': return 'You: close the point'
       case 'new-timeline': return 'You: give the new timeline'
     }
@@ -90,6 +93,7 @@ export function stepWords(p: PendingStep, mine: boolean): string {
     case 'plan': return 'Action plan: with vendor'
     case 'plan-again': return 'Action plan: sent back to vendor'
     case 'closure-rejected': return 'Closure rejected: with vendor'
+    case 'plan-with-closure': return 'Closure given, action plan not sent yet'
     case 'closure': return 'Closure: with vendor'
     case 'new-timeline': return 'New timeline: with vendor'
   }

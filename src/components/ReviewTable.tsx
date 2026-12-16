@@ -150,11 +150,15 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       if (visibleItems.length && cols.some((x) => x.shareCellWith === c.key && visibleItems.some(({ row }) => columnVisible(field, x, row, persona, rowRule)))) return true
       // No rows yet: show the entry columns so the table reads as a form to fill.
       if (visibleItems.length === 0) return (!rv || columnStage(rv, c.key) < 0) && !c.showWhen && !c.showRule && !c.fillAfterAccept && (!c.visibleTo || c.visibleTo.includes(persona as never))
-      if (visibleItems.some(({ row }) => columnVisible(field, c, row, persona, rowRule))) return true
+      // Client, Dec 16: a column only where some row uses it — a value in it, a cell the viewer may fill, or the row's
+      // status — not a column of "—" taking space (and scrolling) on every row.
+      const blankCell = (x: unknown) => x === undefined || x === null || x === '' || (Array.isArray(x) && x.length === 0)
+      if (visibleItems.some(({ row }) => columnVisible(field, c, row, persona, rowRule) &&
+        (!blankCell(row[c.key]) || field.rowStatus?.column === c.key || (!locked && cellEditable(field, c, row, persona, entryState, rowRule))))) return true
       const si = rv ? columnStage(rv, c.key) : -1
       return si >= 0 && rv!.stages[si].role === persona && visibleItems.some(({ row }) => decisionOpen(rv!, row, si))
     })
-  }, [cols, groupColumn, visibleItems, field, persona, rv, rowRule])
+  }, [cols, groupColumn, visibleItems, field, persona, rv, rowRule, locked, entryState])
 
   const groups = useMemo(() => {
     const map = new Map<string, Array<{ row: Row; index: number }>>()

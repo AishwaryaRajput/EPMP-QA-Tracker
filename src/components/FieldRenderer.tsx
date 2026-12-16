@@ -446,8 +446,11 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
       const ready = ownsRows ? Math.max(field.maxRows === 1 ? 1 : 0, field.minRows ?? 0) : 0
       const rows: Record<string, any>[] = stored.length < ready ? [...stored, ...Array.from({ length: ready - stored.length }, () => ({}))] : stored
       const canAddRows = onlyRow === undefined && ownsRows && field.maxRows !== 1 && (!field.maxRows || rows.length < field.maxRows)
-      // Columns this role sees (hidden-from-Vendor, role lists); a column that applies to no row is left out.
-      const cols = allCols.filter((c) => (rows.length ? rows : [{}]).some((r) => columnVisible(field, c, r, currentPersona ?? '', rowRule)))
+      // Columns this role sees (hidden-from-Vendor, role lists); a column that applies to no row is left out — and
+      // (client, Dec 16) one no row uses: no value in it and nothing for this role to fill there (calculated ones stay).
+      const blankCell = (x: unknown) => x === undefined || x === null || x === '' || (Array.isArray(x) && x.length === 0)
+      const cols = allCols.filter((c) => (rows.length ? rows : [{}]).some((r) => columnVisible(field, c, r, currentPersona ?? '', rowRule) &&
+        (!rows.length || !!c.calc || !blankCell(r[c.key]) || (colEditable(c) && (c.enteredBy ?? fieldOwner) !== 'System'))))
 
       const update = (next: Record<string, any>[]) => onChange?.(next)
       const addRow = () => update([...rows, { ...Object.fromEntries(allCols.map((c) => [c.key, ''])), ...(newRow ? newRow() : {}) }])

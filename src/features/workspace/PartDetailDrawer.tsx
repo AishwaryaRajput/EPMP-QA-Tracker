@@ -1885,7 +1885,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               </button>
             </div>
           </div>
-          {/* Client, Dec 11: the part's details as a small table — each value under its name, two lines at most. */}
+          {/* Client, Dec 11: the part's details as a small table, each value under its name (Dec 16: wrapped, never cut off with "…"). */}
           <div className="mt-1.5 overflow-x-auto" data-form-meta>
             <table className="w-full min-w-[760px] table-fixed border-collapse overflow-hidden rounded-md border border-[var(--color-border)] text-[11px]">
               <thead>
@@ -1899,10 +1899,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               </thead>
               <tbody>
                 <tr className="align-middle text-[var(--color-text)]">
-                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1 font-semibold" title={part.partName}>{part.partName}</td>
+                  <td className="break-words align-top border-r border-t border-[var(--color-border)] px-2 py-1 font-semibold" title={part.partName}>{part.partName}</td>
                   <td className="border-r border-t border-[var(--color-border)] px-2 py-1">
                     <span className="flex items-center gap-1">
-                      <span className={`truncate font-mono ${bundled.length ? MAIN_PART_CLS : ''}`} title={part.partNo}>{part.partNo}</span>
+                      <span className={`break-all font-mono ${bundled.length ? MAIN_PART_CLS : ''}`} title={part.partNo}>{part.partNo}</span>
                       {bundled.length > 0 && (
                         <button type="button" onClick={() => setBundleOpen((v) => !v)} aria-expanded={bundleOpen} data-bundle-toggle title={`Bundled (${bundled.length + 1})`}
                           className="flex-none rounded border border-[var(--color-border)] px-1 py-0 text-[10px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-surface)]">
@@ -1911,17 +1911,17 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                       )}
                     </span>
                   </td>
-                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1">{part.type === 'NewPart' ? 'New Part' : 'ECN'}</td>
-                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1 font-semibold">{milestoneMrd ? fmtDate(milestoneMrd) : 'Awaiting MRD'}</td>
-                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1 font-semibold" title={dates.status === 'resolved' ? `${fmtDate(dates.start)} → ${fmtDate(dates.end)}` : undefined}>
+                  <td className="break-words align-top border-r border-t border-[var(--color-border)] px-2 py-1">{part.type === 'NewPart' ? 'New Part' : 'ECN'}</td>
+                  <td className="break-words align-top border-r border-t border-[var(--color-border)] px-2 py-1 font-semibold">{milestoneMrd ? fmtDate(milestoneMrd) : 'Awaiting MRD'}</td>
+                  <td className="break-words align-top border-r border-t border-[var(--color-border)] px-2 py-1 font-semibold" title={dates.status === 'resolved' ? `${fmtDate(dates.start)} → ${fmtDate(dates.end)}` : undefined}>
                     {dates.status === 'resolved' ? `${fmtDate(dates.start)} → ${fmtDate(dates.end)}` : 'Awaiting MRD'}
                   </td>
                   <td className="border-r border-t border-[var(--color-border)] px-2 py-1">
-                    <span className="flex items-center gap-0.5"><span className="truncate font-semibold" title={part.model}>{part.model}</span><ModelTimelineButton model={part.model} /></span>
+                    <span className="flex items-center gap-0.5"><span className="break-words font-semibold" title={part.model}>{part.model}</span><ModelTimelineButton model={part.model} /></span>
                   </td>
-                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1" title={part.vendorName}>{part.vendorName}</td>
-                  <td className="truncate border-r border-t border-[var(--color-border)] px-2 py-1" title={`${part.department} / ${part.section}`}>{part.department} / {part.section}</td>
-                  <td className="truncate border-t border-[var(--color-border)] px-2 py-1"
+                  <td className="break-words align-top border-r border-t border-[var(--color-border)] px-2 py-1" title={part.vendorName}>{part.vendorName}</td>
+                  <td className="break-words align-top border-r border-t border-[var(--color-border)] px-2 py-1" title={`${part.department} / ${part.section}`}>{part.department} / {part.section}</td>
+                  <td className="break-words align-top border-t border-[var(--color-border)] px-2 py-1"
                     title={[currentPic.name ? picLabel(currentPic.name) : 'Unassigned', currentPic.assignment ? `assigned from ${fmtDate(currentPic.assignment.effectiveFrom)}` : ''].filter(Boolean).join(' · ')}>
                     {currentPic.name ? picLabel(currentPic.name) : 'Unassigned'}
                   </td>
@@ -2425,14 +2425,14 @@ function FormTab({
   const entryState = entry?.validationState ?? 'Draft'
   // Round cards: which rounds show the "Vendor | own values" comparison (per card, off by default).
   const [compareOn, setCompareOn] = useState<Record<string, boolean>>({})
-  // Client, Dec 10 (later): the point-by-point view is the default; the round view is one click away. The choice is
-  // remembered in this browser (a new key, so everyone starts on point by point).
+  // Client, Dec 16: round by round is the primary view on every form; point by point is one click away. The choice is
+  // remembered in this browser (a new key, so everyone starts on round by round).
   const [pointView, setPointView] = useState<'points' | 'rounds'>(() => {
-    try { return window.localStorage.getItem('epmp.pointView.v2') === 'rounds' ? 'rounds' : 'points' } catch { return 'points' }
+    try { return window.localStorage.getItem('epmp.pointView.v3') === 'points' ? 'points' : 'rounds' } catch { return 'rounds' }
   })
   const choosePointView = (v: 'points' | 'rounds') => {
     setPointView(v)
-    try { window.localStorage.setItem('epmp.pointView.v2', v) } catch { /* private mode: not remembered */ }
+    try { window.localStorage.setItem('epmp.pointView.v3', v) } catch { /* private mode: not remembered */ }
   }
   // Row rules of table columns (show / mandatory per row) read the row, the entry, the MRD and the activity settings.
   const rowRule = useMemo(() => rowRuleFor(activity, localValues, extra), [activity, localValues, extra])
@@ -2544,8 +2544,8 @@ function FormTab({
         {host.pointsSummary && host.rowReview && (
           <div className="flex items-center justify-end gap-2 text-[11px]">
             <span className="text-[var(--color-muted)]">View:</span>
-            <button type="button" onClick={() => choosePointView('points')} className="rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1 text-[13px] font-medium text-[var(--color-primary)] hover:border-[var(--color-primary)]" data-testid="switch-point-view">Point by point</button>
             <span className="rounded-md bg-[var(--color-primary)] px-2.5 py-1 text-[13px] font-semibold text-white">Round by round</span>
+            <button type="button" onClick={() => choosePointView('points')} className="rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1 text-[13px] font-medium text-[var(--color-primary)] hover:border-[var(--color-primary)]" data-testid="switch-point-view">Point by point</button>
           </div>
         )}
         {/* Client, Dec 13: the points summary moved to the Summary tab (not on the form). */}

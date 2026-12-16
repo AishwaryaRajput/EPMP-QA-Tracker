@@ -372,6 +372,21 @@ export function decideRow(field: FieldDefinition, stored: Row, persona: string, 
     return { row }
   }
   const note = { by: st.role as string, text: noteText || '(no comment)' }
+  // RowReviewStage.closureReject (client, Dec 16): a rejected closure goes back alone — the plan stays accepted, the
+  // closure cells are cleared, and the vendor comments, gives a new date and may close again at once.
+  if (route.to === 'Vendor' && st.closureReject && matches(st.closureReject.when, stored)) {
+    clearFrom(0)
+    for (const k of st.closureReject.clear) delete row[k]
+    if (Array.isArray(row._sent)) row._sent = row._sent.filter((k: string) => !st.closureReject!.clear.includes(k))
+    if (st.closureReject.mark) row[st.closureReject.mark.column] = st.closureReject.mark.value
+    for (const k of st.keepColumns ?? []) if (!isBlank(stored[k])) row[k] = stored[k]
+    row._stage = -1
+    row._note = note
+    if (st.commentColumn && noteText) row[st.commentColumn] = noteText
+    delete row._outcome
+    delete row._returned
+    return { row }
+  }
   // RowReview.mustChangeOnResend: what was sent back, to tell whether the filler changed it.
   if (route.to === 'Vendor' && rv.mustChangeOnResend?.length) row._returned = Object.fromEntries(rv.mustChangeOnResend.map((k) => [k, row[k] ?? null]))
   // RowReviewStage.reopenColumns: only those filler cells go back (cleared, open again); the row stays at this stage.
@@ -554,6 +569,21 @@ export function startReview(def: Pick<ActivityDefinition, 'fields'>, values: Rec
       }
       return o
     })
+    // Client, Dec 16: a point's closure (its carried copy) never goes to MSIL without its action plan: while the row it
+    // was carried from is still with the vendor (plan not sent), the copy stays too. Sent in the same submit, both go.
+    const carry = (def.fields ?? []).map((x) => x.nextRow?.carry).find((c) => c && c.table === f.key && c.fromColumn)
+    if (carry) {
+      const sent: Row[] = next[f.key]
+      const orig: Row[] = values[f.key]
+      const ids = carry.matchOn ?? carry.keep
+      next[f.key] = sent.map((r, i) => {
+        if (isBlank(r[carry.fromColumn!]) || rowStage(r, rv) < 0 || rowStage(orig[i], rv) >= 0) return r
+        const round = Number(r[carry.roundColumn]) || 0
+        const src = sent.filter((x) => x !== r && ids.every((k) => String(x[k] ?? '') === String(r[k] ?? '')) && (Number(x[carry.roundColumn]) || 0) < round)
+          .sort((a, b) => (Number(b[carry.roundColumn]) || 0) - (Number(a[carry.roundColumn]) || 0))[0]
+        return src && rowStage(src, rv) < 0 ? orig[i] : r
+      })
+    }
   }
   return next
 }

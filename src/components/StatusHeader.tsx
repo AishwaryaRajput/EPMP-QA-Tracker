@@ -118,17 +118,20 @@ export function StatusHeader({ model, viewer, nameOf, steps, today, onGoToMine, 
   const lastText = last
     ? `${VERB[last.kind]} by ${last.role === viewer ? 'you' : nameOf(last.role, last.name)} · ${shortDate(last.at)}${last.comment ? ` · “${last.comment}”` : ''}`
     : ''
-  // Each side once, the vendor first: "Vendor: Submit", "MSIL: Nothing pending".
+  // Each side once, the viewer's own side first (client, Dec 16): MSIL first for the PIC / SIC / DPM, the vendor first
+  // for the vendor — "MSIL: 1 NG point to decide", "Vendor: Nothing pending".
   const sideName = (role: string) => (role === 'Vendor' ? 'Vendor' : role === 'PIC' ? 'MSIL' : nameOf(role))
+  const viewerIsVendor = viewer === 'Vendor'
   const sides = [...(['Vendor', 'PIC'].includes(viewer) || yours.items.length ? [yours] : []), ...others]
-    .sort((x, y) => (x.role === 'Vendor' ? 0 : 1) - (y.role === 'Vendor' ? 0 : 1))
-  const pill = 'inline-flex min-w-0 shrink items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1'
+    .sort((x, y) => ((x.role === 'Vendor') === viewerIsVendor ? 0 : 1) - ((y.role === 'Vendor') === viewerIsVendor ? 0 : 1))
+  // Client, Dec 16: nothing cut off with "…": a long line wraps inside its chip, and chips wrap onto the next line.
+  const pill = 'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1'
   return (
     // Client, Dec 14: two framed lines under the part details. Line 1: what is pending with whom, the risks, and the
     // date-change request at the right. Line 2: "Progress Status" — the flow, the current step marked.
     <div className="mt-2 space-y-2 text-[12.5px] tabular-nums" data-testid="status-header" data-tone={tone}>
       <div className="relative">
-      <div className="flex flex-nowrap items-center gap-2 overflow-hidden rounded-xl border border-[var(--color-border)] bg-white px-3 py-2" data-testid="status-pending-row">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-border)] bg-white px-3 py-2" data-testid="status-pending-row">
         {showPending && (
           <>
             <span className="mr-0.5 flex-none whitespace-nowrap font-medium text-[var(--color-muted)]">Pending with</span>
@@ -146,9 +149,9 @@ export function StatusHeader({ model, viewer, nameOf, steps, today, onGoToMine, 
                 <span key={o.role} data-testid={mine ? 'status-yours' : `status-with-${o.role}`} className={`${pill} ${cls}`} title={[text, since].filter(Boolean).join(' · ')}>
                   <strong className="whitespace-nowrap font-semibold">{sideName(o.role)}:</strong>
                   {mine && open && onGoToMine
-                    ? <button type="button" onClick={onGoToMine} className="truncate font-medium underline decoration-1 underline-offset-2 hover:text-[var(--color-primary)]" title="Go to where your input is needed">{text}</button>
-                    : <span className="truncate">{text}</span>}
-                  {open && since && <span className="truncate text-[12px] opacity-75">· {since}</span>}
+                    ? <button type="button" onClick={onGoToMine} className="text-left font-medium underline decoration-1 underline-offset-2 hover:text-[var(--color-primary)]" title="Go to where your input is needed">{text}</button>
+                    : <span>{text}</span>}
+                  {open && since && <span className="whitespace-nowrap text-[12px] opacity-75">· {since}</span>}
                 </span>
               )
             })}
@@ -157,7 +160,7 @@ export function StatusHeader({ model, viewer, nameOf, steps, today, onGoToMine, 
         {/* Client, Dec 14: the Risk segment, next to "Pending with": a chip per reason (the first two, then "+N more");
             any chip opens the list of every reason. Closed / not applicable forms carry no risk. */}
         {tone !== 'closed' && tone !== 'na' && (
-          <span className="flex min-w-0 shrink items-center gap-2 border-l border-[var(--color-border)] pl-2.5" data-testid="status-risk-segment">
+          <span className="flex min-w-0 flex-wrap items-center gap-2 border-l border-[var(--color-border)] pl-2.5" data-testid="status-risk-segment">
             <span className="flex-none whitespace-nowrap font-medium text-[var(--color-muted)]">Risk</span>
             {risks.length === 0 ? (
               <span className={`${pill} flex-none border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]`} data-testid="risk-none">None</span>
@@ -168,7 +171,7 @@ export function StatusHeader({ model, viewer, nameOf, steps, today, onGoToMine, 
                     data-testid={RISK_TESTID[r.id] ?? `risk-${r.id}`} title={`${r.title} · click for every reason`}
                     className={`${pill} ${i === 0 ? 'flex-none' : ''} border-rose-200 bg-rose-50 text-rose-800 hover:border-rose-400`}>
                     <RiskIcon name={r.icon} />
-                    <span className="truncate font-medium">{r.chip}{r.emphasis ? <strong className="ml-1 font-semibold text-rose-700">{r.emphasis}</strong> : null}</span>
+                    <span className="text-left font-medium">{r.chip}{r.emphasis ? <strong className="ml-1 font-semibold text-rose-700">{r.emphasis}</strong> : null}</span>
                   </button>
                 ))}
                 {risks.length > RISK_CHIPS_SHOWN && (
@@ -182,21 +185,21 @@ export function StatusHeader({ model, viewer, nameOf, steps, today, onGoToMine, 
           </span>
         )}
         {lastText && (
-          <span data-testid="status-last" className="ml-auto min-w-0 flex-1 shrink-[20] truncate text-right text-[12px] text-[var(--color-muted)]" title={lastText}>Last: <span className="text-[var(--color-text)]">{lastText}</span></span>
+          <span data-testid="status-last" className="ml-auto min-w-0 text-right text-[12px] text-[var(--color-muted)]" title={lastText}>Last: <span className="text-[var(--color-text)]">{lastText}</span></span>
         )}
         {aside && <span className={`flex flex-none items-center ${lastText ? '' : 'ml-auto'}`}>{aside}</span>}
       </div>
       {riskOpen && risks.length > 0 && <RiskList risks={risks} onClose={() => onRiskOpen?.(false)} />}
       </div>
       {steps.length > 0 && (
-        <div className="flex flex-nowrap items-center gap-3 overflow-hidden rounded-xl bg-[var(--color-surface)] px-3 py-2" data-testid="status-progress-row">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[var(--color-surface)] px-3 py-2" data-testid="status-progress-row">
           <span className="flex-none whitespace-nowrap font-semibold text-[var(--color-text)]">Progress Status</span>
-          <ol className="flex min-w-0 flex-1 flex-nowrap items-center" aria-label="Progress of the case" data-testid="status-steps">
+          <ol className="flex min-w-0 flex-1 flex-wrap items-center gap-y-1" aria-label="Progress of the case" data-testid="status-steps">
             {steps.map((s, i) => (
               <li key={`${s.label}-${i}`} className={`flex min-w-0 items-center ${s.state === 'current' ? 'flex-none' : 'shrink'}`} data-state={s.state} title={s.label}>
                 <span className={`flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 ${s.state === 'current' ? 'bg-blue-100' : ''}`}>
                   <span aria-hidden="true" className={`inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[12px] font-bold ${s.state === 'done' ? 'bg-emerald-500 text-white' : s.state === 'current' ? 'bg-[var(--color-primary)] text-white' : 'border border-slate-300 bg-white text-slate-600'}`}>{s.state === 'done' ? '✓' : i + 1}</span>
-                  <span className={`truncate ${s.state === 'current' ? 'font-semibold text-[var(--color-primary)]' : s.state === 'done' ? 'text-[var(--color-text)]' : 'text-slate-500'}`}>{s.label}</span>
+                  <span className={`${s.state === 'current' ? 'font-semibold text-[var(--color-primary)]' : s.state === 'done' ? 'text-[var(--color-text)]' : 'text-slate-500'}`}>{s.label}</span>
                 </span>
                 {i < steps.length - 1 && <span aria-hidden="true" className="mx-1 flex-none text-[15px] font-semibold text-slate-700">›</span>}
               </li>

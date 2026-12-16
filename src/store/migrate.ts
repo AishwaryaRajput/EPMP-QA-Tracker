@@ -16,7 +16,9 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 219
+export const STORE_VERSION = 220
+// v220: client, Dec 16 — a rejected closure goes back alone (vendor comment + new date, close again; the accepted plan stays);
+// a closure never goes without its plan; empty columns hidden; round by round first — activities refreshed.
 // v219: client, Dec 17 — PPVT in table format (as Process audit); a form with the SIC / DPM is read-only for the PIC and the vendor
 // v218: client, Dec 16 — the PIC's own forms are approved PIC → SIC → DPM (each at its own step); every sample case
 // agrees with today's rules (dates in order, flow tables built by the flow, SOR points by their review, sums matching)

@@ -238,7 +238,8 @@ const stage: Spec<RowReviewStage> = {
   waitNote: tx('Shown while it waits'),
   reopenColumns: k({ t: 'columns' }, 'On reject only these filler columns go back'),
   clearOnReject: k({ t: 'columns' }, 'On reject these filler columns are cleared too'),
-  keepColumns: k({ t: 'columns' }, 'Columns of this step kept when the row goes back')
+  keepColumns: k({ t: 'columns' }, 'Columns of this step kept when the row goes back'),
+  closureReject: k({ t: 'json' }, 'A rejected closure goes back alone ({ when, clear, mark })')
 }
 const route: Spec<RowReviewRoute> = {
   label: tx('Button / choice', undefined, true),

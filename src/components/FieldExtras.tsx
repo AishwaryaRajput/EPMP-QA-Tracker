@@ -28,7 +28,11 @@ export function RowLog({ row }: { row: Record<string, any> }) {
   const log: { at: string; by: string; cells: string[] }[] = (Array.isArray(row?._log) ? row._log : []).map((l: { at: string; by: string; cells: string[] }) => (othersAs && l.by !== viewer ? { ...l, by: othersAs } : l))
   if (!log.length) return <span className="text-[var(--color-muted)]">—</span>
   return (
-    <LatestFirst items={log} className="space-y-0.5 text-[10px] text-[var(--color-muted)]" render={(l) => <>{l.at.slice(0, 10)} · <strong>{l.by}</strong>: {l.cells.join(', ')}</>} />
+    // Client, Dec 16: one short line per change (a long list of cells made the whole row hundreds of pixels tall); the
+    // cells changed are in the tooltip.
+    <LatestFirst items={log} className="space-y-0.5 whitespace-nowrap text-[10px] text-[var(--color-muted)]" render={(l) => (
+      <span title={l.cells.join(', ')}>{l.at.slice(0, 10)} · <strong>{l.by}</strong>: {l.cells.length > 2 ? `${l.cells.length} cells` : l.cells.join(', ')}</span>
+    )} />
   )
 }
 

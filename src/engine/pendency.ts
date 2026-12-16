@@ -69,9 +69,12 @@ export function pendencyOf(
       // and on a row whose decision waits for the role (RowReviewStage.waitFor, e.g. the vendor's Action Status) that cell.
       const rv = f.rowReview!
       let rowsOwed = 0, cellsOwed = 0
+      // A reviewer's decision cells are counted as "to decide" (when the row awaits it), never as cells to fill: a row
+      // that waits for something else (e.g. a closure sent before its plan) owes the reviewer nothing (E2E, Dec 16).
+      const decisionCols = new Set(rv.stages.flatMap((st) => [st.decisionColumn, ...(st.columns ?? []), ...(st.routeColumn ? [st.routeColumn] : [])]))
       rows.forEach((r, i) => {
         if (awaiting.has(i)) return
-        let n = (f.columns ?? []).filter((c) => isRequired(c, r, rule) && cellEditable(f, c, r, role, state, rule) && blank(r[c.key])).length
+        let n = (f.columns ?? []).filter((c) => !decisionCols.has(c.key) && isRequired(c, r, rule) && cellEditable(f, c, r, role, state, rule) && blank(r[c.key])).length
         const s = rowStage(r, rv)
         const wf = s >= 0 && s < rv.stages.length ? rv.stages[s].waitFor : undefined
         const wfCol = wf ? (f.columns ?? []).find((c) => c.key === wf.column) : undefined

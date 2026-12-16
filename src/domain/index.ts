@@ -213,6 +213,12 @@ export interface RowReviewStage {
    * e.g. the day the PIC checked a closure, needed later for the re-inspection date.
    */
   keepColumns?: string[]
+  /**
+   * Client, Dec 16: a rejected closure (the row matches `when`, e.g. the vendor had marked it Closed) goes back with only
+   * its closure: these cells are cleared (the accepted plan stays), `mark` is set on the row (e.g. reclosing = Yes), and
+   * the vendor gives a comment and new date and may close it again at once — no new plan for MSIL to accept.
+   */
+  closureReject?: { when: ColumnCondition; clear: string[]; mark?: { column: string; value: string } }
 }
 
 /** A destination for a rejected row: close it, return it to the Vendor, or return it to an earlier stage's role. */
