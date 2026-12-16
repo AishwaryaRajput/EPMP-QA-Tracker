@@ -3589,3 +3589,20 @@ t('Pending with (E2E, Dec 17): a Process audit whose observations are with the v
   const waitingPic: any = { ...sentBack, validationState: 'Submitted', values: { audit_status: 'NG', ng_observations: [obs({ _stage: 0 })] } }
   assert.equal(pendencyOf({ activity: pa, entry: waitingPic, part, status: 'Submitted' }, ctx)?.role, 'PIC')
 })
+t('Hints (E2E, Dec 16): the step says what its button says; no "Approve" while points wait for a decision or are with the vendor', async () => {
+  const { pendencyOf } = await import('../src/engine/pendency')
+  const part: any = { partNo: 'P', vendorName: 'Minda Industries', vendorCode: 'V1001', section: 'NP1' }
+  const pa = act('mpp-5')
+  const obs = (x: Record<string, any>) => ({ point_no: 1, observation: 'No poka-yoke', action_plan: 'Sensor', target_date: '2026-10-30', ...x })
+  const pic = (values: any, task: string) => pendencyOf(pa, { values, validationState: 'Submitted' } as any, values, part, {}, { task, roles: ['Vendor', 'PIC'] }).find((l) => l.role === 'PIC')!.items.map((i) => i.text)
+  // Everything closed: the PIC's step reads as its button ("Close activity" on the audit).
+  assert.equal(pa.approveLabel, 'Close activity')
+  const done = pic({ audit_status: 'NG', ng_observations: [obs({ _stage: 2, pic_decision: 'Accept', action_status: 'Closed', pic_closure_decision: 'Accept' })] }, 'PIC Approve')
+  assert.ok(done.includes('Close activity') && !done.includes('Approve'), JSON.stringify(done))
+  // A plan waiting for the PIC: the decision first, no "Approve".
+  const deciding = pic({ audit_status: 'NG', ng_observations: [obs({ _stage: 0 })] }, 'PIC Approve')
+  assert.ok(deciding.some((t) => /to decide/.test(t)) && !deciding.some((t) => t === 'Approve' || t === 'Close activity'), JSON.stringify(deciding))
+  // A point still with the vendor: no "Approve" for the PIC.
+  const withVendor = pic({ audit_status: 'NG', ng_observations: [obs({ _stage: -1, pic_decision: 'Reject', pic_remark: 'Too general' })] }, 'PIC Approve')
+  assert.ok(!withVendor.some((t) => t === 'Approve' || t === 'Close activity'), JSON.stringify(withVendor))
+})

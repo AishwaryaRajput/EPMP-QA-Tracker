@@ -776,6 +776,21 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const finalValues = stampSubmittedCells(activity, startReview(activity, localValues, entry?.values, undefined, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona)
     if (!persist(finalValues)) return
     sendLoopsWithForm()
+    // E2E, Dec 16: the save itself opened rows this role must fill (e.g. every PPVT action closed → the Re-PPVT round):
+    // the form stays with it, not submitted with that round empty (MSIL would be told to review nothing).
+    {
+      const stored = useQAStore.getState().entries.find((e) => e.id === entryId)
+      const opts = { persona: currentPersona, mandatory: true, fieldVisible: (f: FieldDefinition) => fieldVisibleToPersona(f, currentPersona) }
+      const before = new Set(validateSave(activity, entry, finalValues, part, extra, opts).issues.filter((i) => i.severity === 'block').map((i) => i.message))
+      // Only when nothing of it waits for MSIL's review (a plan sent now is reviewed first; its round's cells come later).
+      const inReview = !!stored && reviewFields(activity).some((f) => (Array.isArray(stored.values?.[f.key]) ? stored.values[f.key] : []).some((r: Record<string, any>) => { const st = rowStage(r, f.rowReview!); return st >= 0 && st < f.rowReview!.stages.length }))
+      const owed = stored && !inReview ? validateSave(activity, stored, stored.values, part, extra, opts).issues.find((i) => i.severity === 'block' && !before.has(i.message)) : undefined
+      if (owed) {
+        setLocalValues(stored!.values)
+        toast(`Saved. A new round is open: fill it in and submit again (${owed.message}).`)
+        return
+      }
+    }
     transitionEntryState(entryId, 'Submit', undefined, currentPersona)
     // One role fills and approves (e.g. Process audit): once it may be approved, its submit closes the activity.
     if (closesOnSubmit) transitionEntryState(entryId, 'Approve', 'Closed by the PIC', currentPersona)
