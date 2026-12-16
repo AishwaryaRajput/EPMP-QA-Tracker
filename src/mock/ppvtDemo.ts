@@ -3,7 +3,7 @@
  * kept in docs/config-exports/) and the client's flow of Dec 2, with readable keys. Only generic, Builder-editable
  * settings are used, so every part of it can be opened and changed in the Builder.
  *
- * Rounds, one card each:
+ * Rounds, one card each (client, Dec 17: each PPVT as a table row, as in Process audit):
  *  1. The Vendor does its PPVT (Vendor PPVT); once submitted it stays as submitted (only cells not filled yet stay open): volumes, Total (calculated), capacity observed, date, Capacity status
  *     (calculated), Quality status, Overall PPVT status (calculated); NG → issue, action plan and target date, which the
  *     vendor later marks closed (late = delay with a reason). The PIC classifies the C/M categories (hidden from the vendor).
@@ -43,15 +43,15 @@ const QUAL_CM = ['Part Correction', 'Process Correction', 'Both']
  * Closed (closure remarks; dated by the system). Client, Dec 10: no "Revise date". Closed after its target date: the
  * reason for delay. Its status (as in Process audit) shows first: where it stands and whose move it is.
  */
-const ACTION_STATES = ['Open', 'Delayed', 'Closed on time', 'Closed late']
+const ACTION_STATES = ['Open', 'Overdue', 'Closed on time', 'Closed late']
 /**
  * Client, Dec 10 (as Process audit): where the action stands and whose move it is, shown first in the action's block.
  * The same words for the vendor and MSIL.
  */
-export const ACTION_STEPS = ['Awaiting action plan', 'Awaiting MSIL review', 'Sent back: vendor to change the plan', 'Accepted: vendor to close', 'Delayed: vendor to close', 'Closed late: reason for delay owed', 'Closed on time', 'Closed late']
+export const ACTION_STEPS = ['Awaiting action plan', 'Plan awaiting MSIL', 'Plan sent back', 'Plan accepted: vendor to close', 'Overdue', 'Closed late: reason for delay owed', 'Closed on time', 'Closed late']
 const STEP_TONES: Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'> = {
-  'Awaiting action plan': 'warning', 'Awaiting MSIL review': 'accent', 'Sent back: vendor to change the plan': 'warning', 'Accepted: vendor to close': 'accent',
-  'Delayed: vendor to close': 'danger', 'Closed late: reason for delay owed': 'danger', 'Closed on time': 'success', 'Closed late': 'warning'
+  'Awaiting action plan': 'warning', 'Plan awaiting MSIL': 'accent', 'Plan sent back': 'warning', 'Plan accepted: vendor to close': 'accent',
+  'Overdue': 'danger', 'Closed late: reason for delay owed': 'danger', 'Closed on time': 'success', 'Closed late': 'warning'
 }
 const actionFlow = (p: 'capacity' | 'quality', label: string, ng: ConditionNode, cm: TableColumn): TableColumn[] => {
   const plan = F(`${p}_action_plan`), target = F(`${p}_target_date`), status = F(`${p}_action_status`), closedOn = F(`${p}_closed_on`)
@@ -67,10 +67,10 @@ const actionFlow = (p: 'capacity' | 'quality', label: string, ng: ConditionNode,
         { when: AND(ng, closed, filled(target), filled(closedOn), le(closedOn, target)), value: val('Closed on time') },
         { when: AND(ng, closed, filled(target), filled(closedOn), blank(F(`${p}_delay_remark`))), value: val('Closed late: reason for delay owed') },
         { when: AND(ng, closed), value: val('Closed late') },
-        { when: AND(ng, accepted, filled(target), gt(TODAY, target)), value: val('Delayed: vendor to close') },
-        { when: AND(ng, accepted), value: val('Accepted: vendor to close') },
-        { when: AND(ng, eq(dec, K('Send back'))), value: val('Sent back: vendor to change the plan') },
-        { when: AND(ng, filled(plan), filled(target)), value: val('Awaiting MSIL review') },
+        { when: AND(ng, accepted, filled(target), gt(TODAY, target)), value: val('Overdue') },
+        { when: AND(ng, accepted), value: val('Plan accepted: vendor to close') },
+        { when: AND(ng, eq(dec, K('Send back'))), value: val('Plan sent back') },
+        { when: AND(ng, filled(plan), filled(target)), value: val('Plan awaiting MSIL') },
         { when: ng, value: val('Awaiting action plan') }
       ], else: val('') } },
     plain({ key: `${p}_action_plan`, label: `${label} Action Plan`, type: 'longText', enteredBy: 'Vendor', halfWidth: true, startRow: true, showRule: ng, requiredRule: ng,
@@ -86,7 +86,7 @@ const actionFlow = (p: 'capacity' | 'quality', label: string, ng: ConditionNode,
     // Awaiting MSIL review).
     // Client, Dec 11: final once the PIC saves it (no turning an Accept into a Send back later); a new plan or date from the
     // vendor clears it (clearWhenChanged) for a new review.
-    { key: `${p}_plan_decision`, finalOnSave: true, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Review of ${label} Plan & Target Date`, type: 'dropdown', options: ['Accept', 'Send back'], choiceButtons: true, readLabels: { Accept: 'Accepted', 'Send back': 'Sent back' }, emptyText: 'Awaiting MSIL review', enteredBy: 'PIC',
+    { key: `${p}_plan_decision`, finalOnSave: true, fillAfterSubmit: true, openInEarlierRows: true, label: `MSIL Review of ${label} Plan & Target Date`, type: 'dropdown', options: ['Accept', 'Send back'], choiceButtons: true, readLabels: { Accept: 'Accepted', 'Send back': 'Sent back' }, emptyText: 'Plan awaiting MSIL', enteredBy: 'PIC',
       showRule: AND(ng, filled(plan), filled(target)),
       requiredRule: AND(ng, filled(plan), filled(target)),
       clearWhenChanged: [`${p}_action_plan`, `${p}_target_date`] },
@@ -110,7 +110,7 @@ const actionFlow = (p: 'capacity' | 'quality', label: string, ng: ConditionNode,
         rules: [
           { when: AND(ng, filled(target), closed, filled(closedOn), le(closedOn, target)), value: val('Closed on time') },
           { when: AND(ng, filled(target), closed, filled(closedOn)), value: val('Closed late') },
-          { when: AND(ng, filled(target), gt(TODAY, target)), value: val('Delayed') },
+          { when: AND(ng, filled(target), gt(TODAY, target)), value: val('Overdue') },
           { when: AND(ng, filled(target)), value: val('Open') }
         ],
         else: val('')
@@ -282,7 +282,7 @@ const fields: FieldDefinition[] = [
       ...actionFlow('quality', 'Quality', QUAL_PLAN, { key: 'quality_cm_category', label: 'Quality NG C/M Category', type: 'dropdown', options: QUAL_CM, enteredBy: 'PIC', hiddenFromVendor: true, showRule: QUAL_NG, openInEarlierRows: true, fillAfterSubmit: true, lockRule: OR(blank(F('quality_action_plan')), blank(F('quality_target_date'))), lockMessage: 'Opens once the vendor gives the quality action plan and target date.' }),
       overallCol()
     ],
-    maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'Vendor PPVT', groupTitles: { first: 'Vendor PPVT', next: 'Re-Vendor PPVT {n}' },
+    maxRows: 1, layout: 'table', logRows: true, lockEarlierRows: true, rowNoun: 'Vendor PPVT', groupTitles: { first: 'Vendor PPVT', next: 'Re-Vendor PPVT {n}' },
     // An earlier cycle stays open for the vendor while its action is not closed (closure, delay reason); the vendor can
     // close an action whenever it is done, also while the form is with the PIC.
     earlierRowsOpenWhile: ACTION_OPEN,
@@ -332,7 +332,7 @@ const fields: FieldDefinition[] = [
     rowSkippedNote: 'No MSIL PPVT in this round: the vendor declared it NG. MSIL checks the PPVT once the vendor declares it OK.',
     // The vendor's plan and target date stay open on an earlier round until given.
     earlierRowsOpenWhile: OR(actionUnfinished('capacity', MSIL_CAP), actionUnfinished('quality', MSIL_QUAL), AND(MSIL_CAP, blank(F('capacity_action_plan'))), AND(MSIL_QUAL, blank(F('quality_action_plan')))),
-    maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
+    maxRows: 1, layout: 'table', logRows: true, lockEarlierRows: true, rowNoun: 'MSIL PPVT', groupTitles: { first: 'MSIL PPVT', next: 'Re-MSIL PPVT {n}' },
     rules: [{ action: 'show', when: eq(F('scope'), K('MSIL scope')) }],
     // Re-PPVT only: a new round for MSIL too (Counter Measure Verification repeats the vendor's PPVT alone).
     nextRow: { when: OR(
@@ -394,7 +394,7 @@ const fields: FieldDefinition[] = [
     ],
     // Client, Dec 8: no re-verification fields (current status, target date, C/M actual dates): rounds only — the vendor
     // declares, the PIC verifies; not OK → Re-PPVT / Counter Measure Verification opens the next round, until all is OK.
-    maxRows: 1, layout: 'form', logRows: true, lockEarlierRows: true, rowNoun: 'requirement',
+    maxRows: 1, layout: 'table', logRows: true, lockEarlierRows: true, rowNoun: 'requirement',
     // A new round has its own requirement card.
     nextRow: { when: AND(filled(F('scope')), oneOf(F(NEXT), ['Vendor and MSIL', 'Vendor only']), eq(F('msil_requirement.action_closed'), K('Yes'))) }
   },
@@ -417,16 +417,16 @@ const fields: FieldDefinition[] = [
   { ...base, key: 'actions_open', label: 'Actions open', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'math', op: '+', left: F('capacity_actions_open'), right: F('quality_actions_open') } } },
   { ...base, key: 'actions_delayed', label: 'Actions delayed', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
-    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: OR(eq(F('capacity_action_state'), K('Delayed')), eq(F('quality_action_state'), K('Delayed'))) } } },
+    calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: OR(eq(F('capacity_action_state'), K('Overdue')), eq(F('quality_action_state'), K('Overdue'))) } } },
   { ...base, key: 'actions_given', label: 'Actions given', type: 'number', enteredBy: 'System', source: 'calculated', section: 'Result', hiddenFromForm: true,
     calc: { rules: [], else: { kind: 'aggregate', fn: 'count', sources: [{ table: 'vendor_ppvt' }], where: OR(AND(CAP_NG, filled(F('capacity_target_date'))), AND(QUAL_NG, filled(F('quality_target_date')))) } } },
   // Where the vendor's actions stand: shown in the part list; the PIC is notified when it changes (e.g. all closed).
   {
-    ...base, key: 'action_status', label: 'Action status', type: 'dropdown', options: ['Delayed', 'Open', 'All closed'], enteredBy: 'System', source: 'calculated',
+    ...base, key: 'action_status', label: 'Action status', type: 'dropdown', options: ['Overdue', 'Open', 'All closed'], enteredBy: 'System', source: 'calculated',
     section: 'Result', hiddenFromForm: true, visibleToVendor: true, showInPartList: true, showOnDashboard: true, notifyOnChange: { roles: ['PIC'] },
     calc: {
       rules: [
-        { when: gt(F('actions_delayed'), K(0)), value: val('Delayed') },
+        { when: gt(F('actions_delayed'), K(0)), value: val('Overdue') },
         { when: gt(F('actions_open'), K(0)), value: val('Open') },
         { when: gt(F('actions_given'), K(0)), value: val('All closed') }
       ],

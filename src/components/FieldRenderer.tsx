@@ -22,7 +22,7 @@ import type { FieldDefinition } from '../domain'
 import { ReviewTable, usesTableRules } from './ReviewTable'
 import { cellSubmitted, earlierRowOpen, normalizeReasonRemark } from '../engine/rules'
 import type { RowRule } from '../engine/rowReview'
-import { CellWarn, ComparisonView, FileCell, FormRows, MultiSelectCell, NEEDS_YOU_CLS, RowLog, TableHead } from './FieldExtras'
+import { CHIP_TONES, CellWarn, ComparisonView, FileCell, FormRows, MultiSelectCell, NEEDS_YOU_CLS, RowLog, TableHead } from './FieldExtras'
 import { columnVisible } from '../engine/rowReview'
 
 export interface FieldRendererProps {
@@ -490,15 +490,28 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                       if (cellLocked && c.lockMessage && blankCell && colEditable(c)) {
                         return <td key={c.key} className="px-2 py-1"><span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{c.lockMessage}</span></td>
                       }
-                      // Waiting for the person viewing: a required cell still blank (client, Dec 8).
-                      const needsYou = editable && blankCell && (!!c.required || !!(c.requiredRule && rowRule?.(c.requiredRule, r)))
+                      // Waiting for the person viewing: a required cell still blank (client, Dec 8); also, as in the form layout
+                      // (client, Dec 17: PPVT as a table), a filled cell theirs to change (TableColumn.needsYouWhen, e.g. a plan MSIL
+                      // sent back) and a one-choice action owed (e.g. "Closed").
+                      const toChange = editable && !!c.needsYouWhen && !!rowRule?.(c.needsYouWhen, r)
+                      const owedChoice = editable && c.type === 'dropdown' && c.options?.length === 1 && !c.optionalAction && blankCell
+                      const needsYou = (editable && blankCell && (!!c.required || !!(c.requiredRule && rowRule?.(c.requiredRule, r)))) || toChange || owedChoice
+                      const cellTags = (c.tags ?? []).filter((tg) => rowRule?.(tg.when, r))
+                      // A status with colours (TableColumn.chipTones), read-only: a chip, as in the form layout.
+                      if (c.chipTones && !editable && !blankCell) {
+                        return <td key={c.key} className="px-1 py-1 min-w-[150px]"><span className={`inline-block rounded-md px-2 py-1 text-[12px] font-semibold ${CHIP_TONES[c.chipTones[String(r[c.key])] ?? 'neutral']}`} aria-label={`${field.label} · ${c.label} ${i + 1}`} data-testid="action-step">{String(r[c.key])}</span></td>
+                      }
                       return (
-                        <td key={c.key} className={`px-1 py-1 max-md:min-w-[128px] ${c.type === 'text' || c.type === 'longText' ? 'min-w-[140px]' : ''} ${needsYou ? 'bg-clip-padding' : ''}`} data-needs-you={needsYou || undefined} data-needs-you-label={needsYou ? `${field.label} · ${c.group ? `${c.group} ` : ''}${c.label}${rows.length > 1 ? ` (row ${i + 1})` : ''}` : undefined}>
+                        <td key={c.key} className={`px-1 py-1 max-md:min-w-[128px] ${c.type === 'longText' ? 'min-w-[200px]' : c.type === 'text' ? 'min-w-[140px]' : c.type === 'number' ? 'min-w-[88px]' : c.type === 'date' ? 'min-w-[138px]' : ''} ${needsYou ? 'bg-clip-padding' : ''}`} data-needs-you={needsYou || undefined} data-needs-you-label={needsYou ? `${field.label} · ${c.group ? `${c.group} ` : ''}${c.label}${rows.length > 1 ? ` (row ${i + 1})` : ''}` : undefined}>
                           <div className={needsYou ? `${NEEDS_YOU_CLS} p-0.5` : ''}>
                           {c.type === 'file' ? (
                             <FileCell value={r[c.key]} label={`${field.label} · ${c.group ? `${c.group} ` : ''}${c.label} ${i + 1}`} editable={editable} onPick={(n) => setCell(i, c.key, n)} />
                           ) : c.type === 'multiSelect' ? (
                             <MultiSelectCell value={r[c.key]} options={c.options ?? []} compact disabled={!editable} label={`${field.label} · ${c.group ? `${c.group} ` : ''}${c.label} ${i + 1}`} onChange={(x) => setCell(i, c.key, x)} />
+                          ) : c.type === 'dropdown' && c.options?.length === 1 && editable ? (
+                            // A single choice (e.g. "Closed") is one button; pressed again before it is submitted, it is undone.
+                            <button type="button" aria-label={`${field.label} · ${c.label} ${i + 1}`} aria-pressed={r[c.key] === c.options[0]} data-testid="single-choice" onClick={() => setCell(i, c.key, r[c.key] === c.options![0] ? '' : c.options![0])}
+                              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${r[c.key] === c.options[0] ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>{c.options[0]}</button>
                           ) : c.type === 'dropdown' ? (
                             <select
                               value={r[c.key] ?? ''}
@@ -506,9 +519,10 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                               disabled={!editable}
                               onChange={(e) => setCell(i, c.key, e.target.value)}
                               // Wide enough to read the choice; OK / NG in colour, also when read-only (client, Dec 9: inspection status hard to see).
-                              className={`w-full min-w-[104px] rounded border bg-white px-2 py-1.5 text-[13px] disabled:bg-[var(--color-surface)] ${r[c.key] === 'OK' ? 'border-emerald-300 font-semibold text-emerald-700' : r[c.key] === 'NG' ? 'border-rose-300 font-semibold text-rose-700' : 'border-[var(--color-border)] text-slate-800'}`}
+                              // Read-only: no arrow and no "Select…" (it is not a choice to make), as in the form layout.
+                              className={`w-full min-w-[104px] rounded border bg-white px-2 py-1.5 text-[13px] disabled:appearance-none disabled:bg-[var(--color-surface)] ${r[c.key] === 'OK' ? 'border-emerald-300 font-semibold text-emerald-700' : r[c.key] === 'NG' ? 'border-rose-300 font-semibold text-rose-700' : 'border-[var(--color-border)] text-slate-800'}`}
                             >
-                              <option value="">Select…</option>
+                              <option value="">{editable ? 'Select…' : '—'}</option>
                               {(c.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
                             </select>
                           ) : (
@@ -525,6 +539,9 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                               {c.warn && rowRule?.(c.warn.when, r) && <CellWarn message={c.warn.message} />}
                             </span>
                           )}
+                          {cellTags.map((tg) => (
+                            <span key={tg.label} data-testid="cell-tags" className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${tg.tone === 'danger' ? 'bg-rose-50 text-rose-700' : tg.tone === 'warning' ? 'bg-amber-50 text-amber-800' : tg.tone === 'accent' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'}`}>{tg.label}</span>
+                          ))}
                           </div>
                         </td>
                       )

@@ -91,7 +91,7 @@ export function PointWorkspace({ field, rows, persona, entryState, rowRule, form
       const overdue = !closed && copies.some((i) => String(rows[i].pt_status ?? '') === 'Overdue')
       const steps = open.map((p) => {
         const mine = isMine(p, persona)
-        const tone: Tone = mine ? 'mine' : p.what === 'plan-again' ? 'back' : 'waiting'
+        const tone: Tone = mine ? 'mine' : (p.what === 'plan-again' || p.what === 'closure-rejected') ? 'back' : 'waiting'
         // For the vendor, MSIL's reviewers go by "MSIL"; the words already say so.
         return { text: stepWords(p, mine), mine, tone, index: p.index, waiting: p.waiting }
       }) as Point['steps']

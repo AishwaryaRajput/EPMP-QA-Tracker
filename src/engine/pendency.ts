@@ -48,7 +48,8 @@ export function pendencyOf(
   return roles.map((role) => {
     const items: PendingItem[] = []
     // The form's next step (e.g. "PIC Review" → PIC: Review).
-    if (opts.task && opts.task.startsWith(`${role} `)) items.push({ text: opts.task.slice(role.length + 1) })
+    // E2E, Dec 16: the step says what its button says ("Close activity", not "Approve", where the form names it so).
+    if (opts.task && opts.task.startsWith(`${role} `)) { const t = opts.task.slice(role.length + 1); items.push({ text: t === 'Approve' && activity.approveLabel ? activity.approveLabel : t }) }
     const checked = validateSave(activity, entry, values, part, extra, { persona: role, mandatory: true, fieldVisible: opts.fieldVisible ? (f) => opts.fieldVisible!(f, role) : undefined })
     const vals = checked.values
     const rule = rowRuleFor(activity, vals, extra)
@@ -58,7 +59,12 @@ export function pendencyOf(
       if (!rows.length) continue
       const noun = f.rowNoun ?? 'row'
       const awaiting = new Set(decisionStatus(f, rows, role).awaiting)
-      if (awaiting.size) items.push({ text: `${plural(awaiting.size, noun)} to decide` })
+      if (awaiting.size) {
+        // E2E, Dec 16: points to decide come first; "Approve" waits for them (there is no such button until then).
+        const stepWord = (t: string) => t === 'Approve' || t === 'Review' || (!!activity.approveLabel && t === activity.approveLabel)
+        for (let i = items.length - 1; i >= 0; i--) if (stepWord(items[i].text)) items.splice(i, 1)
+        items.push({ text: `${plural(awaiting.size, noun)} to decide` })
+      }
       // Client, Dec 15: how many rows and how many cells (not one per row): every required blank cell the role may fill,
       // and on a row whose decision waits for the role (RowReviewStage.waitFor, e.g. the vendor's Action Status) that cell.
       const rv = f.rowReview!
@@ -79,6 +85,12 @@ export function pendencyOf(
         const toSend = rows.filter((r) => canSendRow(f, r, role, state, rule)).length
         if (toSend) items.push({ text: `${plural(toSend, noun)} to send` })
       }
+    }
+    // E2E, Dec 16: a point still with the vendor (e.g. sent back, left untouched by its resubmit) holds the approval:
+    // the reviewer's "Approve" is not its step until that point comes back.
+    if (review.some((f) => { const rows: Record<string, any>[] = Array.isArray(vals[f.key]) ? vals[f.key] : []; return rows.some((r) => rowStage(r, f.rowReview!) < 0) })) {
+      const stepWord = (t: string) => t === 'Approve' || t === 'Review' || (!!activity.approveLabel && t === activity.approveLabel)
+      for (let i = items.length - 1; i >= 0; i--) if (stepWord(items[i].text)) items.splice(i, 1)
     }
     const fieldsOwed = new Set(checked.issues.filter((i) => i.severity === 'block' && i.field && !reviewKeys.has(i.field)).map((i) => i.field!))
     if (fieldsOwed.size) items.push({ text: `${plural(fieldsOwed.size, 'field')} to fill` })

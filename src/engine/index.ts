@@ -5,7 +5,7 @@ import { approvedPlanDates, isLiveActivity, makeEntryId } from '../domain'
 import { subTypeMrdKey, deriveTechnicalCategory } from '../domain/timelineCatalog'
 import { buildRuleCtx, evalCondition, applyCalcFields, cascadeRisk, deviationPending, deviationStage, evaluateFieldStates, raisedAnswers, RULE_TODAY, type CascadeRisk, type DeviationStage } from './rules'
 import type { RuleExtra } from './rules'
-import { reviewFields, rowWork, waitingRoles } from './rowReview'
+import { isRowHeld, reviewFields, rowStage, rowWork, waitingRoles } from './rowReview'
 import { rygDetail, expectedFinish, predecessorDelay, type PredecessorRisk, type RygReason } from './ryg'
 export * from './ryg'
 export * from './rules'
@@ -2317,6 +2317,16 @@ export function pendencyOf(
   if (status === 'Submitted' && entry) {
     const later = waitingRoles(activity, entry.values).find((r) => r === 'SIC' || r === 'DPM')
     if (later) role = later
+  }
+  // E2E, Dec 17: the PIC's own form whose points are with the vendor (e.g. Process audit observations sent back, or
+  // plans owed) and nothing waits for MSIL is pending with the vendor, as its form says — not with the PIC.
+  if (entry && steps[0]?.role !== 'Vendor' && (status === 'Submitted' || status === 'Sent back') && !waitingRoles(activity, entry.values).length) {
+    // (with the vendor: not sent yet / sent back, or held for the vendor's closure, e.g. "Plan accepted: vendor to close")
+    const vendorOwes = reviewFields(activity).some((f) => {
+      const rows: Record<string, any>[] = f.enteredBy === 'Vendor' && Array.isArray(entry.values?.[f.key]) ? entry.values[f.key] : []
+      return rows.some((r) => { const st = rowStage(r, f.rowReview!); return st === -1 || (st >= 0 && st < f.rowReview!.stages.length && isRowHeld(f.rowReview!, rows, r)) })
+    })
+    if (vendorOwes) role = 'Vendor'
   }
   if (role === 'Vendor') {
     const rs = getReleaseState(part.partNo, ctx.releases, ctx.acks)

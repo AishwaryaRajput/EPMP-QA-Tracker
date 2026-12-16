@@ -115,7 +115,7 @@ const rowLocked = (field: FieldDefinition, i: number, n: number, row?: Record<st
  * that apply to that row are shown (a column whose row rule does not hold is left out, not shown as "—"). Calculated
  * (System) columns read as values. Same aria-labels as the grid, so either layout is filled the same way.
  */
-const CHIP_TONES: Record<string, string> = {
+export const CHIP_TONES: Record<string, string> = {
   neutral: 'bg-slate-100 text-slate-700',
   accent: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
   success: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',

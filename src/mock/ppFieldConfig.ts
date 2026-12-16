@@ -10,7 +10,7 @@ import type { ActivityDefinition, ConditionNode, FieldDefinition, TestScenario, 
 import type { PersonaId } from '../store/personaStore'
 import { MPP1_CONFIG, PP9_CONFIG, CARRIED_ROW, CLOSURE_DECISION, PLAN_DECISION, liveCopy, livePoints, pointDecisionCol, unsettledRow } from './ppRuleConfig'
 import { EPMP_ACTIVITIES } from './epmpFields'
-import { AND, MRD, OR, TODAY, anyRow, blank, eq, filled, ge, gt, le, lt, F, K, ne, val } from '../domain/ruleDsl'
+import { AND, MRD, OFFSET, OR, TODAY, anyRow, blank, eq, filled, ge, gt, le, lt, F, K, ne, val } from '../domain/ruleDsl'
 
 export interface PpFieldSpec {
   k: string
@@ -453,7 +453,7 @@ const POINT_COLS: TableColumn[] = [
   { key: 'plan', label: 'Action plan', altLabel: { when: CARRIED, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN,
     tags: [
       { when: AND(INSP_LIVE.REVISING, INSP_LIVE.OVERDUE), label: 'Timeline passed', tone: 'warning' },
-      { when: AND(INSP_LIVE.REVISING, OR(blank(F('pt_due')), le(TODAY, F('pt_due')))), label: 'Timeline revised', tone: 'accent' }
+      { when: AND(INSP_LIVE.REVISING, OR(blank(F('pt_due')), le(TODAY, F('pt_due')))), label: 'New target date given', tone: 'accent' }
     ] },
   // (No Action Status on the plan's row: the vendor closes the point on its row in the next round — client, Dec 8.)
   // Client, Dec 9 (final): no reason dropdown on the NG points — the beyond-MRD remark where it applies, and the vendor
@@ -655,7 +655,8 @@ const OBS_ADDRESSED = AND(eq(F('pic_decision'), K('Accept')), eq(F('pic_closure_
  * new target date and a comment (the accepted action plan stays), with or before closing it again.
  */
 const OBS_CLOSURE_REJECTED = AND(eq(F('pic_decision'), K('Accept')), filled(F('pic_closure_remark')), blank(F('pic_closure_decision')))
-const OBS_STATUSES = ['Awaiting plan', 'Plan rejected', 'Awaiting MSIL', 'Plan approved', 'Closure awaiting MSIL', 'Closure rejected', 'New target date given', 'Closed']
+// Client, Dec 17: the same words as PPVT, Part inspection, OT and OTOP (one vocabulary for action points).
+const OBS_STATUSES = ['Awaiting action plan', 'Plan sent back', 'Plan awaiting MSIL', 'Plan accepted: vendor to close', 'Closure awaiting MSIL', 'Closure rejected', 'New target date given', 'Closed on time', 'Closed late']
 const MPP5: PpFieldSpec[] = [
   // SAP defect report (integrated table): the latest 10 defects of parts with the same part name, lessons-learnt columns.
   { k: 'sap_defect_history', l: 'Defect history in SAP (lessons learnt)', t: 'button', by: 'System', src: 'sap', sapView: {
@@ -691,14 +692,16 @@ const MPP5: PpFieldSpec[] = [
       { key: 'raised_by', label: 'Raised by', type: 'text', enteredBy: 'System', autoFill: { from: 'author' } },
       { key: 'obs_status', label: 'Status', type: 'dropdown', options: OBS_STATUSES, enteredBy: 'System',
         calc: { rules: [
-          { when: OBS_ADDRESSED, value: val('Closed') },
+          // Closed on time: by its target date (the new one, when MSIL asked for one); else late.
+          { when: AND(OBS_ADDRESSED, OR(blank(F('closure_date')), lt(F('closure_date'), OFFSET(F('revised_target_date'), 1)), AND(blank(F('revised_target_date')), lt(F('closure_date'), OFFSET(F('target_date'), 1))))), value: val('Closed on time') },
+          { when: OBS_ADDRESSED, value: val('Closed late') },
           { when: AND(eq(F('pic_decision'), K('Accept')), eq(F('action_status'), K('Closed'))), value: val('Closure awaiting MSIL') },
           { when: AND(eq(F('pic_decision'), K('Accept')), filled(F('pic_closure_remark'))), value: val('Closure rejected') },
           { when: AND(eq(F('pic_decision'), K('Accept')), filled(F('revised_target_date'))), value: val('New target date given') },
-          { when: eq(F('pic_decision'), K('Accept')), value: val('Plan approved') },
-          { when: ge(F('_stage'), K(0)), value: val('Awaiting MSIL') },
-          { when: filled(F('pic_remark')), value: val('Plan rejected') }
-        ], else: val('Awaiting plan') } },
+          { when: eq(F('pic_decision'), K('Accept')), value: val('Plan accepted: vendor to close') },
+          { when: ge(F('_stage'), K(0)), value: val('Plan awaiting MSIL') },
+          { when: filled(F('pic_remark')), value: val('Plan sent back') }
+        ], else: val('Awaiting action plan') } },
       { key: 'observation', label: 'NG observation', type: 'longText', required: true, enteredBy: 'PIC' },
       // Raised from the SAP defect history: the notification and the counter measure it came from (PIC only).
       { key: 'sap_ref', label: 'From SAP', type: 'text', enteredBy: 'System', hiddenFromVendor: true, showRule: filled(F('sap_ref')) },
@@ -740,7 +743,7 @@ const MPP5: PpFieldSpec[] = [
       mustChangeOnResend: ['action_plan'],
       fillerEditsWhilePending: true
     },
-    rowStatus: { column: 'obs_status', tones: { 'Awaiting plan': 'neutral', 'Plan rejected': 'warning', 'Awaiting MSIL': 'accent', 'Plan approved': 'accent', 'Closure awaiting MSIL': 'accent', 'Closure rejected': 'warning', 'New target date given': 'accent', Closed: 'success' } }
+    rowStatus: { column: 'obs_status', tones: { 'Awaiting action plan': 'neutral', 'Plan sent back': 'warning', 'Plan awaiting MSIL': 'accent', 'Plan accepted: vendor to close': 'accent', 'Closure awaiting MSIL': 'accent', 'Closure rejected': 'warning', 'New target date given': 'accent', 'Closed on time': 'success', 'Closed late': 'warning' } }
   }
 ]
 

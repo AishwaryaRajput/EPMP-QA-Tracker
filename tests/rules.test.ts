@@ -238,7 +238,7 @@ t('OT (client, Dec 9): rounds as OTOP — the next check opens when the vendor s
   assert.equal(v2.ot_status, 'Non-OT', 'open reasons keep it Non-OT')
   // The vendor closes point 1 before MSIL has decided its plan: the closure waits for the plan's acceptance.
   const s3 = calc(startReview(pp9, { ...v2, non_ot_rows: [...v2.non_ot_rows.slice(0, 2), { ...carried[0], vendor_judgment: 'Closed', vendor_closure: 'Done', closed_on: '2026-11-19' }, carried[1]] }))
-  assert.equal(s3.non_ot_rows[2].pt_status, 'Vendor closed · plan pending')
+  assert.equal(s3.non_ot_rows[2].pt_status, 'Closure awaiting MSIL · plan pending')
   assert.equal(isRowHeld(tbl.rowReview!, s3.non_ot_rows, s3.non_ot_rows[2]), true, 'closure waits for the plan decision')
   const acc = calc(joinRows(pp9, calc({ ...s3, non_ot_rows: [pic(s3.non_ot_rows[0], 'Accept'), pic(s3.non_ot_rows[1], 'Accept'), ...s3.non_ot_rows.slice(2)] }), extra))
   assert.equal(isRowHeld(tbl.rowReview!, acc.non_ot_rows, acc.non_ot_rows[2]), false, 'plan accepted: the closure can be judged')
@@ -292,8 +292,8 @@ t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; th
   const acc = join({ ...s3, non_otop_reasons: [pic(s3.non_otop_reasons[0], 'Accept'), s3.non_otop_reasons[1]] })
   assert.equal(acc.non_otop_reasons[1].plan_ok, 'Accept')
   assert.equal(isRowHeld(rv, acc.non_otop_reasons, acc.non_otop_reasons[1]), false, 'plan accepted: the closure can be decided')
-  assert.equal(s3.non_otop_reasons[1].pt_status, 'Vendor closed · plan pending', 'the PIC sees the vendor closed it')
-  assert.equal(acc.non_otop_reasons[1].pt_status, 'Vendor closed')
+  assert.equal(s3.non_otop_reasons[1].pt_status, 'Closure awaiting MSIL · plan pending', 'the PIC sees the vendor closed it')
+  assert.equal(acc.non_otop_reasons[1].pt_status, 'Closure awaiting MSIL')
   // The round's OTOP actual end is the system's: the latest "Closed on" of its points, once each is closed or moved on.
   assert.deepEqual([acc.otop_revised[0].actual_end, acc.otop_revised[0].round_done], ['2026-11-19', 'Yes'])
   assert.equal(def.fields.find((f) => f.key === 'otop_revised')!.columns!.find((c) => c.key === 'actual_end')!.enteredBy, 'System')
@@ -321,7 +321,7 @@ t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; th
   const lr = lateClosed.non_otop_reasons[1]
   const rule2 = rowRule2(def, lateClosed, { mrd: MRD, today: '2026-11-28', part })
   assert.deepEqual([lr.otop_overdue_row ?? '', rule2(col('action_plan').requiredRule!, lr), rule2(col('overdue_reason').requiredRule!, lr), rule2(col('late_reason').requiredRule!, lr)], ['', false, false, true])
-  assert.equal(lr.pt_status, 'Vendor closed · plan pending')
+  assert.equal(lr.pt_status, 'Closure awaiting MSIL · plan pending')
   const roundDelay = host.columns!.find((c) => c.key === 'reason')!
   assert.equal(rule(roundDelay.showRule!, late.otop_revised[0]), false, 'overdue is asked on the point only, not again as a round delay (no actual yet)')
   // 5. Closure rejected → new plan and date on the copy; once sent, the next round is due.
@@ -461,7 +461,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 218)
+  assert.equal(STORE_VERSION, 219)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -645,16 +645,16 @@ t('Process audit (client, Dec 2): the PIC fills the audit; OK closes it without 
   // NG: the PIC adds observations; not closable until each is addressed.
   const ng = c({ audit_actual_date: '2026-11-10', audit_status: 'NG', ng_observations: [{ point_no: 1, raised_by: 'PIC', observation: 'No poka-yoke' }, { point_no: 2, raised_by: 'PIC', observation: 'WIS missing' }] })
   assert.deepEqual([ng.audit_case_status, approveAllowed(a, ng, extra)], ['Open', false])
-  assert.deepEqual(ng.ng_observations.map((r: any) => r.obs_status), ['Awaiting plan', 'Awaiting plan'])
+  assert.deepEqual(ng.ng_observations.map((r: any) => r.obs_status), ['Awaiting action plan', 'Awaiting action plan'])
   // The vendor gives plan + date and sends each to MSIL; the PIC approves one and rejects the other.
   const planned = c(startReview(a, { ...ng, ng_observations: ng.ng_observations.map((r: any) => ({ ...r, action_plan: 'Fix', target_date: '2026-11-25' })) }, ng, '2026-11-12T10:00:00Z'))
-  assert.deepEqual(planned.ng_observations.map((r: any) => r.obs_status), ['Awaiting MSIL', 'Awaiting MSIL'])
+  assert.deepEqual(planned.ng_observations.map((r: any) => r.obs_status), ['Plan awaiting MSIL', 'Plan awaiting MSIL'])
   // In parallel the vendor marks an action closed while the plan awaits MSIL.
   assert.equal(ce(f, col('action_status'), planned.ng_observations[0], 'Vendor', 'Draft'), true)
   const r1 = decideRow(f, planned.ng_observations[0], 'PIC', { pic_decision: 'Accept' }).row!
   const r2 = decideRow(f, planned.ng_observations[1], 'PIC', { pic_decision: 'Reject', pic_remark: 'Date too late' }).row!
   const decided = c({ ...planned, ng_observations: [r1, r2] })
-  assert.deepEqual(decided.ng_observations.map((r: any) => r.obs_status), ['Plan approved', 'Plan rejected'])
+  assert.deepEqual(decided.ng_observations.map((r: any) => r.obs_status), ['Plan accepted: vendor to close', 'Plan sent back'])
   assert.equal(ce(f, col('action_plan'), r2, 'Vendor', 'Draft'), true, 'rejected: the vendor changes the plan')
   // The vendor closes action 1 (after approval) and fixes plan 2, closing it too; the PIC approves plan 2.
   // Closed needs its Closure Remarks: without them nothing is submitted yet (the form says what is missing).
@@ -709,7 +709,7 @@ t('Process audit (client, Dec 2): the PIC fills the audit; OK closes it without 
   const re2 = startReview(a, { ...v3, ng_observations: [ok1, { ...v3.ng_observations[1], action_plan: 'Revised plan (client, Dec 8: a plan sent back must change)', target_date: '2026-11-22', action_status: 'Closed', closure_remarks: 'Done' }] }, v3, '2026-11-21T09:00:00Z')
   const p2 = decideRow(f, re2.ng_observations[1], 'PIC', { pic_decision: 'Accept' }).row!
   const fin = c({ ...re2, ng_observations: [re2.ng_observations[0], decideRow(f, p2, 'PIC', { pic_closure_decision: 'Accept' }).row!] })
-  assert.deepEqual([fin.ng_observations.map((r: any) => r.obs_status), fin.audit_case_status, approveAllowed(a, fin, extra)], [['Closed', 'Closed'], 'Closed', true])
+  assert.deepEqual([fin.ng_observations.map((r: any) => r.obs_status), fin.audit_case_status, approveAllowed(a, fin, extra)], [['Closed on time', 'Closed on time'], 'Closed', true])
   assert.equal(close(fin).validationState, 'Approved', 'the PIC closes the activity')
   // Client, Dec 15: the rows tell the step on this shared screen (not the form's state): with the vendor, with MSIL,
   // every observation addressed; a closure found open is back with the vendor.
@@ -1609,8 +1609,8 @@ t('Part inspection: point by point — plan + target (PIC ✓), then the vendor\
   const v5 = calc({ ...s2, ng_rows: [...v3.ng_rows, c1, c2] })
   assert.equal(v5.inspection_status, 'NG')
   assert.equal(sendBackDue(pi, v5, extra), true, 'new plan owed')
-  // (A closure MSIL rejected with a remark goes back as "revise the action plan (sent back)".)
-  assert.deepEqual(owners(v5), [['p-1', ''], ['p-2', 'Vendor:plan-again']], 'point 1 closed (nothing open); point 2 closure rejected: a new plan with the vendor')
+  // (A closure MSIL rejected with a remark goes back to the vendor as "closure rejected": the shared words, E2E Dec 16.)
+  assert.deepEqual(owners(v5), [['p-1', ''], ['p-2', 'Vendor:closure-rejected']], 'point 1 closed (nothing open); point 2 closure rejected: a new plan with the vendor')
   assert.deepEqual([counts(v5, 'PIC'), counts(v5, 'Vendor')], [[0, 1], [1, 0]])
   assert.equal(rowRuleFor(pi, v5, extra)(col('plan').requiredRule!, c2), true)
   assert.deepEqual(newRowFor(ng, 'PIC', v5), { round: 2, point_no: 3, raised_by: 'PIC' }, 'new points in any round')
@@ -1975,7 +1975,7 @@ t('Part inspection: a missed target within MRD asks a delay reason; past the MRD
   assert.deepEqual(ngc('mrd_remark').tags!.filter((tg) => rule(tg.when, { date: '2026-11-05' })).map((tg) => tg.label), ['Beyond MRD'])
   const revising = { carried: 1, revise: 'Revise timeline', pt_due: '2099-11-25' }
   assert.equal(rule(ngc('plan').requiredRule!, revising), true)
-  assert.deepEqual(ngc('plan').tags!.filter((tg) => rule(tg.when, revising)).map((tg) => tg.label), ['Timeline revised'])
+  assert.deepEqual(ngc('plan').tags!.filter((tg) => rule(tg.when, revising)).map((tg) => tg.label), ['New target date given'])
   // "Revise date" sits in the vendor action cell, beside Mark closed.
   assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.columns!.find((x) => x.key === 'revise')!.shareCellWith, 'vendor_judgment')
   assert.equal(pi.fields.find((f) => f.key === 'ng_rows')!.hideRowNumber, true)
@@ -2259,14 +2259,14 @@ t('Live closure: the vendor sends one finished point on its own; its status foll
   const v = calc({ ...base, ng_rows: [orig(1, '2026-12-01'), orig(2, '2026-12-15'), orig(3, '2026-11-20'), car(1, '2026-12-01', { vendor_closure: 'Dim +0.2', vendor_judgment: 'Closed', closed_on: '2026-11-29', plan_ok: 'Accept' }), car(2, '2026-12-15'), car(3, '2026-11-20')] })
   const st = (vv: any) => vv.ng_rows.slice(3).map((r: any) => r.pt_status)
   // Dec 8: the PIC sees at once that the vendor closed point 1.
-  assert.deepEqual(st(v), ['Vendor closed', 'Due', 'Overdue'])
+  assert.deepEqual(st(v), ['Closure awaiting MSIL', 'Plan accepted: vendor to close', 'Overdue'])
   const rule = rowRule2(pi, v, extra)
   assert.equal(canSendRow(ng, v.ng_rows[3], 'Vendor', 'Sent back', rule), true, 'point 1 done → can be sent')
   assert.equal(canSendRow(ng, v.ng_rows[4], 'Vendor', 'Sent back', rule), false, 'point 2 untouched → nothing to send')
   assert.equal(canSendRow(ng, v.ng_rows[3], 'PIC', 'Sent back', rule), false)
   const sent = calc(startReview(pi, v, v, '2026-11-26T10:00:00Z', { field: 'ng_rows', rows: [3] }))
   assert.deepEqual(sent.ng_rows.slice(3).map((r: any) => r._stage ?? -1), [0, -1, -1], 'only point 1 goes to MSIL')
-  assert.deepEqual(st(sent), ['Vendor closed', 'Due', 'Overdue'])
+  assert.deepEqual(st(sent), ['Closure awaiting MSIL', 'Plan accepted: vendor to close', 'Overdue'])
   const acc = calc({ ...sent, ng_rows: sent.ng_rows.map((r: any, i: number) => (i === 3 ? decideRow(ng, r, 'PIC', { pic_decision: 'Accept' }).row : r)) })
   assert.equal(acc.ng_rows[3].pt_status, 'Closed on time')
   // Closed after its timeline: a reason on that point, and "Closed late".
@@ -2448,7 +2448,7 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   const calc = (r: any, today: string) => evaluateCalculatedFields(def, { scope: 'Vendor scope', vendor_ppvt: [r] }, part, undefined, today, { today })
   const state = (r: any, today: string) => calc(r, today).vendor_ppvt[0].capacity_action_state
   assert.equal(state(base, '2026-11-05'), 'Open', 'before the target date')
-  assert.equal(state(base, '2026-11-11'), 'Delayed', 'target date passed, not closed')
+  assert.equal(state(base, '2026-11-11'), 'Overdue', 'target date passed, not closed')
   assert.equal(state({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-09' }, '2026-11-20'), 'Closed on time')
   assert.equal(state({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-12' }, '2026-11-20'), 'Closed late')
   // Client, Dec 9: closed after its target date asks for the reason (and remark), and the form goes back to the vendor
@@ -2481,7 +2481,7 @@ t('PPVT actions: the vendor marks a capacity / quality action closed; not closed
   assert.equal(vp.alwaysEditable, true)
   // What the PIC sees in the part list (and is notified of when it changes): Delayed / Open / All closed.
   assert.equal(calc(base, '2026-11-05').action_status, 'Open')
-  assert.equal(v1.action_status, 'Delayed')
+  assert.equal(v1.action_status, 'Overdue')
   assert.equal(calc({ ...base, capacity_action_status: 'Closed', capacity_closed_on: '2026-11-12', capacity_delay_reason: 'Others', capacity_delay_remark: 'z' }, '2026-11-20').action_status, 'All closed')
   assert.equal(calc({ current_volume: 500, capacity_observed: 600, ppvt_actual_date: '2026-10-01', quality_status: 'OK' }, '2026-11-20').action_status, undefined, 'no action asked: blank')
   const as = def.fields.find((f) => f.key === 'action_status')!
@@ -2598,10 +2598,10 @@ t('Part inspection (client, Dec 8, as OTOP): no Action Status on the plan\'s row
   const v2 = join(carryRows(def, re, { ...s1, reinspection: [newRowFor(re, 'System', s1)] }, extra))
   const copy = v2.ng_rows[1]
   const s3 = calc(startReview(def, { ...v2, ng_rows: [v2.ng_rows[0], { ...copy, vendor_judgment: 'Closed', vendor_closure: 'done', closed_on: '2026-11-19' }] }))
-  assert.equal(s3.ng_rows[1].pt_status, 'Vendor closed · plan pending')
+  assert.equal(s3.ng_rows[1].pt_status, 'Closure awaiting MSIL · plan pending')
   assert.equal(isRowHeld(f.rowReview!, s3.ng_rows, s3.ng_rows[1]), true, 'closure waits for the plan decision')
   const acc = join({ ...s3, ng_rows: [pic(s3.ng_rows[0], 'Accept'), s3.ng_rows[1]] })
-  assert.deepEqual([acc.ng_rows[1].pt_status, isRowHeld(f.rowReview!, acc.ng_rows, acc.ng_rows[1])], ['Vendor closed', false])
+  assert.deepEqual([acc.ng_rows[1].pt_status, isRowHeld(f.rowReview!, acc.ng_rows, acc.ng_rows[1])], ['Closure awaiting MSIL', false])
   const rej = join({ ...s3, ng_rows: [pic(s3.ng_rows[0], 'Reject'), s3.ng_rows[1]] })
   assert.deepEqual(rej.ng_rows.map((r: any) => r.round), [1], 'plan rejected: the closure is set aside, the point stays in round 1')
   const late = calc(v2, '2026-11-28')
@@ -2752,10 +2752,10 @@ t('PPVT actions (client, Dec 9–10): MSIL accepts / sends back the plan; no Rev
   assert.equal(vp.columns!.findIndex((c) => c.key === 'capacity_step') < vp.columns!.findIndex((c) => c.key === 'capacity_action_plan'), true)
   assert.ok(col('capacity_step').chipTones)
   assert.equal(step({ ...row, capacity_action_plan: '', capacity_target_date: '' }), 'Awaiting action plan')
-  assert.equal(step(row), 'Awaiting MSIL review')
-  assert.equal(step({ ...row, capacity_plan_decision: 'Send back', capacity_plan_remark: 'too vague' }), 'Sent back: vendor to change the plan')
-  assert.equal(step({ ...row, capacity_plan_decision: 'Accept' }), 'Accepted: vendor to close')
-  assert.equal(step({ ...row, capacity_plan_decision: 'Accept' }, '2026-12-22'), 'Delayed: vendor to close')
+  assert.equal(step(row), 'Plan awaiting MSIL')
+  assert.equal(step({ ...row, capacity_plan_decision: 'Send back', capacity_plan_remark: 'too vague' }), 'Plan sent back')
+  assert.equal(step({ ...row, capacity_plan_decision: 'Accept' }), 'Plan accepted: vendor to close')
+  assert.equal(step({ ...row, capacity_plan_decision: 'Accept' }, '2026-12-22'), 'Overdue')
   assert.equal(step({ ...row, capacity_plan_decision: 'Accept', capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-12-15' }), 'Closed on time')
   assert.equal(step({ ...row, capacity_plan_decision: 'Accept', capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-12-22' }, '2026-12-22'), 'Closed late: reason for delay owed')
   assert.equal(step({ ...row, capacity_plan_decision: 'Accept', capacity_action_status: 'Closed', capacity_closure_remarks: 'r', capacity_closed_on: '2026-12-22', capacity_delay_remark: 'm' }, '2026-12-22'), 'Closed late')
@@ -2833,7 +2833,7 @@ t('PPVT (client, Dec 11): no delay-reason dropdown; C/M category locked while a 
   for (const p of ['capacity', 'quality']) {
     const back = { ...sent, [`${p}_plan_decision`]: 'Send back', [`${p}_plan_remark`]: 'too vague' }
     const v = calc({ vendor_ppvt: [back] })
-    assert.equal(v.vendor_ppvt[0][`${p}_step`], 'Sent back: vendor to change the plan', `${p}: status`)
+    assert.equal(v.vendor_ppvt[0][`${p}_step`], 'Plan sent back', `${p}: status`)
     assert.equal(v.plans_sent_back, 1)
     assert.equal(sendBackDue(def, v, { today: '2026-12-09' }), true, `${p}: the form goes to the vendor`)
     // The plan is submitted, but open again for the vendor.
@@ -2841,7 +2841,7 @@ t('PPVT (client, Dec 11): no delay-reason dropdown; C/M category locked while a 
     assert.equal(rule(v)(vp.columns!.find((c) => c.key === `${p}_action_plan`)!.reopenWhen!, v.vendor_ppvt[0]), true)
     const redone: any = (clearChangedDependents(vp, v.vendor_ppvt, [{ ...v.vendor_ppvt[0], [`${p}_action_plan`]: 'Better plan', [`${p}_target_date`]: '2027-01-05' }]) as any[])[0]
     const v2 = calc({ vendor_ppvt: [redone] })
-    assert.equal(v2.vendor_ppvt[0][`${p}_step`], 'Awaiting MSIL review', `${p}: given anew`)
+    assert.equal(v2.vendor_ppvt[0][`${p}_step`], 'Plan awaiting MSIL', `${p}: given anew`)
     assert.equal(v2.vendor_ppvt[0][`${p}_first_target`], p === 'capacity' ? '2026-12-20' : '2026-12-22', 'the original date kept')
     assert.equal(rule(v2)(vp.columns!.find((c) => c.key === `${p}_plan_decision`)!.requiredRule!, v2.vendor_ppvt[0]), true, 'MSIL reviews it again')
     assert.equal(v2.plans_sent_back, 0)
@@ -2895,7 +2895,7 @@ t('PPVT whole flow (client, Dec 11): MSIL\'s decisions final once saved; a sent-
   x = calc(reopenSubmittedCells(def, x))
   assert.equal(editable(x, 0, 'capacity_plan_decision', 'PIC'), false, 'still final after the send-back')
   // The vendor: the status says what to do; the plan is marked; Submit waits for a change.
-  assert.equal(x.vendor_ppvt[0].capacity_step, 'Sent back: vendor to change the plan')
+  assert.equal(x.vendor_ppvt[0].capacity_step, 'Plan sent back')
   assert.equal(marked(x, 0, 'capacity_action_plan', 'Vendor'), true)
   assert.match(issues(x, 'Vendor'), /change the Capacity Action Plan/)
   // The vendor closes quality (with its remarks): no Re-PPVT yet, capacity is still open.
@@ -2904,7 +2904,7 @@ t('PPVT whole flow (client, Dec 11): MSIL\'s decisions final once saved; a sent-
   // A new capacity plan and date: MSIL's review clears and is asked again (marked for the PIC).
   x = edit(x, 0, { capacity_action_plan: 'Action 1 (second shift)' })
   x = edit(x, 0, { capacity_target_date: '2026-12-22' })
-  assert.deepEqual([x.vendor_ppvt[0].capacity_plan_decision, x.vendor_ppvt[0].capacity_step], [undefined, 'Awaiting MSIL review'])
+  assert.deepEqual([x.vendor_ppvt[0].capacity_plan_decision, x.vendor_ppvt[0].capacity_step], [undefined, 'Plan awaiting MSIL'])
   assert.doesNotMatch(issues(x, 'Vendor'), /change the/)
   x = stampSubmittedCells(def, x, 'Vendor')
   assert.equal(marked(x, 0, 'capacity_plan_decision', 'PIC'), true, 'marked for the PIC: review the new plan')
@@ -3555,4 +3555,37 @@ t('The PIC\'s own forms (client, Dec 16): the PIC submits and approves first, th
   const waiting = d.entries.filter((e) => ['pp-1', 'pp-6'].includes(e.activityId) && e.validationState === 'Submitted')
   assert.ok(waiting.some((e) => e.currentStepIndex === 2) && waiting.some((e) => e.currentStepIndex === 3))
   for (const e of waiting) assert.equal(e.history.filter((h) => h.action === 'Approved').length, e.currentStepIndex - 1, e.partNo)
+})
+
+t('Process audit (E2E, Dec 17): an NG audit is not sent on without an observation (the PIC raises them)', async () => {
+  const { validateSave } = await import('../src/engine/saveRules')
+  const pa = act('mpp-5')
+  const e: any = { id: 'e', templateRowId: 'r', activityId: 'mpp-5', partNo: 'P', values: {}, validationState: 'Draft', history: [], currentStepIndex: 0, updatedAt: '', updatedBy: 'PIC' }
+  const v = { applicability_part_wise: 'Y', audit_planned_date: '2026-10-20', audit_actual_date: '2026-10-05', audit_status: 'NG' }
+  const r = validateSave(pa, e, v, undefined, {}, { persona: 'PIC', mandatory: true })
+  assert.ok(r.issues.some((i) => i.field === 'ng_observations' && i.severity === 'block'), JSON.stringify(r.issues))
+  const ok = validateSave(pa, e, { ...v, audit_status: 'OK' }, undefined, {}, { persona: 'PIC', mandatory: true })
+  assert.ok(!ok.issues.some((i) => i.field === 'ng_observations'))
+})
+
+t('One vocabulary for action points (client, Dec 17): Process audit, PPVT, Part inspection, OT and OTOP use the same status words', () => {
+  const WORDS = new Set(['Awaiting action plan', 'Plan sent back', 'Plan awaiting MSIL', 'Plan accepted: vendor to close', 'Due this week', 'Overdue', 'New target date requested', 'New target date given', 'Closure awaiting MSIL', 'Closure awaiting MSIL · plan pending', 'Closure rejected', 'Closed late: reason for delay owed', 'Closed on time', 'Closed late'])
+  const cols: [string, string, string][] = [['mpp-5', 'ng_observations', 'obs_status'], ['pp-11', 'ng_rows', 'pt_status'], ['pp-9', 'non_ot_rows', 'pt_status'], ['mpp-1', 'non_otop_reasons', 'pt_status'], ['sop-15d', 'vendor_ppvt', 'capacity_step'], ['sop-15d', 'vendor_ppvt', 'quality_step'], ['sop-15d', 'msil_ppvt', 'quality_step']]
+  for (const [a, t2, c] of cols) {
+    const col = SEED_ACTIVITIES.find((x) => x.id === a)!.fields.find((f) => f.key === t2)!.columns!.find((x) => x.key === c)!
+    for (const o of col.options ?? []) assert.ok(WORDS.has(o), `${a} ${c}: "${o}" is not one of the shared words`)
+  }
+})
+
+t('Pending with (E2E, Dec 17): a Process audit whose observations are with the vendor is pending with the vendor, not the PIC', async () => {
+  const { pendencyOf } = await import('../src/engine')
+  const pa = act('mpp-5')
+  const part: any = { partNo: 'P', vendorName: 'Minda Industries', vendorCode: 'V1001', section: 'NP1', pic: 'Rahul Verma' }
+  const ctx: any = { picAssignments: [], releases: [{ partNo: 'P', released: true, at: '2026-09-01T00:00:00Z' }], acks: [{ partNo: 'P', status: 'Acknowledged', at: '2026-09-02T00:00:00Z' }], today: '2026-10-15' }
+  const obs = (extra: Record<string, any>) => ({ point_no: 1, observation: 'No poka-yoke', action_plan: 'Sensor', target_date: '2026-10-30', ...extra })
+  const sentBack: any = { id: 'e', templateRowId: 'r', activityId: 'mpp-5', partNo: 'P', validationState: 'Sent back', currentStepIndex: 0, history: [], updatedAt: '', updatedBy: 'PIC',
+    values: { audit_status: 'NG', ng_observations: [obs({ _stage: -1, pic_decision: 'Reject', pic_remark: 'Too general', _note: { by: 'PIC', text: 'Too general' } })] } }
+  assert.equal(pendencyOf({ activity: pa, entry: sentBack, part, status: 'Sent back' }, ctx)?.role, 'Vendor')
+  const waitingPic: any = { ...sentBack, validationState: 'Submitted', values: { audit_status: 'NG', ng_observations: [obs({ _stage: 0 })] } }
+  assert.equal(pendencyOf({ activity: pa, entry: waitingPic, part, status: 'Submitted' }, ctx)?.role, 'PIC')
 })

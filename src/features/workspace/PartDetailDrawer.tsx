@@ -612,6 +612,10 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       return [...missingRequiredCells(f, open, currentPersona, entry?.validationState, rowRuleFor(activity, localValues, extra)), ...same]
     })
     if (!handleSave(true)) return
+    // E2E, Dec 16: the form came back for its rows (e.g. observations of the PIC's audit sent back) and every row is with
+    // MSIL again: it is submitted again (not left "Sent back", with the old send-back banner still up).
+    const after = useQAStore.getState().entries.find((e) => e.id === entryId)
+    if (after?.validationState === 'Sent back' && reviewEntryState(activity, after.values) === 'Submitted') transitionEntryState(entryId, 'Submit', undefined, currentPersona)
     toast(`${activity.name} · ${partNo}: submitted to MSIL.${kept.length ? ` Kept with you until filled: ${kept.join('; ')}.` : ''}`)
     onClose()
   }
@@ -954,6 +958,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   // Client, Dec 16: approvals go in the flow's order — the PIC first, then the SIC, then the DPM. A submitted form is
   // approved (or sent back) only by the role of the step it waits at.
   const atMyStep = currentPersona === 'Admin' || activity.flow.steps[entry?.currentStepIndex ?? 0]?.role === currentPersona
+  // … and once the PIC has passed it on to the SIC / DPM, the PIC's and the vendor's fields are read-only until it comes
+  // back (a send-back): the approvers decide on what the PIC approved (E2E, Dec 17).
+  const pastPicStep = (currentPersona === 'PIC' || currentPersona === 'Vendor') && entry?.validationState === 'Submitted' && ['SIC', 'DPM'].includes(activity.flow.steps[entry?.currentStepIndex ?? 0]?.role ?? '')
   const canSubmit = (entryState === 'Draft' || entryState === 'Sent back') && !isNa && !following
   const isVendorActivity = activity.ownerPersona === 'Vendor' || activity.flow?.steps?.[0]?.role === 'Vendor'
   const isWaitingForVendor = isVendorActivity && canSubmit && currentPersona !== 'Vendor' && currentPersona !== 'Admin' && (!rowReviewActive || (entryState === 'Draft' && decisionInfo.awaiting.length === 0))
@@ -1472,7 +1479,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               fieldErrors={fieldErrors}
               currentPersona={isNa ? '' : currentPersona}
               onFieldChange={handleFieldChangeChecked}
-              following={following}
+              following={following || pastPicStep}
               onFetchField={handleFetchField}
               activity={activity}
               templateRowId={row.id}
@@ -2187,7 +2194,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
           )}
 
           {/* With items to decide, the reviewer's one button above also saves what they typed (no second button). */}
-          {!canVendorEdit && !canPicEnter && !isNa && !following && !(rowReviewActive && decisionInfo.awaiting.length > 0 && currentPersona !== 'Vendor') && ((!rowReviewActive && visibleFields.some((f) => canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)))) ||
+          {!canVendorEdit && !canPicEnter && !isNa && !following && !pastPicStep && !(rowReviewActive && decisionInfo.awaiting.length > 0 && currentPersona !== 'Vendor') && ((!rowReviewActive && visibleFields.some((f) => canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)))) ||
             // The reviewer's own columns of the filler's table (e.g. the PIC's side of a Vendor | PIC split).
             (currentPersona !== 'Vendor' && visibleFields.some((f) => f.type === 'table' && !f.rowReview && !conditionalState[f.key]?.readOnly && (f.columns ?? []).some((c) => c.enteredBy === currentPersona))) || fillAfterAcceptOpen(activity, localValues, currentPersona) || (rowReviewActive && entryCellsOpen(activity, localValues, currentPersona, entry?.validationState)) || (rowReviewActive && visibleFields.some((f) => f.type !== 'table' && canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key))))) && (
             <div>

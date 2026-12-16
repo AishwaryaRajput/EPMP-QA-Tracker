@@ -155,7 +155,7 @@ export const NEEDS_PLAN_ROW = OR(blank(F('carried')), eq(F('vendor_judgment'), K
  * Live closure (client, Nov 26): each carried point is judged against its own timeline and closed on its own — the
  * vendor sends it to MSIL as soon as it is done (RowReview.sendEachRow); its status shows where it stands.
  */
-export const POINT_STATUSES = ['Due', 'Due this week', 'Overdue', 'Awaiting MSIL', 'Not closed', 'Closed on time', 'Closed late']
+export const POINT_STATUSES = ['Plan accepted: vendor to close', 'Due this week', 'Overdue', 'Closure awaiting MSIL', 'Closure rejected', 'Closed on time', 'Closed late']
 const VENDOR_CLOSED = eq(F('vendor_judgment'), K('Closed'))
 const CLOSED_LATE = AND(VENDOR_CLOSED, filled(F('closed_on')), filled(F('pt_due')), gt(F('closed_on'), F('pt_due')))
 /** The point's status chip (RowStatus): closed on time / late against its original timeline, else where it stands. */
@@ -163,11 +163,11 @@ const pointStatusCalc: CalcSpec = {
   rules: [
     { when: AND(CARRIED_ROW, POINT_CLOSED, OR(blank(F('pt_first_due')), blank(F('closed_on')), le(F('closed_on'), F('pt_first_due')))), value: val('Closed on time') },
     { when: AND(CARRIED_ROW, POINT_CLOSED), value: val('Closed late') },
-    { when: AND(CARRIED_ROW, OR(eq(F('pic_judgment'), K('Reject')), eq(F('vendor_judgment'), K('Not closed')))), value: val('Not closed') },
-    { when: AND(CARRIED_ROW, VENDOR_CLOSED, ge(F('_stage'), K(0))), value: val('Awaiting MSIL') },
+    { when: AND(CARRIED_ROW, OR(eq(F('pic_judgment'), K('Reject')), eq(F('vendor_judgment'), K('Not closed')))), value: val('Closure rejected') },
+    { when: AND(CARRIED_ROW, VENDOR_CLOSED, ge(F('_stage'), K(0))), value: val('Closure awaiting MSIL') },
     { when: AND(CARRIED_ROW, filled(F('pt_due')), gt(TODAY, F('pt_due'))), value: val('Overdue') },
     { when: AND(CARRIED_ROW, filled(F('pt_due')), le(F('pt_due'), OFFSET(TODAY, 7))), value: val('Due this week') },
-    { when: CARRIED_ROW, value: val('Due') }
+    { when: CARRIED_ROW, value: val('Plan accepted: vendor to close') }
   ],
   else: val('')
 }
@@ -176,7 +176,7 @@ export const liveCopy = (plan: string) => [{ to: 'pt_first_due', from: ['pt_firs
 /** The point table's status column, coloured and counted (round header, My Work). */
 export const POINT_ROW_STATUS = {
   column: 'pt_status',
-  tones: { Due: 'neutral', 'Due this week': 'warning', Overdue: 'danger', 'Awaiting MSIL': 'accent', 'Not closed': 'warning', 'Closed on time': 'success', 'Closed late': 'danger' } as Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>,
+  tones: { 'Plan accepted: vendor to close': 'neutral', 'Due this week': 'warning', Overdue: 'danger', 'Closure awaiting MSIL': 'accent', 'Closure rejected': 'warning', 'Closed on time': 'success', 'Closed late': 'danger' } as Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>,
   onTime: 'Closed on time',
   late: 'Closed late'
 }
@@ -248,25 +248,25 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   /** MSIL has decided the closure (Closed or Open): its cells stay as they were submitted. */
   const CLOSURE_DECIDED = filled(F('pic_judgment'))
   const CLOSURE_OWED = AND(CARRIED_ROW, blank(F('vendor_judgment')), ne(F(o.overdueKey), K('Yes')), filled(F('pt_due')), le(F('pt_due'), TODAY))
-  const STATUSES = ['Vendor closed', 'Vendor closed · plan pending', 'Closure rejected', 'Timeline revised', 'Revision requested', 'Overdue', 'Due this week', 'Due', 'Closed on time', 'Closed late']
+  const STATUSES = ['Closure awaiting MSIL', 'Closure awaiting MSIL · plan pending', 'Closure rejected', 'New target date given', 'New target date requested', 'Overdue', 'Due this week', 'Plan accepted: vendor to close', 'Closed on time', 'Closed late']
   const statusCalc: CalcSpec = {
     rules: [
       { when: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Accept')), OR(blank(F('pt_first_due')), blank(F('closed_on')), le(F('closed_on'), F('pt_first_due')))), value: val('Closed on time') },
       { when: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Accept'))), value: val('Closed late') },
       { when: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))), value: val('Closure rejected') },
-      { when: AND(CARRIED_ROW, VENDOR_CLOSED, ne(F('plan_ok'), K('Accept'))), value: val('Vendor closed · plan pending') },
-      { when: AND(CARRIED_ROW, VENDOR_CLOSED), value: val('Vendor closed') },
-      { when: AND(REVISING, eq(F('pic_decision'), K('Accept'))), value: val('Timeline revised') },
-      { when: REVISING, value: val('Revision requested') },
+      { when: AND(CARRIED_ROW, VENDOR_CLOSED, ne(F('plan_ok'), K('Accept'))), value: val('Closure awaiting MSIL · plan pending') },
+      { when: AND(CARRIED_ROW, VENDOR_CLOSED), value: val('Closure awaiting MSIL') },
+      { when: AND(REVISING, eq(F('pic_decision'), K('Accept'))), value: val('New target date given') },
+      { when: REVISING, value: val('New target date requested') },
       { when: OVERDUE, value: val('Overdue') },
       { when: AND(CARRIED_ROW, filled(F('pt_due')), le(F('pt_due'), OFFSET(TODAY, 7))), value: val('Due this week') },
-      { when: CARRIED_ROW, value: val('Due') }
+      { when: CARRIED_ROW, value: val('Plan accepted: vendor to close') }
     ],
     else: val('')
   }
   const ROW_STATUS = {
     column: 'pt_status',
-    tones: { 'Vendor closed': 'accent', 'Vendor closed · plan pending': 'warning', 'Closure rejected': 'danger', 'Timeline revised': 'accent', 'Revision requested': 'warning', Overdue: 'danger', 'Due this week': 'warning', Due: 'neutral', 'Closed on time': 'success', 'Closed late': 'danger' } as Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>,
+    tones: { 'Closure awaiting MSIL': 'accent', 'Closure awaiting MSIL · plan pending': 'warning', 'Closure rejected': 'danger', 'New target date given': 'accent', 'New target date requested': 'warning', Overdue: 'danger', 'Due this week': 'warning', 'Plan accepted: vendor to close': 'neutral', 'Closed on time': 'success', 'Closed late': 'danger' } as Record<string, 'neutral' | 'accent' | 'success' | 'warning' | 'danger'>,
     onTime: 'Closed on time',
     late: 'Closed late'
   }
@@ -344,7 +344,7 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
       key: 'overdue_reason', label: 'Reason', type: 'dropdown', optionsFrom: 'delay-reasons', enteredBy: 'Vendor', showRule: asked, requiredRule: asked,
       tags: [
         { when: AND(REVISING, OVERDUE), label: 'Timeline passed', tone: 'warning' },
-        { when: AND(REVISING, OR(blank(F('pt_due')), le(TODAY, F('pt_due')))), label: 'Timeline revised', tone: 'accent' },
+        { when: AND(REVISING, OR(blank(F('pt_due')), le(TODAY, F('pt_due')))), label: 'New target date given', tone: 'accent' },
         ...(also ? [{ when: also.when, label: also.tag, tone: 'danger' as const }] : [])
       ]
     }]

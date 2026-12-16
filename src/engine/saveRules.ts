@@ -105,7 +105,10 @@ export function validateSave(
       if (f.requiredOnSubmit ? opts.draft : opts.submitRequiredOnly) continue
       const st = states[f.key]
       if (!st?.visible || !st.mandatory) continue
-      if (!canEditField(f, opts.persona, entry, st, inGroup.has(f.key))) continue
+      // A table whose rows this role raises (FieldDefinition.addRowsBy, e.g. the PIC's NG observations) is required of it
+      // too: an NG audit sent on with no observation left nothing to move it on (E2E, Dec 17).
+      const raises = f.type === 'table' && !!opts.persona && (f.addRowsBy ?? []).includes(opts.persona as never)
+      if (!raises && !canEditField(f, opts.persona, entry, st, inGroup.has(f.key))) continue
       const m = fieldMissing(f, values[f.key], opts.persona)
       if (m) issues.push({ field: f.key, message: m, severity: 'block' })
     }

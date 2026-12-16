@@ -68,7 +68,7 @@ export function otopShowcaseCases(def: ActivityDefinition, part: PartRecord | un
     { title: '4 · Started after the planned end: delay reason owed', values: { ...onPlan, otop_planned_start_date: d(-30), otop_planned_end_date: d(-20), otop_actual_start_date: d(-18), otop_start_delay_reason: [{}] }, state: 'Draft', next: 'Vendor gives the delay reason and remark, then submits.' },
     { title: '5 · Non-OTOP: plan beyond MRD, reason to give', values: { ...beyond, otop_check: [{}] }, state: 'Draft', next: 'Vendor adds the Non-OTOP reason with its action plan and revised OTOP date, then submits.' },
     { title: '6 · Plan sent: round 2 open', values: sent, state: 'Submitted', next: 'PIC accepts or sends back the action plan; the vendor can already close the point in round 2.' },
-    { title: '7 · Vendor closed · plan pending', values: closedPlanPending, state: 'Submitted', next: 'PIC decides the action plan first (round 1), then the closure (round 2).' },
+    { title: '7 · Closure awaiting MSIL · plan pending', values: closedPlanPending, state: 'Submitted', next: 'PIC decides the action plan first (round 1), then the closure (round 2).' },
     { title: '8 · Plan accepted: closure to decide', values: planAccepted, state: 'Submitted', next: 'PIC accepts the closure (point closed) or rejects it.' },
     { title: '9 · Closed: round 2 actual end set by the system', values: closureAccepted, state: 'Submitted', next: 'PIC sees the OTOP actual end filled from "Closed on" and closes the case.' },
     { title: '10 · Action plan sent back by MSIL', values: planRejected, state: 'Sent back', sentBack: 'Plan too general: give the die correction steps and the trial date.', next: 'Vendor revises the plan and date and sends it again (the point stays in round 1).' },
@@ -78,7 +78,7 @@ export function otopShowcaseCases(def: ActivityDefinition, part: PartRecord | un
     ...[1, 2, 3].map((n) => ({ title: `Try ${n} · New: plan to give`, values: {}, state: 'None' as const, next: 'Vendor: any path (on plan, late, or plan beyond MRD with reasons).' })),
     ...[1, 2, 3].map((n) => ({ title: `Try ${n} · Non-OTOP reason ready to send`, values: { ...beyond, otop_check: [{}], non_otop_reasons: [point()] }, state: 'Draft' as const, next: 'Vendor submits (or changes the plan and revised date first); round 2 opens.' })),
     ...[1, 2, 3].map((n) => ({ title: `Try ${n} · Round 2 open`, values: sent, state: 'Submitted' as const, next: 'Vendor: close the point, or wait. PIC: accept or send back the plan.' })),
-    ...[1, 2, 3].map((n) => ({ title: `Try ${n} · Vendor closed · plan pending`, values: closedPlanPending, state: 'Submitted' as const, next: 'PIC: accept or reject the plan, then the closure.' }))
+    ...[1, 2, 3].map((n) => ({ title: `Try ${n} · Closure awaiting MSIL · plan pending`, values: closedPlanPending, state: 'Submitted' as const, next: 'PIC: accept or reject the plan, then the closure.' }))
   ]
 }
 
@@ -134,7 +134,7 @@ export function inspectionShowcaseCases(def: ActivityDefinition, part: PartRecor
     { title: '2 · First inspection OK', values: first('OK'), state: 'Submitted', next: 'PIC confirms OK: the case closes, approve.' },
     { title: '3 · First inspection NG: points to give', values: { ...ng, ng_rows: [{ round: 1, point_no: 1, raised_by: 'Vendor', cat: 'Dimension', obs: 'Mounting hole pitch 0.4 mm out of tolerance (2 of 5 samples).' }] }, state: 'Draft', next: 'Vendor gives the action plan and correction timeline, then submits.' },
     { title: '4 · Plan sent: re-inspection 1 open', values: sent, state: 'Submitted', next: 'PIC accepts or sends back the plan; the vendor can already close the point in round 2.' },
-    { title: '5 · Vendor closed · plan pending', values: closedPlanPending, state: 'Submitted', next: 'PIC decides the plan first (round 1), then the closure (round 2).' },
+    { title: '5 · Closure awaiting MSIL · plan pending', values: closedPlanPending, state: 'Submitted', next: 'PIC decides the plan first (round 1), then the closure (round 2).' },
     { title: '6 · Plan accepted: closure to decide', values: planAccepted, state: 'Submitted', next: 'PIC accepts the closure (point closed) or rejects it.' },
     { title: '7 · All points closed: inspection OK', values: closureAccepted, state: 'Submitted', next: 'PIC sees OK (every point closed; re-inspection date set by the system; evidence optional) and approves.' },
     { title: '8 · Closed with evidence uploaded (optional)', values: withEvidence, state: 'Submitted', next: 'PIC sees OK and approves.' },
@@ -144,6 +144,6 @@ export function inspectionShowcaseCases(def: ActivityDefinition, part: PartRecor
     { title: '12 · Point raised by MSIL: plan owed', values: picPoint, state: 'Sent back', sentBack: 'NG point raised by MSIL: give its action plan and correction timeline.', next: 'Vendor gives the plan and timeline for the PIC\'s point.' },
     ...[1, 2].map((n) => ({ title: `Try ${n} · New: inspection to give`, values: {}, state: 'None' as const, next: 'Vendor: any path.' })),
     ...[1, 2].map((n) => ({ title: `Try ${n} · Re-inspection 1 open`, values: sent, state: 'Submitted' as const, next: 'Vendor: close the point, or wait. PIC: accept or send back the plan.' })),
-    ...[1, 2].map((n) => ({ title: `Try ${n} · Vendor closed · plan pending`, values: closedPlanPending, state: 'Submitted' as const, next: 'PIC: accept or reject the plan, then the closure.' }))
+    ...[1, 2].map((n) => ({ title: `Try ${n} · Closure awaiting MSIL · plan pending`, values: closedPlanPending, state: 'Submitted' as const, next: 'PIC: accept or reject the plan, then the closure.' }))
   ]
 }
