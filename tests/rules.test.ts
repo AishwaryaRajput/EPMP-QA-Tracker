@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 220)
+  assert.equal(STORE_VERSION, 221)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3614,4 +3614,21 @@ t('Hints (E2E, Dec 16): a point waiting for something else (e.g. a closure sent 
   const values = { non_otop_reasons: [src, copy] }
   const pic = pendencyOf(def, { values, validationState: 'Submitted' } as any, values, part, {}, { roles: ['Vendor', 'PIC'] }).find((l) => l.role === 'PIC')!.items.map((i) => i.text)
   assert.ok(!pic.some((t) => /to update|to fill/.test(t)), JSON.stringify(pic))
+})
+t('Progress Status (client, Dec 17): every activity has its own work stages, none of them the part handshake', async () => {
+  const { rowRuleFor } = await import('../src/engine')
+  for (const a of SEED_ACTIVITIES) {
+    const steps = a.progressSteps ?? []
+    assert.ok(steps.length >= 2, `${a.id}: stages`)
+    assert.ok(!steps.some((st) => /release|acknowledge/i.test(st.label)), `${a.id}: no handshake`)
+    const done = (v: Record<string, any>) => steps.map((st) => rowRuleFor(a, v, {} as any)(st.doneWhen, {}))
+    assert.equal(done({ _state: 'Draft', _step: 0 })[0], false, `${a.id}: nothing done on a new form`)
+    assert.equal(done({ _state: 'Approved', _step: a.flow.steps.length - 1 }).at(-1), true, `${a.id}: the last stage done when closed`)
+  }
+  // Part inspection: Applicability, then the first inspection, then the NG points.
+  const pi = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const at = (v: Record<string, any>) => pi.progressSteps!.findIndex((st) => !rowRuleFor(pi, v, {} as any)(st.doneWhen, {}))
+  assert.equal(at({ _state: 'Draft' }), 0)
+  assert.equal(at({ _state: 'Draft', inspection_applicability: 'Yes' }), 1)
+  assert.equal(at({ _state: 'Submitted', inspection_applicability: 'Yes', first_inspection: [{ vendor_status: 'OK', msil_status: 'NG' }] }), 2)
 })

@@ -1066,6 +1066,12 @@ export interface ActivityDefinition {
   approveHint?: string
   /** The label of the reviewer's Approve button (e.g. "Close activity"). Default "Approve". */
   approveLabel?: string
+  /**
+   * Client, Dec 17: the activity's own work stages, shown as its Progress Status (e.g. Part inspection: Applicability ›
+   * First inspection › Correcting NG points; "Closed" is added, done when the activity is closed). A stage is done when
+   * its condition holds on the form's values; the first one not done is the current one.
+   */
+  progressSteps?: { label: string; doneWhen: ConditionNode }[]
   /** Saved Live-preview test cases; re-run in the Builder with one click. */
   testScenarios?: TestScenario[]
   flow: ApprovalFlow

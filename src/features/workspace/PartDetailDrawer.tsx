@@ -28,7 +28,6 @@ import {
   enteredDates,
   getPicOn,
   taskOf,
-  flowTasks,
   actionRyg,
   calculateRYG,
   isNotApplicable,
@@ -1131,17 +1130,22 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   const statusNow = statusModel({ pending: pendency, role: currentPersona, history: historyFor(entry?.history ?? [], currentPersona), closed: entryState === 'Approved', notApplicable: isNa })
   const statusSteps: StatusStep[] = (() => {
     if (isNa || !part) return []
-    const stepField = visibleFields.find((f) => (f.workspaceSteps ?? []).length > 0)
-    if (stepField) {
-      const rule = rowRuleFor(activity, calculatedValues, extra)
-      const list = stepField.workspaceSteps!
-      const at = list.findIndex((s) => !rule(s.doneWhen, {}))
-      return list.map((s, i) => ({ label: s.label, state: at < 0 || i < at ? 'done' : i === at ? 'current' : 'pending' }))
-    }
-    const tasks = flowTasks({ activity, entry, part, status: entry ? entry.validationState : 'NotStarted', notApplicable: isNa, dates }, { releases: partReleases, acks: partAcks })
-    if (!tasks.length) return []
+    // Client, Dec 17: the Progress Status is the activity's own work stages (ActivityDefinition.progressSteps, set in the
+    // Activity Builder; else a table's workspaceSteps; else the form's sections; else its approval flow) — never the
+    // part handshake (PIC Release / Vendor Acknowledge). "Closed" is added, done when the activity is closed.
     const closed = entryState === 'Approved'
-    return [...tasks.map((t): StatusStep => ({ label: t.label, state: t.state === 'done' || t.state === 'current' ? t.state : 'pending' })), { label: 'Closed', state: closed ? 'done' : 'pending' }]
+    const ctxValues = { ...calculatedValues, _state: entryState, _step: entry?.currentStepIndex ?? 0 }
+    const rule = rowRuleFor(activity, ctxValues, extra)
+    const flowSteps = activity.flow.steps
+    const sections = [...new Set(formFields.filter((f) => f.section && f.enteredBy !== 'System').map((f) => f.section!))]
+    const list: { label: string; done: boolean }[] =
+      activity.progressSteps?.length ? activity.progressSteps.map((st) => ({ label: st.label, done: rule(st.doneWhen, {}) }))
+      : formFields.find((f) => f.workspaceSteps?.length) ? formFields.find((f) => f.workspaceSteps?.length)!.workspaceSteps!.filter((st) => st.label !== 'Closed').map((st) => ({ label: st.label, done: rule(st.doneWhen, {}) }))
+      : sections.length > 1 ? sections.map((sec) => ({ label: sec.replace(/^\d+\s*·\s*/, ''), done: closed || formFields.some((f) => f.section === sec && f.enteredBy !== 'System' && ![undefined, null, ''].includes(calculatedValues[f.key]) && !(Array.isArray(calculatedValues[f.key]) && !calculatedValues[f.key].length)) }))
+      : flowSteps.map((st, k) => ({ label: k === 0 ? `${st.role} entry` : `${st.role} approval`, done: closed || (entryState === 'Submitted' && (entry?.currentStepIndex ?? 0) > k) }))
+    const steps = [...list, { label: 'Closed', done: closed }]
+    const at = closed ? steps.length : steps.findIndex((x) => !x.done)
+    return steps.map((x, i) => ({ label: x.label, state: at < 0 || i < at ? 'done' : i === at ? 'current' : 'pending' }))
   })()
   // Client, Dec 16: a finish-to-start predecessor of the same part running late, and the form's RYG (every logic that
   // applies, worst wins), from the values on screen.

@@ -1,3 +1,4 @@
+import { PROGRESS_STEPS } from './progressSteps'
 import { makeTemplateRowId, makeTimelineRowId } from '../domain'
 import { MILESTONE_SUBTYPES, SUBTYPE_LABEL, subTypeMrdKey } from '../domain/timelineCatalog'
 import { deriveMilestones } from '../domain/wbsTree'
@@ -223,6 +224,8 @@ export const SEED_PROJECTS: Project[] = BASE_MODELS.map((m, i) => ({
 /** Seed activity definitions: the 14 configured activities (see ./ppActivities), linked to the seed archetype. */
 export const SEED_ACTIVITIES: ActivityDefinition[] = CONFIGURED.map((a) => ({
   ...a,
+  // Client, Dec 17: the activity's own work stages as its Progress Status.
+  ...(PROGRESS_STEPS[a.id] && !a.progressSteps ? { progressSteps: PROGRESS_STEPS[a.id] } : {}),
   archetypeId: SEED_ARCHETYPE_ID,
   wbsObjectId: SEED_ARCHETYPES[0].wbs.find((o) => o.activityId === a.id)!.id,
   defaultMilestoneId: ACTIVITY_MILESTONE[a.id] ?? 'PP',

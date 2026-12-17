@@ -354,6 +354,7 @@ const activity: Spec<ActivityDefinition> = {
   approveWhen: cond('Approve / close offered only when'),
   approveHint: tx('Told to the approver until then'),
   approveLabel: tx('Approve button wording (e.g. "Close activity")'),
+  progressSteps: objs('workspaceStep', 'Progress Status: the activity\'s work stages ("Closed" is added)'),
   sendBackWhen: obj('sendBackWhen', 'A submitted form goes back to the vendor when'),
   lockWhen: cond('The whole form is read-only when'),
   deviation: obj('deviation', 'E-Doc deviation'),
