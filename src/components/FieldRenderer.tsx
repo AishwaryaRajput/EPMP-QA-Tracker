@@ -491,7 +491,9 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                       const editable = colEditable(c) && !(field.lockEarlierRows && i < rows.length - 1 && !earlierRowOpen(field, r, rowRule) && !c.openInEarlierRows) && !cellLocked && !(cellSubmitted(field, c.key, r, i, rows.length, entryState) && !(c.reopenWhen && rowRule?.(c.reopenWhen, r)))
                       const blankCell = r[c.key] === undefined || r[c.key] === null || r[c.key] === ''
                       if (cellLocked && c.lockMessage && blankCell && colEditable(c)) {
-                        return <td key={c.key} className="px-2 py-1"><span className="text-[11px] italic text-amber-700" data-testid="cell-lock-note">{c.lockMessage}</span></td>
+                        // Client, Dec 17: a short "Not yet" with the reason on hover — the full sentence in a narrow cell made the
+                        // whole row hundreds of pixels tall.
+                        return <td key={c.key} className="px-2 py-1"><span className="cursor-help whitespace-nowrap text-[11px] italic text-amber-700" title={c.lockMessage} data-testid="cell-lock-note">Not yet ⓘ</span></td>
                       }
                       // Waiting for the person viewing: a required cell still blank (client, Dec 8); also, as in the form layout
                       // (client, Dec 17: PPVT as a table), a filled cell theirs to change (TableColumn.needsYouWhen, e.g. a plan MSIL
