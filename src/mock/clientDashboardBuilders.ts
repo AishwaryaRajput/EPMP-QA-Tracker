@@ -26,21 +26,23 @@ const partInspection: PageBuilder = (p, inst, get) => {
   const v = inst.entry?.values ?? {}
   const first = rows(v.first_inspection)[0] ?? {}
   const points = rows(v.ng_rows)
-  const mrdDays = (get('MODEL_MRD') ?? {})[p.model]
   p.iApp = !inst.notApplicable && v.inspection_applicability !== 'No' && v.inspection_applicability !== 'N'
-  const firstDone = !blank(first.msil_status) || !blank(first.vendor_status)
-  p.idone = p.iApp && firstDone
-  p.planned = daysFromToday(first.target_date ?? v.inspection_target_date ?? endOf(inst))
-  p.deadline = daysFromToday(endOf(inst)) ?? (typeof mrdDays === 'number' ? mrdDays : null)
-  p.actual = daysFromToday(first.msil_date ?? first.vendor_date)
-  const result = String(v.inspection_status ?? first.msil_status ?? first.vendor_status ?? '')
+  // Client, Dec 17: an inspection is done once MSIL (the PIC) has given its result; the vendor's alone leaves it pending.
+  p.idone = p.iApp && !blank(first.msil_status)
+  p.planned = daysFromToday(first.target_date ?? endOf(inst))
+  // Client, Dec 17: "delayed beyond MRD" is against the model's MRD of the page's trial (PP / MPP / Pilot-SOP).
+  const mrdDays = (get('MODEL_MRD') ?? {})[p.model]
+  p.deadline = typeof mrdDays === 'number' ? mrdDays : null
+  p.actual = p.idone ? daysFromToday(first.msil_date) : null
+  // The PIC's latest result (NG while a correction is open, OK once closed OK), else its first-inspection result.
+  const result = String(v.inspection_status ?? first.msil_status ?? '')
   p.res = p.idone ? (result === 'OK' || result === 'NG' ? result : null) : null
-  p.first = p.idone && (first.msil_status ?? first.vendor_status) === 'OK'
+  p.first = p.idone && first.msil_status === 'OK'
   const firstNg = points[0]
-  p.reason = firstNg ? NG_REASON[String(firstNg.cat ?? '')] ?? (firstNg.cat ? 'Dimension' : null) : null
+  p.reason = p.idone && !p.first && firstNg ? NG_REASON[String(firstNg.cat ?? '')] ?? 'Dimension' : null
   const dev = v.deviation_raised === 'Yes'
   p.route = p.idone && !p.first ? (dev ? 'Deviation' : 'Correction') : null
-  p.dev = dev ? (v.deviation_approval_status === 'Approved' ? 'Received' : 'Pending') : null
+  p.dev = p.route === 'Deviation' ? (v.deviation_approval_status === 'Approved' ? 'Received' : 'Pending') : null
   const open = points.filter((r) => !/^Closed/.test(String(r.pt_status ?? ''))).at(-1)
   p.concern = p.res === 'NG' && open ? String(open.obs ?? open.cat ?? '') : null
   p.action = p.res === 'NG' && open ? String(open.plan ?? '') || null : null

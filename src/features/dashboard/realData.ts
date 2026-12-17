@@ -89,4 +89,8 @@ export function realDataFor(state: QAStoreState, file: string, stage: 'base' | '
     for (const p of parts) if (!(p.model in mrd)) mrd[p.model] = daysFromToday(getMilestoneMrd(state.models.find((x) => x.name === p.model), trial)) ?? 0
   }
   for (const p of parts) { const inst = byId.get(p.id); if (inst) build(p, inst, get) }
+  // Client, Dec 17: Part Category and Part Timestamp are not in the tracker yet: their filters stay on the page but
+  // filter nothing (the page's own "inert" filters, like Model Variant and Fuel Type).
+  const inert = get('FINERT')
+  if (inert && typeof inert.add === 'function') { inert.add('category'); inert.add('ptime') } // (a Set from the page's window)
 }
