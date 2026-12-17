@@ -1,0 +1,83 @@
+/**
+ * Client, Dec 17: the Dashboards section is MSIL's dashboard set (public/client-dashboards, copied from their repo by
+ * scripts/sync-client-dashboards.mjs) in their own menu — Summary, PP Trial, MPP, Pilot/SOP. A page opens beside the
+ * menu without its own side menu and top bar (epmp-embed.css). Where the tracker has the page's activity configured,
+ * the page shows the tracker's real data (window.EPMP_DASHBOARDS.realData); the others show their sample data.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { CLIENT_DASHBOARD_MENU, type ClientDashboardPage } from '../../mock/clientDashboardMap'
+import { realDataFor, liveActivityIds } from './realData'
+import { useQAStore } from '../../store/qaStore'
+
+const ALL = CLIENT_DASHBOARD_MENU.flatMap((g) => g.pages)
+const DEFAULT = ALL[0].file
+
+declare global {
+  interface Window { EPMP_DASHBOARDS?: { opened: (file: string) => void; realData?: (file: string, parts: unknown[], ctx: unknown, win: Window) => void } }
+}
+
+export function ClientDashboardsPage() {
+  const [params, setParams] = useSearchParams()
+  const file = ALL.some((p) => p.file === params.get('page')) ? params.get('page')! : DEFAULT
+  const page = ALL.find((p) => p.file === file)!
+  const [open, setOpen] = useState<Record<string, boolean>>(() => Object.fromEntries(CLIENT_DASHBOARD_MENU.map((g) => [g.group, g.pages.some((p) => p.file === file) || g.group === 'Summary Dashboards'])))
+  // What the frame loads: set by the menu (and the address); a link inside a dashboard moves the menu only, so the page
+  // is not loaded twice.
+  const [frameFile, setFrameFile] = useState(file)
+  const frameMoved = useRef<string | null>(null)
+  useEffect(() => {
+    if (frameMoved.current === file) { frameMoved.current = null; return }
+    setFrameFile(file)
+  }, [file])
+  // The open page's group stays unfolded (also when it is opened from the address or a link inside a dashboard).
+  useEffect(() => {
+    const g = CLIENT_DASHBOARD_MENU.find((x) => x.pages.some((p) => p.file === file))?.group
+    if (g) setOpen((o) => (o[g] ? o : { ...o, [g]: true }))
+  }, [file])
+  const frame = useRef<HTMLIFrameElement>(null)
+  const state = useQAStore()
+  const live = useMemo(() => liveActivityIds(state), [state])
+
+  // The page's hook (epmp-embed.js) finds this: which page is open (links between dashboards keep the menu in step),
+  // and the tracker's real data for configured activities.
+  useEffect(() => {
+    window.EPMP_DASHBOARDS = {
+      opened: (f) => { if (f && f !== file && ALL.some((p) => p.file === f)) { frameMoved.current = f; setParams({ page: f }, { replace: true }) } },
+      realData: (f, parts, ctx) => realDataFor(useQAStore.getState(), f, parts, ctx)
+    }
+    return () => { delete window.EPMP_DASHBOARDS }
+  }, [file, setParams])
+
+  const choose = (p: ClientDashboardPage) => setParams({ page: p.file })
+  const src = `${import.meta.env.BASE_URL}client-dashboards/${frameFile}`
+  const isLive = (p: ClientDashboardPage) => !p.activity || live.has(p.activity)
+
+  return (
+    <div className="flex h-[calc(100vh-96px)] min-h-[560px] gap-3" data-testid="client-dashboards">
+      <aside className="epmp-card flex w-[260px] shrink-0 flex-col overflow-y-auto p-2" aria-label="Dashboards">
+        <p className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Dashboards</p>
+        {CLIENT_DASHBOARD_MENU.map((g) => (
+          <div key={g.group} className="mb-1">
+            <button type="button" onClick={() => setOpen((o) => ({ ...o, [g.group]: !o[g.group] }))} aria-expanded={!!open[g.group]}
+              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[13px] font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface)]">
+              {g.group}<span className="text-[var(--color-muted)]">{open[g.group] ? '▾' : '▸'}</span>
+            </button>
+            {open[g.group] && g.pages.map((p) => (
+              <button key={p.file} type="button" onClick={() => choose(p)} aria-current={p.file === file ? 'page' : undefined}
+                className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] ${p.file === file ? 'bg-[var(--color-primary)] font-semibold text-white' : 'text-[var(--color-text)] hover:bg-[var(--color-surface)]'}`}>
+                <span className={`w-9 shrink-0 text-[10.5px] font-bold ${p.file === file ? 'text-white/80' : 'text-[var(--color-muted)]'}`}>{p.code}</span>
+                <span className="min-w-0 flex-1">{p.label}</span>
+                {p.activity && <span title={isLive(p) ? 'Shows this tracker\'s data' : 'Sample data until the activity is configured'} className={`h-2 w-2 shrink-0 rounded-full ${isLive(p) ? 'bg-emerald-500' : 'bg-slate-300'}`} />}
+              </button>
+            ))}
+          </div>
+        ))}
+        <p className="mt-auto px-2 pb-12 pt-2 text-[11px] leading-4 text-[var(--color-muted)]"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />this tracker's data · others: sample data until their activity is configured</p>
+      </aside>
+      <section className="epmp-card min-w-0 flex-1 overflow-hidden p-0">
+        <iframe ref={frame} key={frameFile} src={src} title={page.label} className="h-full w-full border-0" data-testid="client-dashboard-frame" />
+      </section>
+    </div>
+  )
+}

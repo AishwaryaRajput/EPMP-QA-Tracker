@@ -34,7 +34,7 @@ const VendorPlanningPage = page(() => import('./features/vendorplanning/VendorPl
 const UsageReportPage = page(() => import('./features/usage/UsageReportPage'), 'UsageReportPage')
 const DataEntryLandingPage = page(() => import('./features/dataentry/DataEntryLandingPage'), 'DataEntryLandingPage')
 const MyWorkGridPage = page(() => import('./features/mywork/MyWorkGridPage'), 'MyWorkGridPage')
-const DashboardsPage = page(() => import('./features/dashboard/DashboardsPage'), 'DashboardsPage')
+const DashboardsPage = page(() => import('./features/dashboard/ClientDashboardsPage'), 'ClientDashboardsPage')
 function NotFound() {
   return (
     <div className="flex flex-col items-center justify-center py-24 text-[var(--color-muted)]">

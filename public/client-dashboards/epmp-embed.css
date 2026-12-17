@@ -1,0 +1,5 @@
+/* Inside the tracker (html.epmp-embed): the tracker's own menu and header frame the page, so the dashboard's side menu
+   and top bar are hidden and its content takes the full width. Opened on its own, the page is unchanged. */
+html.epmp-embed .app { grid-template-columns: minmax(0, 1fr) !important; }
+html.epmp-embed .app > nav.nav, html.epmp-embed .main > header.top { display: none !important; }
+html.epmp-embed body { background-attachment: scroll; }
