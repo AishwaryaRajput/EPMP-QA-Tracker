@@ -29,9 +29,16 @@ for (const f of readdirSync(src)) {
     html = html.replace(/<head([^>]*)>/i, (m) => `${m}\n${HOOK}`)
     // The page's parts: built by the page (sample data), then — where the tracker has this activity configured —
     // replaced by the tracker's own parts just before the page first draws (EPMP_REAL in epmp-embed.js).
+    // Two points: 'base' right after the page builds its shared part list (part, model, department, PIC, vendor…) —
+    // before anything is worked out from it — and 'page' just before it first draws, after the page has filled its own
+    // fields (e.g. inspection results), which the tracker's then replace. The getter reads the page's own lists.
+    const hook = (stage) => `if(window.EPMP_REAL)try{window.EPMP_REAL("${stage}",PARTS,function(n){try{return eval(n)}catch(e){return undefined}})}catch(e){console.warn("EPMP real data:",e)}`
     const before = html
-    html = html.replace(/^boot\(\);$/m, 'if(window.EPMP_REAL)try{window.EPMP_REAL(PARTS,{MODELS,DEPTS,DLIST,TODAY:typeof TODAY!=="undefined"?TODAY:0,PAGE:typeof PAGE!=="undefined"?PAGE:null})}catch(e){console.warn("EPMP real data:",e)}\nboot();')
-    if (html === before) console.warn(`no boot() hook in ${f}`)
+    html = html.replace('p.pcat=PCATS[h%5];p.ptime=PTIMES[Math.floor(h/5)%3]});', (m) => `${m}\n${hook('base')}`)
+    if (html === before) console.warn(`no base hook in ${f}`)
+    const mid = html
+    html = html.replace(/^boot\(\);$/m, `${hook('page')}\nboot();`)
+    if (html === mid) console.warn(`no boot() hook in ${f}`)
     writeFileSync(join(out, f), html)
     n++
   }

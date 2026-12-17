@@ -1714,6 +1714,7 @@ const PCATS=["A","AR","A/AR","F","G"];
 // Part Timestamp (3 Nov): PP-, PP+, MPP+. Sample value per part (same hash), logic to be defined by MSIL.
 const PTIMES=["Before PP","Between PP & MPP","Between MPP & Pilot"];
 PARTS.forEach(p=>{let h=0;for(const ch of p.no+p.id)h=(h*31+ch.charCodeAt(0))>>>0;p.pcat=PCATS[h%5];p.ptime=PTIMES[Math.floor(h/5)%3]});
+if(window.EPMP_REAL)try{window.EPMP_REAL("base",PARTS,function(n){try{return eval(n)}catch(e){return undefined}})}catch(e){console.warn("EPMP real data:",e)}
 
 // ===== State + shared filter layer =====
 // Top-level filters are multi-select: S.F holds the selected values per filter (empty = all).
@@ -2825,7 +2826,7 @@ function kiaMgmtTop(list,rows){if(list.length>=3)return list;const c=PAGECFG.tab
   (PAGECFG.tiles(c)||[]).flatMap(t=>[t,...(t.subs||[])]).forEach(t=>{const v=vals[t.m];if(out.length>=5||v==null||typeof v==="object")return;const b=t.of&&vals[t.of];
     out.push({t:b?`<b>${v} of ${b}</b> ${t.l}`:`<b>${v}</b> ${t.l}`,d:b?`${Math.round(parseFloat(v)/b*100)||0}% · current selection`:"Current selection",sev:""})});return out}
 
-if(window.EPMP_REAL)try{window.EPMP_REAL(PARTS,{MODELS,DEPTS,DLIST,TODAY:typeof TODAY!=="undefined"?TODAY:0,PAGE:typeof PAGE!=="undefined"?PAGE:null})}catch(e){console.warn("EPMP real data:",e)}
+if(window.EPMP_REAL)try{window.EPMP_REAL("page",PARTS,function(n){try{return eval(n)}catch(e){return undefined}})}catch(e){console.warn("EPMP real data:",e)}
 boot();
 // ===== Mobile layer (≤ 860px): menu drawer, filter bottom sheet, table-view dropdown =====
 // Built once on load and hidden on desktop by CSS; the filter card is moved into the sheet only while the screen is narrow.

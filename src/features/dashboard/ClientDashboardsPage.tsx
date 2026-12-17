@@ -14,7 +14,7 @@ const ALL = CLIENT_DASHBOARD_MENU.flatMap((g) => g.pages)
 const DEFAULT = ALL[0].file
 
 declare global {
-  interface Window { EPMP_DASHBOARDS?: { opened: (file: string) => void; realData?: (file: string, parts: unknown[], ctx: unknown, win: Window) => void } }
+  interface Window { EPMP_DASHBOARDS?: { opened: (file: string) => void; realData?: (file: string, stage: string, parts: unknown[], get: unknown) => void } }
 }
 
 export function ClientDashboardsPage() {
@@ -44,7 +44,7 @@ export function ClientDashboardsPage() {
   useEffect(() => {
     window.EPMP_DASHBOARDS = {
       opened: (f) => { if (f && f !== file && ALL.some((p) => p.file === f)) { frameMoved.current = f; setParams({ page: f }, { replace: true }) } },
-      realData: (f, parts, ctx) => realDataFor(useQAStore.getState(), f, parts, ctx)
+      realData: (f, stage, parts, get) => realDataFor(useQAStore.getState(), f, stage as 'base' | 'page', parts as Record<string, any>[], get as (n: string) => any)
     }
     return () => { delete window.EPMP_DASHBOARDS }
   }, [file, setParams])
