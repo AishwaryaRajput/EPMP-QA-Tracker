@@ -36,6 +36,9 @@ export function ClientDashboardsPage() {
     if (g) setOpen((o) => (o[g] ? o : { ...o, [g]: true }))
   }, [file])
   const frame = useRef<HTMLIFrameElement>(null)
+  // Client, Dec 17: the dashboard menu folds away for more room (remembered in this browser).
+  const [menuOpen, setMenuOpen] = useState<boolean>(() => { try { return window.localStorage.getItem('epmp.dashMenu') !== 'closed' } catch { return true } })
+  const toggleMenu = () => setMenuOpen((o) => { try { window.localStorage.setItem('epmp.dashMenu', o ? 'closed' : 'open') } catch { /* ignore */ } return !o })
   const state = useQAStore()
   const live = useMemo(() => liveActivityIds(state), [state])
 
@@ -55,8 +58,19 @@ export function ClientDashboardsPage() {
 
   return (
     <div className="flex h-[calc(100vh-96px)] min-h-[560px] gap-3" data-testid="client-dashboards">
-      <aside className="epmp-card flex w-[260px] shrink-0 flex-col overflow-y-auto p-2" aria-label="Dashboards">
-        <p className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Dashboards</p>
+      {!menuOpen && (
+        <aside className="epmp-card flex w-[44px] shrink-0 flex-col items-center gap-2 p-1.5 pt-2" aria-label="Dashboards">
+          <button type="button" onClick={toggleMenu} title="Show the dashboard list" aria-label="Show the dashboard list" aria-expanded={false} data-testid="dash-menu-toggle"
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-border)] text-[var(--color-primary)] hover:bg-[var(--color-surface)]">»</button>
+          <span className="mt-1 text-[11px] font-bold text-[var(--color-primary)] [writing-mode:vertical-rl]" title={page.label}>{page.code} · {page.label}</span>
+        </aside>
+      )}
+      {menuOpen && <aside className="epmp-card flex w-[260px] shrink-0 flex-col overflow-y-auto p-2" aria-label="Dashboards">
+        <div className="flex items-center justify-between px-2 pb-1 pt-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Dashboards</p>
+          <button type="button" onClick={toggleMenu} title="Hide the dashboard list" aria-label="Hide the dashboard list" aria-expanded data-testid="dash-menu-toggle"
+            className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--color-border)] text-[var(--color-primary)] hover:bg-[var(--color-surface)]">«</button>
+        </div>
         {CLIENT_DASHBOARD_MENU.map((g) => (
           <div key={g.group} className="mb-1">
             <button type="button" onClick={() => setOpen((o) => ({ ...o, [g.group]: !o[g.group] }))} aria-expanded={!!open[g.group]}
@@ -74,7 +88,7 @@ export function ClientDashboardsPage() {
           </div>
         ))}
         <p className="mt-auto px-2 pb-12 pt-2 text-[11px] leading-4 text-[var(--color-muted)]"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />this tracker's data · others: sample data until their activity is configured</p>
-      </aside>
+      </aside>}
       <section className="epmp-card min-w-0 flex-1 overflow-hidden p-0">
         <iframe ref={frame} key={frameFile} src={src} title={page.label} className="h-full w-full border-0" data-testid="client-dashboard-frame" />
       </section>
