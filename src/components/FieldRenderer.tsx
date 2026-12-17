@@ -516,7 +516,23 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
                           ) : c.type === 'dropdown' && c.options?.length === 1 && editable ? (
                             // A single choice (e.g. "Closed") is one button; pressed again before it is submitted, it is undone.
                             <button type="button" aria-label={`${field.label} · ${c.label} ${i + 1}`} aria-pressed={r[c.key] === c.options[0]} data-testid="single-choice" onClick={() => setCell(i, c.key, r[c.key] === c.options![0] ? '' : c.options![0])}
-                              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${r[c.key] === c.options[0] ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>{c.options[0]}</button>
+                              className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold ${r[c.key] === c.options[0] ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500'}`}>{r[c.key] === c.options[0] ? `✓ ${c.optionLabels?.[c.options[0]] ?? c.options[0]}` : c.optionLabels?.[c.options[0]] ?? `Mark ${c.options[0].toLowerCase()}`}</button>
+                          ) : c.type === 'dropdown' && c.choiceButtons && editable ? (
+                            // Client, Dec 17: a decision (e.g. Accept / Send back on a PPVT plan) as buttons in the table too, as on the
+                            // other forms — the first option green, the others red; pressed again to undo.
+                            <div role="group" aria-label={`${field.label} · ${c.label} ${i + 1}`} className="flex flex-nowrap gap-1.5" data-testid="choice-buttons">
+                              {(c.options ?? []).map((o, k) => (
+                                <button key={o} type="button" aria-label={`${field.label} · ${c.label} ${i + 1}: ${c.optionLabels?.[o] ?? o}`} aria-pressed={r[c.key] === o} onClick={() => setCell(i, c.key, r[c.key] === o ? '' : o)}
+                                  className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold ${r[c.key] === o ? (k === 0 ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-red-600 bg-red-600 text-white') : k === 0 ? 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500' : 'border-slate-300 bg-white text-red-700 hover:border-red-500'}`}>
+                                  {c.optionLabels?.[o] ?? o}
+                                </button>
+                              ))}
+                            </div>
+                          ) : c.type === 'dropdown' && c.choiceButtons ? (
+                            // Read-only: the decision as a coloured word ("Accepted" / "Sent back"), or what it waits for.
+                            <span className={`inline-block whitespace-nowrap rounded-md px-2 py-1 text-[12px] font-semibold ${blankCell ? 'text-[var(--color-muted)]' : r[c.key] === c.options?.[0] ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`} aria-label={`${field.label} · ${c.label} ${i + 1}`}>
+                              {blankCell ? (c.emptyText ?? '—') : (c.readLabels?.[String(r[c.key])] ?? String(r[c.key]))}
+                            </span>
                           ) : c.type === 'dropdown' ? (
                             <select
                               value={r[c.key] ?? ''}
