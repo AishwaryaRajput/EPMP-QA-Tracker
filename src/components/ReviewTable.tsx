@@ -312,6 +312,23 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
         </button>
       )
     }
+    // Client, Dec 17: a decision column (TableColumn.choiceButtons, e.g. the MSIL PPVT's Accept / Send back) as buttons —
+    // the first option green, the others red; pressed again to undo.
+    if (editable && c.type === 'dropdown' && c.choiceButtons) {
+      return (
+        <div role="group" aria-label={labelOf(c, r)} className="flex flex-nowrap gap-1.5" data-testid="choice-buttons">
+          {(c.options ?? []).map((o, k) => {
+            const on = v === o
+            return (
+              <button key={o} type="button" onClick={() => setRowCell(i, c.key, on ? '' : o)} aria-pressed={on} aria-label={`${labelOf(c, r)}: ${wordOf(c, r, o)}`}
+                className={`whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold ${on ? (k === 0 ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-red-600 bg-red-600 text-white') : k === 0 ? 'border-slate-300 bg-white text-emerald-700 hover:border-emerald-500' : 'border-slate-300 bg-white text-red-700 hover:border-red-500'}`}>
+                {wordOf(c, r, o)}
+              </button>
+            )
+          })}
+        </div>
+      )
+    }
     if (editable && c.type === 'dropdown') {
       return (
         <select value={v ?? ''} onChange={(e) => setRowCell(i, c.key, e.target.value)} aria-label={labelOf(c, r)} className="w-full h-8 text-xs px-2 rounded border border-slate-300 bg-white font-medium focus:ring-1 focus:ring-blue-500">

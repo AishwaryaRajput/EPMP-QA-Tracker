@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 222)
+  assert.equal(STORE_VERSION, 223)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -2495,8 +2495,10 @@ t('PPVT: C/M categories are the PIC\'s (hidden from the vendor); the MSIL PPVT a
   // Vendor quality OK, MSIL quality NG: asked in the MSIL PPVT — once the vendor has given its plan and date (client,
   // Dec 17: not shown before). Vendor quality NG (asked there): not repeated.
   assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [qng] }).x, 0), false, 'no plan yet: not shown')
-  const qngPlan = { ...qng, quality_action_plan: 'trim die rework', quality_target_date: '2026-10-20' }
-  assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [qngPlan] }).x, 0), true)
+  const qngPlan = { ...qng, quality_action_plan: 'trim die rework', quality_target_date: '2026-10-20', quality_plan_decision: 'Accept' }
+  assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [{ ...qngPlan, quality_plan_decision: undefined }] }).x, 0), false, 'plan not decided yet: not asked')
+  assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [{ ...qngPlan, quality_plan_decision: 'Send back' }] }).x, 0), false, 'sent back: not asked')
+  assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [ok], msil_ppvt: [qngPlan] }).x, 0), true, 'accepted: asked')
   assert.equal(catShown(save({ scope: 'MSIL scope', vendor_ppvt: [qng], msil_ppvt: [qng] }).x, 0), false, 'the vendor declared it: asked in the Vendor PPVT, not again (client, Dec 8)')
   // Round by round: round 1 vendor NG (asked there), round 2 vendor OK and MSIL NG → asked in round 2.
   const r2 = save({ scope: 'MSIL scope', vendor_ppvt: [qng, ok], msil_ppvt: [qngPlan, { ...qngPlan, round_no: 2 }], msil_requirement: [{ requirement: 'Re-PPVT' }, {}] }).x

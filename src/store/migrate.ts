@@ -16,7 +16,8 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 222
+export const STORE_VERSION = 223
+// v223: client, Dec 17 — PPVT C/M category asked only when MSIL accepts the plan.
 // v222: client, Dec 17 — PPVT C/M categories show only once the vendor has given its action plan and target date.
 // v221: client, Dec 17 — Progress Status is each activity's own work stages (ActivityDefinition.progressSteps).
 // v220: client, Dec 16 — a rejected closure goes back alone (vendor comment + new date, close again; the accepted plan stays);
