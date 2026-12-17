@@ -449,8 +449,11 @@ export const fieldRendererRegistry: Record<string, FieldRendererEntry> = {
       // Columns this role sees (hidden-from-Vendor, role lists); a column that applies to no row is left out — and
       // (client, Dec 16) one no row uses: no value in it and nothing for this role to fill there (calculated ones stay).
       const blankCell = (x: unknown) => x === undefined || x === null || x === '' || (Array.isArray(x) && x.length === 0)
-      const cols = allCols.filter((c) => (rows.length ? rows : [{}]).some((r) => columnVisible(field, c, r, currentPersona ?? '', rowRule) &&
-        (!rows.length || !!c.calc || !blankCell(r[c.key]) || (colEditable(c) && (c.enteredBy ?? fieldOwner) !== 'System'))))
+      // Client, Dec 17: judged on the rows shown — in the round-by-round view one round's row (onlyRow), so a round with
+      // capacity OK has no capacity NG columns because an earlier round had them.
+      const shownRows = onlyRow !== undefined && rows[onlyRow] ? [rows[onlyRow]] : rows
+      const cols = allCols.filter((c) => (shownRows.length ? shownRows : [{}]).some((r) => columnVisible(field, c, r, currentPersona ?? '', rowRule) &&
+        (!shownRows.length || !!c.calc || !blankCell(r[c.key]) || (colEditable(c) && (c.enteredBy ?? fieldOwner) !== 'System'))))
 
       const update = (next: Record<string, any>[]) => onChange?.(next)
       const addRow = () => update([...rows, { ...Object.fromEntries(allCols.map((c) => [c.key, ''])), ...(newRow ? newRow() : {}) }])
