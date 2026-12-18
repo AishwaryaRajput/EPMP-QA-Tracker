@@ -101,3 +101,9 @@ export const CLIENT_DASHBOARD_MENU: { group: string; pages: ClientDashboardPage[
     { file: 'part-updation-cpm-system.html', code: 'CPM', label: 'Part Updation in CPM Portal' }
   ] }
 ]
+
+/** Pages not in MSIL's menu but opened from a link inside a dashboard (their group: the trial they show). */
+export const CLIENT_DASHBOARD_LINKED_PAGES: { group: string; pages: ClientDashboardPage[] }[] = [
+  // OT Status's first view (its "OT Go Ahead" tab).
+  { group: 'PP Trial Dashboards', pages: [{ file: 'ot-go-ahead.html', code: 'OT', label: 'OT Go Ahead', activity: 'pp-9' }] }
+]

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CLIENT_DASHBOARD_MENU, type ClientDashboardPage } from '../../mock/clientDashboardMap'
-import { realDataFor, liveActivityIds } from './realData'
+import { realDataFor, liveActivityIds, pageNotes } from './realData'
 import { useQAStore } from '../../store/qaStore'
 
 const ALL = CLIENT_DASHBOARD_MENU.flatMap((g) => g.pages)
@@ -41,6 +41,7 @@ export function ClientDashboardsPage() {
   const toggleMenu = () => setMenuOpen((o) => { try { window.localStorage.setItem('epmp.dashMenu', o ? 'closed' : 'open') } catch { /* ignore */ } return !o })
   const state = useQAStore()
   const live = useMemo(() => liveActivityIds(state), [state])
+  const notes = useMemo(() => pageNotes(state, frameFile), [state, frameFile])
 
   // The page's hook (epmp-embed.js) finds this: which page is open (links between dashboards keep the menu in step),
   // and the tracker's real data for configured activities.
@@ -89,8 +90,13 @@ export function ClientDashboardsPage() {
         ))}
         <p className="mt-auto px-2 pb-12 pt-2 text-[11px] leading-4 text-[var(--color-muted)]"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />this tracker's data · others: sample data until their activity is configured</p>
       </aside>}
-      <section className="epmp-card min-w-0 flex-1 overflow-hidden p-0">
-        <iframe ref={frame} key={frameFile} src={src} title={page.label} className="h-full w-full border-0" data-testid="client-dashboard-frame" />
+      <section className="epmp-card flex min-w-0 flex-1 flex-col overflow-hidden p-0">
+        {notes.length > 0 && (
+          <p className="shrink-0 border-b border-[var(--color-border)] bg-amber-50 px-3 py-1.5 text-[11.5px] leading-4 text-amber-900" data-testid="dash-notes">
+            <b className="mr-1">This tracker's data.</b>{notes.join(' · ')}
+          </p>
+        )}
+        <iframe ref={frame} key={frameFile} src={src} title={page.label} className="min-h-0 w-full flex-1 border-0" data-testid="client-dashboard-frame" />
       </section>
     </div>
   )

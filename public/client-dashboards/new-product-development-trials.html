@@ -2558,6 +2558,7 @@ function renderStage3(el,m){const PX=26,ms=modelMilestones(m),fd=(d,o)=>dayDate(
 //   plus whether that activity was planned to be finished for the part by today.
 const RS=rng(4021);
 const FUELS={"Model 1":["Petrol","CNG"],"Model 2":["Petrol","Diesel"],"Model 3":["Petrol","CNG","Hybrid"],"Model 4":["Petrol"],"Model 5":["Petrol","Diesel","CNG"],"Model 6":["Hybrid","Petrol"]};
+MODELS.forEach((m,i)=>{if(!FUELS[m])FUELS[m]=Object.values(FUELS)[i%Object.keys(FUELS).length]});
 const VARIANTS=["LXi","VXi","ZXi","ZXi+"];
 const PGROUP={"Engine Mount Bracket":"Sheet Metal","Exhaust Manifold":"Castings","Oil Pan":"Castings","Timing Cover":"Castings","Intake Manifold":"Castings",
   "Roof Panel":"Sheet Metal","Hood Inner":"Sheet Metal","Dash Panel":"Sheet Metal","Side Member":"Sheet Metal","Floor Pan":"Sheet Metal",
@@ -2667,6 +2668,7 @@ const MONTHS=[];for(let i=0;i<16;i++){const m=(2+i)%12,y=2026+Math.floor((2+i)/1
 const NOWI=8; // Nov 2026
 const STG=[["PP",0],["MPP",3],["Pilot",5],["SOP",7]];
 const MVAR={"Model 1":["LXi","VXi","ZXi"],"Model 2":VARIANTS,"Model 3":VARIANTS,"Model 4":["LXi","VXi"],"Model 5":VARIANTS,"Model 6":["VXi","ZXi","ZXi+"]};
+MODELS.forEach((m,i)=>{if(!MVAR[m])MVAR[m]=Object.values(MVAR)[i%Object.keys(MVAR).length]});
 const NTR=[];
 MODELS.forEach((m,mi)=>STG.forEach(([st,off],si)=>{const month=Math.min(15,mi+off+(RN()<.3?1:0)),d=DLIST[Math.floor(RN()*DLIST.length)];
   let status,comp,rev=null;

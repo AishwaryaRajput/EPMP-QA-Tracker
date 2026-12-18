@@ -2519,6 +2519,7 @@ function renderStage3(el,m){const PX=26,ms=modelMilestones(m),fd=(d,o)=>dayDate(
 //   plus whether that activity was planned to be finished for the part by today.
 const RS=rng(4021);
 const FUELS={"Model 1":["Petrol","CNG"],"Model 2":["Petrol","Diesel"],"Model 3":["Petrol","CNG","Hybrid"],"Model 4":["Petrol"],"Model 5":["Petrol","Diesel","CNG"],"Model 6":["Hybrid","Petrol"]};
+MODELS.forEach((m,i)=>{if(!FUELS[m])FUELS[m]=Object.values(FUELS)[i%Object.keys(FUELS).length]});
 const VARIANTS=["LXi","VXi","ZXi","ZXi+"];
 const PGROUP={"Engine Mount Bracket":"Sheet Metal","Exhaust Manifold":"Castings","Oil Pan":"Castings","Timing Cover":"Castings","Intake Manifold":"Castings",
   "Roof Panel":"Sheet Metal","Hood Inner":"Sheet Metal","Dash Panel":"Sheet Metal","Side Member":"Sheet Metal","Floor Pan":"Sheet Metal",
@@ -2755,7 +2756,7 @@ button.mr-card:hover .mr-car{transform:translateX(-8px)}button.mr-card:hover .mr
 @media (max-width:640px){.mr-card.r1,.mr-card.r2{width:100%}.mr-img{width:42%}}
 </style>`);
 const MC={sel:[],act:null,modal:false,q:"",cur:null,stage:"",diff:false,crit:false,col:new Set()};
-const IMG=m=>({src:`model-images/side-${(parseInt(m.replace(/\D/g,""))-1)%3+1}.webp`});
+const IMG=m=>({src:`model-images/side-${Math.max(0,MODELS.indexOf(m))%3+1}.webp`});
 
 const mRows=m=>PARTS.filter(p=>p.model===m&&(typeof S=="undefined"||S.asOf==null||S.asOf>=TODAY||p._rd==null||p._rd<=S.asOf));
 // PP activity health per model (same rule as the summary dashboards); keyed by dashboard file

@@ -3637,3 +3637,63 @@ t('Progress Status (client, Dec 17): every activity has its own work stages, non
   assert.equal(at({ _state: 'Draft', inspection_applicability: 'Yes' }), 1)
   assert.equal(at({ _state: 'Submitted', inspection_applicability: 'Yes', first_inspection: [{ vendor_status: 'OK', msil_status: 'NG' }] }), 2)
 })
+
+section('MSIL dashboards: page builders (real tracker data)')
+{
+  const inst = (values: Record<string, any>, more: Record<string, any> = {}) => ({
+    entry: { values, validationState: 'Submitted', fieldHistory: {}, updatedAt: `${APP_TODAY}T10:00:00Z` }, notApplicable: false, status: 'Submitted',
+    dates: { status: 'resolved', start: APP_TODAY, end: APP_TODAY }, ...more
+  }) as any
+  const ctx = (mrd: number | null = 10, get: (n: string) => any = () => undefined) => ({ get, mrd, index: 0 })
+  t('Parts Drawing: the Final drawing decides; classification from the form', async () => {
+    const { PAGE_BUILDERS } = await import('../src/mock/clientDashboardBuilders')
+    const b = PAGE_BUILDERS['parts-drawing-confirmation_1.html']
+    const p: any = { cat: 'MSIL' }
+    b(p, inst({ final_drawing_availability: 'Not Available', spec_drawing_availability: 'Available', part_classification: 'Proprietary' }), ctx())
+    assert.equal(p.status, 'Not Available'); assert.equal(p.cat, 'Proprietary'); assert.equal(p.actual, null)
+    const q: any = {}
+    b(q, inst({ spec_drawing_availability: 'Available' }), ctx())
+    assert.equal(q.status, 'Available'); assert.equal(q.actual, 0)
+    const r: any = {}
+    b(r, inst({ drawing_applicability: 'N' }), ctx())
+    assert.equal(r.status, 'Not Applicable'); assert.equal(r.planned, null)
+  })
+  t('OT: Non-OT only once MSIL judges it; completed only with MSIL\'s OT and an actual date', async () => {
+    const { PAGE_BUILDERS } = await import('../src/mock/clientDashboardBuilders')
+    const b = PAGE_BUILDERS['otop-status.html']
+    const OCAT = [['ecn', 'ECN Case'], ['tmd', 'Tool Maturation Delay'], ['sys', 'OT Plan Date > System Defined Target Date'], ['oth', 'Others']]
+    const get = (n: string) => (n === 'OCAT' ? OCAT : undefined)
+    const a: any = {}; b(a, inst({ ot_status: 'Non-OT', ot_msil_status: 'Awaiting MSIL' }), ctx(10, get))
+    assert.equal(a.ot, true); assert.equal(a.otSt, 'Pending')
+    const c: any = {}; b(c, inst({ ot_status: 'OT', ot_msil_status: 'Awaiting MSIL', actual_ot_date: APP_TODAY }), ctx(10, get))
+    assert.equal(c.otSt, 'Verification Pending')
+    const d: any = {}; b(d, inst({ ot_msil_status: 'Non-OT', non_ot_rows: [{ reason: 'OT plan date > system defined target date' }], deviation_raised: 'Yes' }), ctx(10, get))
+    assert.equal(d.ot, false); assert.equal(d.oCat, 'sys'); assert.equal(d.dev, true)
+    const e: any = {}; b(e, inst({ ot_status: 'OT', ot_msil_status: 'Awaiting MSIL', ot_planned_date: '2099-01-01', ot_delay_reason: [{ reason: 'Tool maturation delay' }] }), ctx(10, get))
+    assert.equal(e.otDelay, true); assert.equal(e.oCat, 'tmd')
+  })
+  t('PPVT: MSIL scope waits for MSIL\'s own PPVT; Both NG counts under Quality and Capacity', async () => {
+    const { PAGE_BUILDERS } = await import('../src/mock/clientDashboardBuilders')
+    const b = PAGE_BUILDERS['ppvt-confirmation.html']
+    const m: any = {}; b(m, inst({ scope: 'MSIL scope', vendor_ppvt: [{ overall_status: 'OK' }] }), ctx())
+    assert.equal(m.sc, 'MSIL'); assert.equal(m.st, null); assert.equal(m.pd, 1); assert.equal(m.cmp, 'Pending')
+    const v: any = {}; b(v, inst({ scope: 'Vendor scope', vendor_ppvt: [{ overall_status: 'Both NG', ppvt_actual_date: APP_TODAY }] }), ctx())
+    assert.equal(v.ng, 1); assert.equal(v.q, 1); assert.equal(v.c, 1); assert.equal(v.open, 1)
+  })
+  t('Newness: a combined score ranks by its highest number; no score = not applicable', async () => {
+    const { PAGE_BUILDERS } = await import('../src/mock/clientDashboardBuilders')
+    const b = PAGE_BUILDERS['newness-mizenboshi-status.html']
+    const p: any = {}; b(p, inst({ newness_score: '3+5', count_accepted: 2, count_rejected: 1, count_pending: 1, count_of_mizenboshi_items: 5 }), ctx())
+    assert.equal(p.rank, 5); assert.equal(p.appPts, 4); assert.equal(p.ptsNA, 1); assert.equal(p.accPct, 50)
+    const q: any = {}; b(q, inst({}), ctx())
+    assert.equal(q.newApp, false); assert.equal(q.rankLabel, 'Not applicable')
+  })
+  t('Summary pages: NG from MSIL\'s result, else the form\'s state', async () => {
+    const { summaryStatus } = await import('../src/mock/clientDashboardBuilders')
+    assert.equal(summaryStatus(undefined), 'Not Ready')
+    assert.equal(summaryStatus(inst({ inspection_status: 'NG' }, { status: 'Approved' })), 'NG')
+    assert.equal(summaryStatus(inst({}, { status: 'Approved' })), 'OK')
+    assert.equal(summaryStatus(inst({}, { status: 'Submitted' })), 'U/I')
+    assert.equal(summaryStatus({ ...inst({}), entry: undefined, status: 'NotStarted' }), 'Not Ready')
+  })
+}

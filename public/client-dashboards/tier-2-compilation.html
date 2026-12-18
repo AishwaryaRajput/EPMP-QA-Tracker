@@ -2574,7 +2574,7 @@ T2.filter(v=>v.cls==="New").forEach((v,i)=>{if(i%5<3){v.audit="Done";v.res=["Gre
 const T2BY=Object.fromEntries(T2.map(v=>[v.code,v]));
 PARTS.forEach(p=>{const v=T2BY[p.t2];p.t2audit=v.audit;p.t2res=v.res});
 const cnt=(r,f)=>r.filter(f).length,grp=(rows,key,groups)=>groups.map(g=>rows.filter(p=>p[key]===g));
-const vendorsOf=r=>[...new Set(r.map(p=>p.t2))].map(c=>T2BY[c]);
+const vendorsOf=r=>[...new Set(r.map(p=>p.t2))].map(c=>T2BY[c]).filter(Boolean);
 // All tiles, the Data Breakdown chart and View B count PARTS tagged to Tier 2 vendors by category.
 // Only the left graph's "Vendors" option counts distinct vendors (vvals).
 function tvals(r){const c=f=>cnt(r,f),nw=p=>p.t2cls==="New";
