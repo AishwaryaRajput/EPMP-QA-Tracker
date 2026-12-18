@@ -33,6 +33,7 @@ import type {
   AppNotification,
 } from '../domain'
 import type { PersonaId } from './personaStore'
+import { FIXED_VENDOR_NAME } from './personaStore'
 import { approvedPlanDates, makeEntryId, makeTemplateRowId, DELAY_REASON_OTHERS } from '../domain'
 import { withDashboardExtras } from '../mock/dashboardExtras'
 import { ATTRIBUTE_CATALOGUE } from '../mock/attributeCatalogue'
@@ -63,6 +64,7 @@ import { PROJECT_INITIATOR, nextProjectNo, projectOfModel, pruneProjects, valida
 import { cleanMrds } from '../domain/mrds'
 import { deriveMilestones } from '../domain/wbsTree'
 import { buildDemoData } from '../mock/demoParts'
+import { sampleAuditLog } from '../mock/sampleAudit'
 import { diffEntry, foldSave } from '../engine/changeLog'
 
 /** This version's shipped activities, by id: what the Admin's changes made now are made on. */
@@ -519,6 +521,13 @@ function sampleData() {
           id: 'htx-sample-2', fromPartNo: '31100-M74LD0', toPartNos: ['35520-M68P00'], templateRowIds: [],
           keepSourceActive: false, reason: 'Second sourcing — move history and retire the old number', requestedBy: 'PIC',
           requestedByName: 'Suresh Nair', requestedAt: now, status: 'Pending'
+        },
+        // Client, Dec 18: one the SIC already turned down (nothing moved), so the history and the audit log show a decision.
+        {
+          id: 'htx-sample-3', fromPartNo: '84701-M55R10', toPartNos: ['84701-M55R11'], templateRowIds: [],
+          keepSourceActive: true, reason: 'Same vendor, similar engine part', requestedBy: 'PIC',
+          requestedByName: 'Suresh Nair', requestedAt: '2026-10-06T11:00:00Z', status: 'Rejected',
+          decidedBy: 'SIC', decidedAt: '2026-10-07T16:00:00Z', decisionComment: 'Different part: its history does not apply.'
         }
       ]
     : []
@@ -547,7 +556,8 @@ function sampleData() {
     documents: [],
     historyTransferRequests: sampleHtx,
     notifications: [],
-    auditLog: []
+    // Client, Dec 18: what the app would have logged for the sample data (Excel, NG rounds, history transfers).
+    auditLog: sampleAuditLog(d, SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, sampleHtx, FIXED_VENDOR_NAME)
   }
 }
 const SAMPLE = sampleData()

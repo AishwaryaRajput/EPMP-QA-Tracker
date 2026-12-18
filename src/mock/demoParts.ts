@@ -214,7 +214,12 @@ const STAGE_PARTS: DemoPartSeed[] = STAGE_NAMES.map((partName, k) => {
 })
 // Client, Dec 18: parts from four more vendors, so Lessons learnt (vendor scorecards, heat map) has vendors to compare.
 // The Vendor persona stays Minda's (FIXED_VENDOR_NAME): these parts are worked by MSIL's roles only. Each vendor has its
-// own track record (VENDOR_SEND_BACK): Apex is never sent back, Bharat often, the others in between.
+// own track record (VENDOR_SEND_BACK): Apex is never sent back, Bharat often, the others in between. Per vendor:
+//   parts 1–4  every activity at a step of its flow (with the vendor, with MSIL, closed), as the stage parts (STAGE_INDEX);
+//   part 5     a mix of steps, some activities not started;
+//   part 6     a Part Inspection and an OTOP case of their own (VENDOR_SHOWCASE: NG, Non-OTOP …), the rest a mix;
+//   part 7     acknowledged by the vendor, nothing started yet;
+//   part 8     released to the vendor, not acknowledged yet (Apex: just arrived, not released).
 const OTHER_VENDORS: [string, string][] = [['V1002', 'Apex Castings'], ['V1003', 'Bharat Fasteners'], ['V1004', 'Crest Polymers'], ['V1005', 'Deccan Springs']]
 const OTHER_VENDOR_NAMES = ['Brake Pedal Bracket', 'Clutch Pedal Bracket', 'Seat Rail LH', 'Seat Rail RH', 'Wiper Arm FR', 'Wiper Linkage', 'Radiator Grille', 'Rear Spoiler',
   'Door Check Link', 'Bonnet Latch', 'Boot Latch', 'Window Regulator FR', 'Window Regulator RR', 'Horn Bracket', 'Battery Tray', 'Battery Clamp',
@@ -223,12 +228,30 @@ const OTHER_VENDOR_NAMES = ['Brake Pedal Bracket', 'Clutch Pedal Bracket', 'Seat
 const OTHER_VENDOR_PARTS: DemoPartSeed[] = OTHER_VENDORS.flatMap(([vendorCode, vendorName], v) => Array.from({ length: 8 }, (_, k) => {
   const i = v * 8 + k
   const [model, pic] = STAGE_MODELS[i % STAGE_MODELS.length]
-  return { partNo: `${50300 + i * 137}-M7V${String(i + 1).padStart(2, '0')}`, partName: OTHER_VENDOR_NAMES[i], model, vendorName, vendorCode, department: STAGE_DEPTS[i % STAGE_DEPTS.length], pic, type: i % 7 === 6 ? 'ECN' as const : 'NewPart' as const, release: 'ack' as const }
+  const base = { partNo: `${50300 + i * 137}-M7V${String(i + 1).padStart(2, '0')}`, partName: OTHER_VENDOR_NAMES[i], model, vendorName, vendorCode, department: STAGE_DEPTS[i % STAGE_DEPTS.length], pic, type: i % 7 === 6 ? 'ECN' as const : 'NewPart' as const, release: 'ack' as const }
+  if (k === 6) return { ...base, only: [] }
+  if (k === 7) return v === 0 ? { ...base, release: 'none' as const, fresh: true } : { ...base, release: 'wait' as const, only: [] }
+  return base
 }))
+/** Another vendor's part: vendor 0–3 (OTHER_VENDORS), part 0–7. */
+const otherPart = (v: number, k: number) => OTHER_VENDOR_PARTS[v * 8 + k].partNo
+/** Per vendor (part 6, and Bharat's part 5): the Part Inspection and OTOP showcase case it shows (inspectionShowcaseCases /
+ *  otopShowcaseCases; -1 = none). Only cases that hold against the part's own MRD (an "on plan" OTOP case needs a later MRD). */
+const VENDOR_SHOWCASE: [string, number, number][] = [
+  [otherPart(0, 5), 6, -1], // Apex: all NG points closed, inspection OK (its OTOP stays a plain sample)
+  [otherPart(1, 5), 3, 6], // Bharat: NG, re-inspection open · Non-OTOP, closure awaiting MSIL
+  [otherPart(1, 4), 9, 9], // Bharat: NG, closure rejected · Non-OTOP, action plan sent back
+  [otherPart(2, 5), 5, 5], // Crest: NG, plan accepted · Non-OTOP, plan sent (round 2 open)
+  [otherPart(3, 5), 1, 7]  // Deccan: first inspection OK · Non-OTOP, plan accepted
+]
 /** Per vendor: how its submitted forms fare — 'never' (always first time right), 'often' (submitted ones sent back). */
 const VENDOR_SEND_BACK: Record<string, 'never' | 'often'> = { 'Apex Castings': 'never', 'Bharat Fasteners': 'often' }
 /** A stage part's position (0–39): it decides the part's step in each activity. */
-const STAGE_INDEX = new Map(STAGE_PARTS.map((p, k) => [p.partNo, k]))
+const STAGE_INDEX = new Map<string, number>([
+  ...STAGE_PARTS.map((p, k): [string, number] => [p.partNo, k]),
+  // Other vendors' first four parts follow on (40–55).
+  ...OTHER_VENDORS.flatMap((_, v) => [0, 1, 2, 3].map((k): [string, number] => [otherPart(v, k), 40 + v * 4 + k]))
+])
 const DEMO_PARTS: DemoPartSeed[] = [
   ...DEMO_PARTS_BASE,
   // Bundling: colour / variant part numbers bundled with a main part. Same part name, vendor, PIC and model as the main
@@ -723,7 +746,8 @@ export function buildDemoData(
     if (seed && src) {
       const textKey = Object.keys(src.values).find((k) => typeof src.values[k] === 'string')
       entries.push({
-        ...src, id: makeEntryId(src.templateRowId, OWN_DATA_PART), partNo: OWN_DATA_PART, bundleOwn: true,
+        // (The main part's actions, deviations and NG rounds stay on the main part.)
+        ...src, id: makeEntryId(src.templateRowId, OWN_DATA_PART), partNo: OWN_DATA_PART, bundleOwn: true, actions: undefined, deviations: undefined, ngRounds: undefined,
         values: textKey ? { ...src.values, [textKey]: `${src.values[textKey]} (${OWN_DATA_PART.slice(-3)} colour)` } : { ...src.values },
         history: [...src.history, { timestamp: '2026-10-09T10:00:00Z', persona: 'PIC', actorName: seed.pic, action: `Own data for this bundled part (copied from main part ${seed.main})` }],
       })
@@ -735,6 +759,11 @@ export function buildDemoData(
   seedOtopVendor(entries, parts, actById, templateRows, models)
   seedOtopShowcase(entries, parts, actById, templateRows, models)
   seedOtopShowcase(entries, parts, actById, templateRows, models, 'pp-11', INSP_SHOWCASE_LIST, inspectionShowcaseCases)
+  // Other vendors' Part Inspection and OTOP cases (VENDOR_SHOWCASE), each dated from its own model's MRD.
+  for (const [partNo, insp, otop] of VENDOR_SHOWCASE) {
+    seedOtopShowcase(entries, parts, actById, templateRows, models, 'pp-11', [[partNo, '', '']], (...a: Parameters<typeof inspectionShowcaseCases>) => [inspectionShowcaseCases(...a)[insp]])
+    if (otop >= 0) seedOtopShowcase(entries, parts, actById, templateRows, models, 'mpp-1', [[partNo, '', '']], (...a: Parameters<typeof otopShowcaseCases>) => [otopShowcaseCases(...a)[otop]])
+  }
   seedStageCustom(entries, parts, actById, templateRows, models)
   seedSoraShowcase(entries, parts, actById, templateRows, models)
   seedSorConfShowcase(entries, parts, actById, templateRows)
@@ -1232,6 +1261,14 @@ const PPVT_DEMO_SAMPLES: PpvtSample[] = [
     msil_ppvt: [{}],
     msil_requirement: [{ requirement: 'Counter Measure Verification' }, {}] }, state: 'Sent back',
     history: (pic) => [{ timestamp: '2026-10-07T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-09T15:00:00Z', persona: 'PIC', actorName: pic, action: 'Saved', comment: 'Requirement: Counter Measure Verification.' }, { timestamp: '2026-10-09T15:00:01Z', persona: 'System' as any, action: 'Sent back', comment: SENT_NEXT }] },
+  // Client, Dec 18: first time OK — MSIL scope, the vendor's and MSIL's PPVT both OK; closed by the PIC.
+  { partNo: '72330-M82P50', values: { scope: 'MSIL scope', vendor_ppvt: [ppvtRow({ cur: 600, obs: 680, date: '2026-10-03', quality: 'OK' })], msil_ppvt: [msilRow(600, 660, '2026-10-06', 'OK')],
+    closure_comments: 'Vendor and MSIL PPVT OK: capacity and quality met.', closure_date: '2026-10-08' }, state: 'Approved', step: 1,
+    history: (pic) => [{ timestamp: '2026-10-04T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-08T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'PPVT OK.' }] },
+  // … and Vendor scope: the vendor's PPVT OK; closed by the PIC.
+  { partNo: '12611-M55R40', values: { scope: 'Vendor scope', vendor_ppvt: [ppvtRow({ cur: 900, obs: 980, date: '2026-10-02', quality: 'OK' })],
+    closure_comments: 'Vendor PPVT OK: capacity and quality met.', closure_date: '2026-10-05' }, state: 'Approved', step: 1,
+    history: (pic) => [{ timestamp: '2026-10-03T10:00:00Z', persona: 'Vendor', action: 'Submitted' }, { timestamp: '2026-10-05T10:00:00Z', persona: 'PIC', actorName: pic, action: 'Approved', comment: 'PPVT OK.' }] },
   // MSIL scope, the vendor declares quality NG (no MSIL PPVT) → PIC: OK As It Is → closed by the PIC with comments; now
   // with the SIC for approval.
   { partNo: '84701-M55R10', values: { scope: 'MSIL scope',
@@ -1441,6 +1478,9 @@ function seedExceptions(entries: ActivityEntry[], parts: PartRecord[]): DelayRea
       history.push({ at: '2026-10-10T11:00:00Z', by: pic, byRole: 'PIC', action: 'Approved at PIC' })
       history.push({ at: '2026-10-11T12:00:00Z', by: 'SIC', byRole: 'SIC', action: 'Approved at SIC' })
       history.push({ at: '2026-10-12T14:00:00Z', by: 'DPM', byRole: 'DPM', action: 'Approved at DPM' })
+    } else if (status === 'Rejected') {
+      history.push({ at: '2026-10-10T11:00:00Z', by: pic, byRole: 'PIC', action: 'Approved at PIC' })
+      history.push({ at: '2026-10-12T14:00:00Z', by: 'SIC', byRole: 'SIC', action: 'Rejected at SIC', comment: 'Not acceptable for production: correct the part.' })
     } else if (status === 'Sent back') {
       history.push({ at: '2026-10-10T11:00:00Z', by: 'SIC', byRole: 'SIC', action: 'Sent back', comment: 'Attach the measurement report before resubmitting.' })
     } else if (currentStep >= 1) {
@@ -1472,6 +1512,15 @@ function seedExceptions(entries: ActivityEntry[], parts: PartRecord[]): DelayRea
   dev(find('35520-M68P00', 'pp-4'), 3, 'Connector keying mismatch', 0, 'Sent back', '2026-10-30', 'Keying orientation differs from master sample; deviation raised for SOP build.', 'EDOC-2026-0421')
   // Approved — closed, shows in the register.
   dev(find('84701-M55R10', 'pp-5'), 4, 'Surface finish Ra out of band', 2, 'Approved', '2026-10-20', 'Pin surface Ra 0.9 vs 0.8 max; accepted with monitoring.', 'EDOC-2026-0402')
+  // Client, Dec 18: the other vendors' deviations, one at each stage of the chain (PIC → SIC → DPM, sent back, rejected).
+  // Only on a form the part has for that activity (no stray deviation on another activity).
+  const has = (partNo: string, activityId: string) => entries.find((e) => e.partNo === partNo && e.activityId === activityId)
+  dev(has(otherPart(0, 4), 'pp-1'), 5, 'Casting porosity on boss face', 2, 'Approved', '2026-10-24', 'Porosity 0.3 mm on a non-sealing face; accepted for PP with 100% visual check.', 'EDOC-2026-0431')
+  dev(has(otherPart(1, 4), 'pp-2'), 6, 'Thread pitch out of tolerance', 0, 'In progress', '2026-11-05', 'M8 thread pitch gauge NG on 3 of 50; temporary acceptance requested.', 'EDOC-2026-0436')
+  dev(has(otherPart(1, 5), 'pp-1'), 7, 'Zinc coating thickness below spec', 1, 'In progress', '2026-11-08', 'Coating 6 µm vs 8 µm minimum; salt-spray retest planned.', 'EDOC-2026-0438')
+  dev(has(otherPart(1, 4), 'pp-4'), 8, 'Unapproved sub-supplier for wire', 2, 'Rejected', '2026-10-30', 'Wire from a sub-supplier not on the approved list.', 'EDOC-2026-0440')
+  dev(has(otherPart(2, 4), 'pp-3'), 9, 'Shrinkage beyond drawing limit', 0, 'Sent back', '2026-11-12', 'Shrinkage 1.8% vs 1.5%; tool correction proposed.', 'EDOC-2026-0442')
+  dev(has(otherPart(3, 4), 'pp-6'), 10, 'Spring load band widened', 1, 'In progress', '2026-11-15', 'Load 52–58 N vs 54–58 N; function test passed.', 'EDOC-2026-0445')
 
   // ── Actions (recommendations), a mix of assignees and statuses ──
   const act = (
@@ -1520,6 +1569,14 @@ function seedExceptions(entries: ActivityEntry[], parts: PartRecord[]): DelayRea
   act(find('84701-M55R10', 'pp-1'), 4, 'Update control plan with new Ra limit', 'Vendor', 'Done', '2026-10-13', 'Reflect the approved deviation in the control plan.', 'PIC', 'Suresh Nair')
   // Open action assigned to SIC — SIC "needs attention".
   act(find('95100-M82P10', 'pp-2'), 5, 'Approve ECN transfer of trim history', 'SIC', 'Open', '2026-10-23', 'Review and approve the pending history transfer.', 'PIC', 'Anita Desai')
+  // Client, Dec 18: the other vendors' actions — open and overdue, in progress, done, on the PIC and on the SIC.
+  const pa = (v: number, k: number) => DEMO_PARTS.find((x) => x.partNo === otherPart(v, k))?.pic ?? 'Rahul Verma'
+  act(has(otherPart(0, 4), 'pp-1'), 6, 'Share porosity X-ray report for 5 castings', 'Vendor', 'Done', '2026-10-15', 'Evidence for the approved porosity deviation.', 'PIC', pa(0, 4))
+  act(has(otherPart(1, 4), 'pp-2'), 7, 'Replace thread rolling dies', 'Vendor', 'Open', '2026-10-20', 'Root cause of the pitch NG; new dies before the next lot.', 'PIC', pa(1, 4))
+  act(has(otherPart(1, 5), 'pp-1'), 8, 'Salt-spray retest after re-plating', 'Vendor', 'In progress', '2027-01-10', 'Re-plate the PP lot and repeat the 240 h test.', 'PIC', pa(1, 5))
+  act(has(otherPart(2, 4), 'pp-3'), 9, 'Visit Crest for the tool correction trial', 'PIC', 'Open', '2027-01-08', 'Witness the first-off after the tool correction.', 'SIC', 'SIC')
+  act(has(otherPart(3, 4), 'pp-6'), 10, 'Decide on the widened spring load band', 'SIC', 'In progress', '2027-01-05', 'Function test passed; confirm with design.', 'PIC', pa(3, 4))
+  act(has(otherPart(2, 0), 'pp-1'), 11, 'Update drawing revision in IBOM', 'Vendor', 'Open', '2026-11-30', 'IBOM still shows revision B.', 'PIC', pa(2, 0))
 
   // ── NG (no-go) rounds on the NG-tracked activity (pp-11) ──
   const ngEntry = find('31100-M74LD0', 'pp-11') ?? find('71811-M82P00', 'pp-11')
@@ -1534,6 +1591,14 @@ function seedExceptions(entries: ActivityEntry[], parts: PartRecord[]): DelayRea
     }
     ngEntry.ngRounds = [...(ngEntry.ngRounds ?? []), openRound]
   }
+  // Client, Dec 18: NG rounds on other vendors' parts too (one open, one resolved then open again).
+  const ng3 = has(otherPart(2, 4), 'pp-11')
+  if (ng3) ng3.ngRounds = [{ round: 1, reason: 'Flash on the parting line beyond 0.2 mm — rework and resubmit.', by: 'PIC', byName: picByPart.get(ng3.partNo) ?? 'Anita Desai', at: '2026-10-11T10:00:00Z', targetDate: '2026-10-21' }]
+  const ng4 = has(otherPart(3, 4), 'pp-11')
+  if (ng4) ng4.ngRounds = [
+    { round: 1, reason: 'Free length out of tolerance.', by: 'PIC', byName: picByPart.get(ng4.partNo) ?? 'Suresh Nair', at: '2026-10-07T10:00:00Z', targetDate: '2026-10-12', resolvedAt: '2026-10-12T10:00:00Z' },
+    { round: 2, reason: 'Load at working height still low — resubmit.', by: 'PIC', byName: picByPart.get(ng4.partNo) ?? 'Suresh Nair', at: '2026-10-12T10:00:00Z', targetDate: '2026-10-24' }
+  ]
   const ngEntry2 = find('35520-M68P00', 'pp-11')
   if (ngEntry2 && ngEntry2 !== ngEntry) {
     ngEntry2.ngRounds = [
@@ -1579,6 +1644,13 @@ function seedExceptions(entries: ActivityEntry[], parts: PartRecord[]): DelayRea
   delay('31100-M74LD0', 'pp-2', 1, 'Material shortage', 'Submitted', '2026-10-10', 'Resin lot delayed at port; expedited shipment booked.', '2026-10-24')
   delay('71811-M82P00', 'pp-3', 2, 'Tooling rework', 'Accepted', '2026-10-09', 'Mould cavity polishing took longer than planned.', '2026-10-20')
   delay('84701-M55R10', 'pp-4', 3, 'Manpower', 'Accepted', '2026-10-08', 'Shift shortage over the festival week.', '2026-10-18')
+  // Client, Dec 18: the other vendors' delay reasons — waiting for the PIC, accepted, sent back.
+  const delayIf = (v: number, k: number, activityId: string, ...rest: [number, string, DelayReason['status'], string, string, string, string?]) => { if (has(otherPart(v, k), activityId)) delay(otherPart(v, k), activityId, ...rest) }
+  delayIf(1, 4, 'pp-1', 4, 'Material shortage', 'Submitted', '2026-10-06', 'Wire rod delivery slipped two weeks at the mill.', '2026-10-27')
+  delayIf(1, 5, 'pp-2', 5, 'Tooling rework', 'SentBack', '2026-10-07', 'Die re-cut after first trial.', '2026-10-30', 'Give the tool maker\'s committed date, not an estimate.')
+  delayIf(2, 4, 'pp-1', 6, 'Design change', 'Accepted', '2026-10-05', 'Rib added after the ECN; drawing re-released.', '2026-10-22')
+  delayIf(3, 4, 'pp-2', 7, 'Manpower', 'Submitted', '2026-10-08', 'Spec meeting engineer on leave; rescheduled.', '2026-10-25')
+  delayIf(0, 4, 'pp-4', 8, 'Sub-supplier delay', 'Accepted', '2026-10-09', 'Tier-2 list from the foundry came late.', '2026-10-19')
 
   return delayReasons
 }

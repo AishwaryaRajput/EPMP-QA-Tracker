@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 225)
+  assert.equal(STORE_VERSION, 226)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3672,12 +3672,18 @@ section('MSIL dashboards: page builders (real tracker data)')
     const e: any = {}; b(e, inst({ ot_status: 'OT', ot_msil_status: 'Awaiting MSIL', ot_planned_date: '2099-01-01', ot_delay_reason: [{ reason: 'Tool maturation delay' }] }), ctx(10, get))
     assert.equal(e.otDelay, true); assert.equal(e.oCat, 'tmd')
   })
-  t('PPVT: MSIL scope waits for MSIL\'s own PPVT; Both NG counts under Quality and Capacity', async () => {
+  t('PPVT: the round counts once it reaches MSIL; Both NG counts under Quality and Capacity', async () => {
     const { PAGE_BUILDERS } = await import('../src/mock/clientDashboardBuilders')
     const b = PAGE_BUILDERS['ppvt-confirmation.html']
     const m: any = {}; b(m, inst({ scope: 'MSIL scope', vendor_ppvt: [{ overall_status: 'OK' }] }), ctx())
     assert.equal(m.sc, 'MSIL'); assert.equal(m.st, null); assert.equal(m.pd, 1); assert.equal(m.cmp, 'Pending')
-    const v: any = {}; b(v, inst({ scope: 'Vendor scope', vendor_ppvt: [{ overall_status: 'Both NG', ppvt_actual_date: APP_TODAY }] }), ctx())
+    const k: any = {}; b(k, inst({ scope: 'MSIL scope', vendor_ppvt: [{ overall_status: 'OK', ppvt_actual_date: APP_TODAY }], msil_requirement: [{ shown_status: 'OK' }] }), ctx())
+    assert.equal(k.st, 'OK'); assert.equal(k.dn, 1); assert.equal(k.pvd, 0)
+    const c: any = {}; b(c, inst({ scope: 'Vendor scope', vendor_ppvt: [{ overall_status: 'OK', ppvt_actual_date: APP_TODAY }] }, { status: 'Approved' }), ctx())
+    assert.equal(c.st, 'OK')
+    const o: any = {}; b(o, inst({ scope: 'Vendor scope', vendor_ppvt: [{ overall_status: 'OK', ppvt_actual_date: APP_TODAY }] }), ctx())
+    assert.equal(o.st, null)
+    const v: any = {}; b(v, inst({ scope: 'Vendor scope', vendor_ppvt: [{ overall_status: 'Both NG', ppvt_actual_date: APP_TODAY }], msil_requirement: [{ shown_status: 'Both NG' }] }), ctx())
     assert.equal(v.ng, 1); assert.equal(v.q, 1); assert.equal(v.c, 1); assert.equal(v.open, 1)
   })
   t('Newness: a combined score ranks by its highest number; no score = not applicable', async () => {
@@ -3719,4 +3725,34 @@ t('First-time right over decided forms; audits apart; OTOP by MSIL; deviations o
   assert.equal(s.inspections, 1); assert.equal(s.ngCount, 1); assert.equal(s.audits, 1); assert.equal(s.auditNg, 1)
   assert.equal(s.otop + s.nonOtop, 0); assert.equal(s.otopPending, 1)
   assert.equal(s.deviations, 2); assert.equal(s.deviationsApproved, 1); assert.equal(s.deviationsRejected, 1)
+})
+
+t('Sample audit log (client, Dec 18): built from the sample data — every NG round and transfer logged, in time order', async () => {
+  const { sampleAuditLog } = await import('../src/mock/sampleAudit')
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const htx = [
+    { id: 'a', fromPartNo: d.parts[0].partNo, toPartNos: [d.parts[1].partNo], templateRowIds: [], keepSourceActive: true, requestedBy: 'PIC', requestedByName: 'X', requestedAt: '2026-10-01T10:00:00Z', status: 'Pending' },
+    { id: 'b', fromPartNo: d.parts[0].partNo, toPartNos: [d.parts[2].partNo], templateRowIds: [], keepSourceActive: true, requestedBy: 'PIC', requestedByName: 'X', requestedAt: '2026-10-02T10:00:00Z', status: 'Rejected', decidedBy: 'SIC', decidedAt: '2026-10-03T10:00:00Z' }
+  ] as any
+  const log = sampleAuditLog(d, SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, htx, 'Minda Industries')
+  const rounds = d.entries.reduce((a, e) => a + (e.ngRounds?.length ?? 0), 0)
+  assert.ok(rounds >= 4)
+  assert.equal(log.filter((x) => x.action === 'Submission marked NG').length, rounds)
+  assert.equal(log.filter((x) => x.action === 'History transfer requested').length, 2)
+  assert.equal(log.filter((x) => x.action === 'History transfer rejected').length, 1)
+  assert.ok(log.some((x) => x.action === 'Excel template downloaded') && log.some((x) => x.action === 'Excel upload staged'))
+  assert.deepEqual(log.map((x) => x.at), [...log.map((x) => x.at)].sort())
+  assert.equal(new Set(log.map((x) => x.id)).size, log.length)
+})
+t('Demo data (client, Dec 18): five vendors; the other vendors have parts at every step, NG and Non-OTOP cases, and parts not started', () => {
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const others = d.parts.filter((p) => p.vendorName !== 'Minda Industries')
+  assert.equal(new Set(others.map((p) => p.vendorName)).size, 4)
+  const mine = (e: any) => others.some((p) => p.partNo === e.partNo)
+  const states = new Set(d.entries.filter(mine).map((e) => e.validationState))
+  for (const s of ['Draft', 'Submitted', 'Sent back', 'Approved']) assert.ok(states.has(s as any), s)
+  assert.ok(d.entries.some((e) => mine(e) && e.values.inspection_status === 'NG'))
+  assert.ok(d.entries.some((e) => mine(e) && e.values.otop_msil_status === 'Non-OTOP'))
+  assert.ok(others.some((p) => !d.entries.some((e) => e.partNo === p.partNo)), 'a part with nothing started')
+  assert.ok(others.some((p) => d.partReleases.some((r) => r.partNo === p.partNo) && !d.partAcks.some((a) => a.partNo === p.partNo)), 'a part not acknowledged')
 })

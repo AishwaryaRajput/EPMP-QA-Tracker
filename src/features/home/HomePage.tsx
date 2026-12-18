@@ -170,7 +170,8 @@ export function HomePage() {
   const tasks = useMemo<Task[]>(() => {
     const out: Task[] = []
     for (const inst of instances) {
-      if (!inst.entry || inst.notApplicable || inst.dates.status !== 'resolved') continue
+      // A bundled part shows its main part's form: the task is the main part's (listed once).
+      if (!inst.entry || inst.notApplicable || inst.dates.status !== 'resolved' || inst.bundledTo) continue
       const st = inst.entry.validationState
       let kind = ''
       if (st === 'Submitted' && (currentPersona === 'PIC' || currentPersona === 'SIC' || currentPersona === 'DPM')) {

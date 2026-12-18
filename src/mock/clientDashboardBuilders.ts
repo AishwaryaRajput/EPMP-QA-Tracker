@@ -371,10 +371,16 @@ const ppvt: PageBuilder = (p, inst) => {
   const msilScope = v.scope === 'MSIL scope'
   // A part without a scope yet counts under Vendor scope (the vendor's PPVT comes first in both).
   p.sc = msilScope ? 'MSIL' : 'Vendor'
-  // MSIL scope: MSIL's own PPVT counts (pending until MSIL has done it); Vendor scope: the vendor's PPVT.
-  const first = rows(msilScope ? v.msil_ppvt : v.vendor_ppvt).find((r) => !blank(r.overall_status))
-  const ov = String(first?.overall_status ?? '')
-  p.pvd = first ? days(first.ppvt_actual_date) : null
+  // The PPVT result as MSIL has it (rule: MSIL's result counts): the first round on MSIL's "Re-PPVT / Countermeasure
+  // Verification / OK As it Is" list — its status once the round reached MSIL (both scopes). Pending until then.
+  // A round without a requirement (OK) counts once MSIL has it: MSIL's own PPVT (MSIL scope), or the case closed by MSIL
+  // (Vendor scope).
+  const judged = rows(v.msil_requirement).find((r) => !blank(r.shown_status))
+  const own = rows(msilScope ? v.msil_ppvt : v.vendor_ppvt).find((r) => !blank(r.overall_status))
+  const closed = inst.status === 'Approved' || v.cycle_status === 'Closed'
+  const ov = String(judged?.shown_status ?? (own && (msilScope || (closed && own.overall_status === 'OK')) ? own.overall_status : ''))
+  const first = rows(msilScope && rows(v.msil_ppvt).some((r) => !blank(r.ppvt_actual_date)) ? v.msil_ppvt : v.vendor_ppvt).find((r) => !blank(r.ppvt_actual_date))
+  p.pvd = ov && first ? days(first.ppvt_actual_date) : null
   p.st = !ov ? null : ov === 'OK' ? 'OK' : 'NG'
   p.cat = p.cr = p.tgt = p.cor = null
   let q = false, cap = false
@@ -440,7 +446,7 @@ export const PAGE_NOTES: Record<string, string[]> = {
   'part-inspection-deviation-status-mpp.html': ['Done once MSIL has given its result; delayed against the trial\'s MRD'],
   'homologation-marking-confirmation.html': ['Camera available = in place or being put in; no implementation date yet'],
   'otop-status-mpp.html': ['ECN known only from Non-OTOP reasons; "Source Selection Delay" is not a tracker reason'],
-  'ppvt-confirmation.html': ['MSIL scope waits for MSIL\'s own PPVT; no scope yet = Vendor scope; Both NG counts under Quality and Capacity']
+  'ppvt-confirmation.html': ['Result = the first round as MSIL has it (its requirement list, MSIL\'s own PPVT, or an OK case MSIL closed); pending until then; no scope yet = Vendor scope; Both NG counts under Quality and Capacity']
 }
 
 // ── Summary dashboards ───────────────────────────────────────────────────────────────────────────────────────────────

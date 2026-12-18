@@ -16,7 +16,9 @@ import { withDashboardExtras } from '../mock/dashboardExtras'
 // v49: OT status (pp-9) corrections — new pp-9 definition (taken from the seed via RULE_CONFIG_IDS), plain-text reason +
 // remark values turned into { reason, remark } (any activity), old pp-9 status words cleared, the Delay / Non-OT reason
 // lists replaced unless an Admin had edited them.
-export const STORE_VERSION = 225
+export const STORE_VERSION = 226
+// v226: client, Dec 18 — the other vendors' parts at every step (stage parts, NG / Non-OTOP cases, not started, not
+// acknowledged); more deviations, actions, NG rounds and delay reasons; a sample audit log; a rejected history transfer.
 // v225: client, Dec 18 — sample parts from four more vendors (Lessons learnt comparisons); sample deviation approval
 // statuses of raised deviations in a realistic mix.
 // v224: client, Dec 18 — Lessons learnt counts audit NG apart from inspection NG, OTOP by MSIL's judgement, and the

@@ -206,6 +206,8 @@ export function pct(n: number, d: number): number {
 /** Turn vendor scores into ranked, human-readable lessons-learnt insights. */
 export function buildInsights(scores: VendorScore[]): Insight[] {
   const out: Insight[] = []
+  const tracked = scores.reduce((a, s) => a + s.activitiesTracked, 0)
+  const devAvg = tracked ? scores.reduce((a, s) => a + s.deviations, 0) / tracked : 0
   for (const s of scores) {
     // First-time-right (quality of submissions).
     if (s.decided >= 2) {
@@ -256,13 +258,15 @@ export function buildInsights(scores: VendorScore[]): Insight[] {
         weight: 45 + nonOtopPct
       })
     }
-    // Deviation propensity.
-    if (s.deviations >= 2) {
+    // Deviation propensity (client, Dec 18): only a vendor clearly above the others — at least 10% of its forms and a
+    // quarter above the average of all vendors (with one vendor: 10% alone).
+    const rate = s.activitiesTracked ? s.deviations / s.activitiesTracked : 0
+    if (s.deviations >= 2 && rate >= Math.max(0.1, devAvg * 1.25 * (scores.length > 1 ? 1 : 0))) {
       out.push({
         id: `dev-${s.vendorName}`, tone: 'watch', vendorName: s.vendorName,
-        title: `${s.vendorName}: ${s.deviations} deviations raised`,
-        detail: `${s.deviationsApproved} approved, ${s.deviationsRejected} rejected. Frequent deviations — review tolerance/spec alignment upfront.`,
-        weight: 35 + s.deviations * 3
+        title: `${s.vendorName}: deviations on ${Math.round(rate * 100)}% of forms`,
+        detail: `${s.deviations} deviations raised (${s.deviationsApproved} approved, ${s.deviationsRejected} rejected)${scores.length > 1 ? `, against ${Math.round(devAvg * 100)}% across all vendors` : ''}. Review tolerance / spec alignment upfront.`,
+        weight: 35 + Math.round(rate * 100)
       })
     }
   }
