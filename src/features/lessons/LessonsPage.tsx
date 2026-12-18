@@ -74,9 +74,9 @@ function HeatMapView({ map }: { map: HeatMap }) {
   )
 }
 
-function Metric({ label, value, suffix }: { label: string; value: number | string; suffix?: string }) {
+function Metric({ label, value, suffix, title }: { label: string; value: number | string; suffix?: string; title?: string }) {
   return (
-    <div className="rounded-lg border border-[var(--color-border)] bg-white px-3 py-2">
+    <div className="rounded-lg border border-[var(--color-border)] bg-white px-3 py-2" title={title}>
       <div className="text-[16px] font-bold leading-tight text-[#101828]">{value}{suffix}</div>
       <div className="text-[10px] uppercase tracking-wide text-[var(--color-muted)]">{label}</div>
     </div>
@@ -84,8 +84,11 @@ function Metric({ label, value, suffix }: { label: string; value: number | strin
 }
 
 function VendorCard({ s }: { s: VendorScore }) {
-  const ftr = pct(s.firstTimeRight, s.approved || 1)
+  // Client, Dec 18: first-time right out of every decided form (approved or sent back); audits apart from inspections;
+  // Non-OTOP out of the parts MSIL has judged.
+  const ftr = pct(s.firstTimeRight, s.decided || 1)
   const ng = pct(s.ngCount, s.inspections || 1)
+  const auditNg = pct(s.auditNg, s.audits || 1)
   const nonOtop = pct(s.nonOtop, s.otop + s.nonOtop || 1)
   return (
     <Card>
@@ -93,11 +96,12 @@ function VendorCard({ s }: { s: VendorScore }) {
         <h3 className="m-0 text-[13px] font-semibold text-[#101828]">{s.vendorName}</h3>
         <span className="text-[10.5px] text-[var(--color-muted)]">{s.parts} parts · {s.activitiesTracked} activities</span>
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Metric label="First-time right" value={ftr} suffix="%" />
-        <Metric label="Sent back" value={s.sentBacks} />
-        <Metric label="Inspection NG" value={s.inspections ? ng : '—'} suffix={s.inspections ? '%' : ''} />
-        <Metric label="Non-OTOP" value={s.otop + s.nonOtop ? nonOtop : '—'} suffix={s.otop + s.nonOtop ? '%' : ''} />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <Metric label="First-time right" value={s.decided ? ftr : '—'} suffix={s.decided ? '%' : ''} title={`${s.firstTimeRight} of ${s.decided} decided forms approved without a send-back`} />
+        <Metric label="Sent back" value={s.sentBacks} title="Forms sent back at least once" />
+        <Metric label="Inspection NG" value={s.inspections ? ng : '—'} suffix={s.inspections ? '%' : ''} title={`${s.ngCount} of ${s.inspections} inspections NG`} />
+        <Metric label="Audit NG" value={s.audits ? auditNg : '—'} suffix={s.audits ? '%' : ''} title={`${s.auditNg} of ${s.audits} audits found NG observations`} />
+        <Metric label="Non-OTOP" value={s.otop + s.nonOtop ? nonOtop : '—'} suffix={s.otop + s.nonOtop ? '%' : ''} title={`${s.nonOtop} of ${s.otop + s.nonOtop} judged by MSIL${s.otopPending ? ` · ${s.otopPending} awaiting MSIL` : ''}`} />
       </div>
       {(s.topNgCategory || s.topDelayReason || s.deviations > 0) && (
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[10.5px] text-[var(--color-muted)]">
@@ -254,8 +258,8 @@ export function LessonsPage() {
         </div>
       )}
 
-      {/* Forecast — at-risk parts */}
-      <h2 className="mb-2 text-[12px] font-semibold text-[#101828]">Forecast · at-risk parts {shownPredictions.length > 0 && `(${shownPredictions.length})`}</h2>
+      {/* Forecast — at-risk items (part × activity) */}
+      <h2 className="mb-2 text-[12px] font-semibold text-[#101828]">Forecast · at-risk items {shownPredictions.length > 0 && `(${shownPredictions.length} part × activity)`}</h2>
       {shownPredictions.length === 0 ? (
         <Card className="mb-6"><p className="py-6 text-center text-sm text-[var(--color-muted)]">No at-risk open activities projected for this selection.</p></Card>
       ) : (

@@ -31,12 +31,18 @@ export interface VendorScore {
   /** First-time-right: approved with no prior "Sent back" in history. */
   firstTimeRight: number
   sentBacks: number
+  /** Forms MSIL has decided on: approved, or sent back at least once (the first-time-right base). */
+  decided: number
   /** Inspection NG occurrences across inspection-style activities. */
   ngCount: number
   inspections: number
-  /** OTOP vs Non-OTOP from OTOP activities. */
+  /** Audit results (insight group 'audit', e.g. process audit) and how many found NG — counted apart from inspections. */
+  audits: number
+  auditNg: number
+  /** OTOP vs Non-OTOP from OTOP activities (MSIL's judgement), and those MSIL has not judged yet. */
   otop: number
   nonOtop: number
+  otopPending: number
   deviations: number
   deviationsApproved: number
   deviationsRejected: number
@@ -71,12 +77,24 @@ function insightOf(def: ActivityDefinition | undefined, e: ActivityEntry) {
     const txt = typeof val === 'string' ? val : val && typeof val === 'object' && !Array.isArray(val) ? String(val.reason ?? '') : ''
     if (txt.trim()) delays.push(txt)
   }
+  // Deviations recorded on the form (insight 'deviation'): raised, and its approval from the first status field with a value.
+  let devRaised = false, devApproved = false, devRejected = false
+  for (const f of fields) {
+    if (f.insight?.kind !== 'deviation' || e.values[f.key] !== f.insight.raisedValue) continue
+    devRaised = true
+    const st = (f.insight.statusFields ?? []).map((k) => e.values[k]).find((x) => x !== undefined && x !== '')
+    devApproved = f.insight.approvedValue !== undefined && st === f.insight.approvedValue
+    devRejected = f.insight.rejectedValue !== undefined && st === f.insight.rejectedValue
+  }
+  const audit = !!result && result.insight?.kind === 'result' && result.insight.group === 'audit'
   return {
     inspected: !!result,
+    audit,
     ng: !!result && result.insight?.kind === 'result' && e.values[result.key] === result.insight.ngValue,
     onTime: onTime.some((f) => f.insight?.kind === 'onTime' && e.values[f.key] === f.insight.onValue),
     missed: onTime.some((f) => f.insight?.kind === 'onTime' && e.values[f.key] === f.insight.missValue),
-    cats, delays
+    pending: onTime.some((f) => f.insight?.kind === 'onTime' && f.insight.pendingValue !== undefined && e.values[f.key] === f.insight.pendingValue),
+    cats, delays, devRaised, devApproved, devRejected
   }
 }
 
@@ -107,8 +125,8 @@ export function buildVendorScores({ entries, parts, activities, templateRows }: 
     let s = scores.get(v)
     if (!s) {
       s = {
-        vendorName: v, parts: 0, activitiesTracked: 0, approved: 0, firstTimeRight: 0, sentBacks: 0,
-        ngCount: 0, inspections: 0, otop: 0, nonOtop: 0, deviations: 0, deviationsApproved: 0,
+        vendorName: v, parts: 0, activitiesTracked: 0, approved: 0, firstTimeRight: 0, sentBacks: 0, decided: 0,
+        ngCount: 0, inspections: 0, audits: 0, auditNg: 0, otop: 0, nonOtop: 0, otopPending: 0, deviations: 0, deviationsApproved: 0,
         deviationsRejected: 0, redNow: 0
       }
       scores.set(v, s)
@@ -143,18 +161,28 @@ export function buildVendorScores({ entries, parts, activities, templateRows }: 
       s.approved += 1
       if (!hadSendBack) s.firstTimeRight += 1
     }
+    // Client, Dec 18: first-time right is out of every form MSIL decided on — approved, or sent back (still open or not).
+    if (e.validationState === 'Approved' || hadSendBack) s.decided += 1
 
     const ins = insightOf(actById.get(e.activityId), e)
-    // Inspection result (FieldDefinition.insight 'result').
-    if (ins.inspected) { s.inspections += 1; if (ins.ng) s.ngCount += 1 }
-    // On time (insight 'onTime', e.g. OTOP).
+    // Inspection / audit result (FieldDefinition.insight 'result'): audits counted apart (client, Dec 18).
+    if (ins.inspected && ins.audit) { s.audits += 1; if (ins.ng) s.auditNg += 1 }
+    else if (ins.inspected) { s.inspections += 1; if (ins.ng) s.ngCount += 1 }
+    // On time (insight 'onTime', e.g. OTOP by MSIL's judgement); not judged yet counted apart.
     if (ins.onTime) s.otop += 1
     else if (ins.missed) s.nonOtop += 1
-    // Deviations on the entry.
-    for (const d of e.deviations ?? []) {
+    else if (ins.pending) s.otopPending += 1
+    // Deviations: the deviation records on the entry, else the one recorded on the form (insight 'deviation').
+    const devs = e.deviations ?? []
+    for (const d of devs) {
       s.deviations += 1
       if (d.status === 'Approved') s.deviationsApproved += 1
       if (d.status === 'Rejected') s.deviationsRejected += 1
+    }
+    if (!devs.length && ins.devRaised) {
+      s.deviations += 1
+      if (ins.devApproved) s.deviationsApproved += 1
+      if (ins.devRejected) s.deviationsRejected += 1
     }
     // Delay reasons and NG categories for the "top reason" insights.
     for (const r of ins.delays) delayReasons.get(v)!.set(r, (delayReasons.get(v)!.get(r) ?? 0) + 1)
@@ -180,20 +208,20 @@ export function buildInsights(scores: VendorScore[]): Insight[] {
   const out: Insight[] = []
   for (const s of scores) {
     // First-time-right (quality of submissions).
-    if (s.approved + s.sentBacks >= 2) {
-      const ftr = pct(s.firstTimeRight, s.approved || 1)
+    if (s.decided >= 2) {
+      const ftr = pct(s.firstTimeRight, s.decided)
       if (ftr < 60 && s.sentBacks >= 1) {
         out.push({
           id: `ftr-${s.vendorName}`, tone: 'risk', vendorName: s.vendorName,
           title: `${s.vendorName}: low first-time-right`,
-          detail: `${s.sentBacks} submission${s.sentBacks === 1 ? '' : 's'} sent back; only ${ftr}% approved on first pass. Plan an extra validation cycle.`,
+          detail: `${s.sentBacks} submission${s.sentBacks === 1 ? '' : 's'} sent back; only ${ftr}% of ${s.decided} decided forms approved on the first pass. Plan an extra validation cycle.`,
           weight: 80 - ftr
         })
       } else if (ftr >= 85) {
         out.push({
           id: `ftr-${s.vendorName}`, tone: 'good', vendorName: s.vendorName,
           title: `${s.vendorName}: strong first-time-right`,
-          detail: `${ftr}% of submissions approved on the first pass — reliable on documentation.`,
+          detail: `${ftr}% of ${s.decided} decided forms approved on the first pass${s.sentBacks ? ` (${s.sentBacks} sent back)` : ''} — reliable on documentation.`,
           weight: 20
         })
       }
@@ -208,13 +236,23 @@ export function buildInsights(scores: VendorScore[]): Insight[] {
         weight: 40 + ng
       })
     }
+    // Audit NG (e.g. process audits that found NG observations).
+    if (s.audits >= 2 && s.auditNg >= 1) {
+      const ng = pct(s.auditNg, s.audits)
+      out.push({
+        id: `audit-${s.vendorName}`, tone: ng >= 40 ? 'risk' : 'watch', vendorName: s.vendorName,
+        title: `${s.vendorName}: audit NG rate ${ng}%`,
+        detail: `${s.auditNg} of ${s.audits} audits found NG observations. Plan follow-up audits.`,
+        weight: 38 + ng
+      })
+    }
     // OTOP.
     if (s.otop + s.nonOtop >= 2 && s.nonOtop >= 1) {
       const nonOtopPct = pct(s.nonOtop, s.otop + s.nonOtop)
       out.push({
         id: `otop-${s.vendorName}`, tone: nonOtopPct >= 40 ? 'risk' : 'watch', vendorName: s.vendorName,
         title: `${s.vendorName}: ${nonOtopPct}% Non-OTOP`,
-        detail: `${s.nonOtop} of ${s.otop + s.nonOtop} OTOP checks missed${s.topDelayReason ? ` — recurring reason: ${s.topDelayReason}` : ''}.`,
+        detail: `${s.nonOtop} of ${s.otop + s.nonOtop} parts judged by MSIL are Non-OTOP${s.otopPending ? ` (${s.otopPending} more awaiting MSIL)` : ''}${s.topDelayReason ? ` — recurring reason: ${s.topDelayReason}` : ''}.`,
         weight: 45 + nonOtopPct
       })
     }
@@ -394,10 +432,11 @@ export interface RiskPrediction {
 /** Narrow a vendor's history to the activities sharing a family (by shared status keys). */
 function familyRates(
   entries: ActivityEntry[], partByNo: Map<string, PartRecord>, rowById: Map<string, TemplateRow>,
-  vendorName: string, activityId: string, def: ActivityDefinition | undefined
-): { total: number; late: number; ng: number; inspections: number; sentBack: number; otopMiss: number; otopTotal: number } {
-  let total = 0, late = 0, ng = 0, inspections = 0, sentBack = 0, otopMiss = 0, otopTotal = 0
+  vendorName: string, activityId: string, def: ActivityDefinition | undefined, self?: ActivityEntry
+): { total: number; late: number; ng: number; inspections: number; audit: boolean; sentBack: number; otopMiss: number; otopTotal: number } {
+  let total = 0, late = 0, ng = 0, inspections = 0, sentBack = 0, otopMiss = 0, otopTotal = 0, audit = false
   for (const e of entries) {
+    if (e === self) continue // the open form itself is not its own track record
     const part = partByNo.get(e.partNo)
     const row = rowById.get(e.templateRowId)
     if (!part || !row || part.supersededBy || part.vendorName !== vendorName) continue
@@ -405,12 +444,12 @@ function familyRates(
     total += 1
     if (e.history.some((h) => h.action === 'Sent back')) sentBack += 1
     const ins = insightOf(def, e)
-    if (ins.inspected) { inspections += 1; if (ins.ng) ng += 1 }
+    if (ins.inspected) { inspections += 1; if (ins.ng) ng += 1; if (ins.audit) audit = true }
     if (ins.onTime || ins.missed) { otopTotal += 1; if (ins.missed) otopMiss += 1 }
     // Late: a field whose configuration says which value marks the part late (FieldDefinition.lateWhen).
     if ((def?.fields ?? []).some((f) => f.lateWhen !== undefined && e.values[f.key] !== undefined && String(e.values[f.key]) === f.lateWhen)) late += 1
   }
-  return { total, late, ng, inspections, sentBack, otopMiss, otopTotal }
+  return { total, late, ng, inspections, audit, sentBack, otopMiss, otopTotal }
 }
 
 /**
@@ -433,7 +472,7 @@ export function predictRisk(ctx: Ctx, instanceRyg: { partNo: string; activityId:
     const act = row ? actById.get(row.activityId) : undefined
     if (!part || !row || !act || part.supersededBy) continue
 
-    const r = familyRates(entries, partByNo, rowById, part.vendorName, row.activityId, act)
+    const r = familyRates(entries, partByNo, rowById, part.vendorName, row.activityId, act, e)
     const ryg = rygByKey.get(`${row.id}|${part.partNo}`) ?? 'Green'
 
     let score = 0
@@ -450,7 +489,12 @@ export function predictRisk(ctx: Ctx, instanceRyg: { partNo: string; activityId:
 
     // NG history → predict rework.
     const ngPct = pct(r.ng, r.inspections || 1)
-    if (r.inspections >= 2 && ngPct >= 40) { score += 20; reasons.push(`NG on ${r.ng}/${r.inspections} past inspections`); outcome = 'Likely NG — plan re-inspection' }
+    if (r.inspections >= 2 && ngPct >= 40) {
+      score += 20
+      // Client, Dec 18: an audit's NG is an NG observation (follow-up audit), an inspection's a re-inspection.
+      if (r.audit) { reasons.push(`NG observations in ${r.ng}/${r.inspections} past audits`); outcome = 'Likely NG observations — plan a follow-up audit' }
+      else { reasons.push(`NG on ${r.ng}/${r.inspections} past inspections`); outcome = 'Likely NG — plan re-inspection' }
+    }
 
     // OTOP miss history.
     if (r.otopTotal >= 2 && r.otopMiss >= 1) { score += 15; reasons.push(`missed OTOP ${r.otopMiss}/${r.otopTotal} times`); if (outcome === 'On track') outcome = 'Likely late at OTOP' }

@@ -41,11 +41,15 @@ export const INSIGHT_FIELDS: Record<string, import('../domain').FieldInsight> = 
   inspection_status: { kind: 'result', ngValue: 'NG' },
   status: { kind: 'result', ngValue: 'NG' },
   bcf_status: { kind: 'result', ngValue: 'NG' },
-  audit_status: { kind: 'result', ngValue: 'NG' },
+  // Dec 18: a process audit's NG is an audit finding, counted apart from inspections.
+  audit_status: { kind: 'result', ngValue: 'NG', group: 'audit' },
   ng_dropdown: { kind: 'ngCategory' },
   ng_category: { kind: 'ngCategory' },
   ng_rows: { kind: 'ngCategory', column: 'cat' },
-  otop_status: { kind: 'onTime', onValue: 'OTOP', missValue: 'Non-OTOP' }
+  // Dec 18: MSIL's judgement counts (as on the dashboards), not the vendor's own OTOP status.
+  otop_msil_status: { kind: 'onTime', onValue: 'OTOP', missValue: 'Non-OTOP', pendingValue: 'Awaiting MSIL' },
+  // Dec 18: deviations recorded on the form itself (OT, OTOP, Part Inspection, Homologation …).
+  deviation_raised: { kind: 'deviation', raisedValue: 'Yes', statusFields: ['deviation_approval_status', 'e_doc_approval_status'], approvedValue: 'Approved', rejectedValue: 'Rejected' }
 }
 /** Fields whose value (compared as text) marks the part as late / beyond MRD. Config flag `lateWhen`. */
 export const LATE_FIELD_VALUES: Record<string, string> = { actual_date_beyond_mrd: 'Y', correction_beyond_mrd: 'true' }

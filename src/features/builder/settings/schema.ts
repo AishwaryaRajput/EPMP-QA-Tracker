@@ -51,7 +51,7 @@ export type SchemaId =
   | 'syncRule' | 'hostPair' | 'dropNote' | 'hostLatest' | 'workspaceStep' | 'groupTitles' | 'hiddenFrom' | 'compare' | 'comparePair' | 'enteredByRule'
   | 'countRows' | 'sumRows' | 'pivotSummary' | 'fieldRule' | 'legacyRule' | 'notify' | 'override' | 'overrideNotify' | 'reasonRemark' | 'sapView'
   | 'sapAddTo' | 'sapMark' | 'tile' | 'pullFrom' | 'derivedSap' | 'derivedActivity' | 'derivedWhere' | 'derivedCount' | 'autoFillAuthor'
-  | 'autoFillField' | 'insightResult' | 'insightNgCategory' | 'insightOnTime' | 'tag' | 'warn' | 'altLabel' | 'flow' | 'approvalStep'
+  | 'autoFillField' | 'insightResult' | 'insightNgCategory' | 'insightOnTime' | 'insightDeviation' | 'tag' | 'warn' | 'altLabel' | 'flow' | 'approvalStep'
   | 'sendBackWhen' | 'headline' | 'cascade' | 'cascadeStep' | 'fieldGrid' | 'fieldGridRow' | 'validationRule' | 'parameter' | 'groupReview' | 'groupOnAccept' | 'groupRepeat'
   | 'deviation' | 'raisedValues' | 'defaultWindow' | 'ryg' | 'rygDuration' | 'rygSingle' | 'rygQuality' | 'rygTable' | 'rygLimits' | 'dependency'
 
@@ -175,7 +175,7 @@ const field: Spec<FieldDefinition & { fetchedAttributeKey?: string }> = {
   showInDrillList: b('Column in the drill-down list'),
   isDelayReason: b('Holds a delay reason (Lessons learnt)'),
   lateWhen: tx('Value that counts as late (Lessons learnt)'),
-  insight: k({ t: 'union', tag: 'kind', variants: { result: 'insightResult', ngCategory: 'insightNgCategory', onTime: 'insightOnTime' }, labels: { result: 'Inspection / audit result', ngCategory: 'NG category', onTime: 'On-time status' } }, 'Counts in the vendor track record as'),
+  insight: k({ t: 'union', tag: 'kind', variants: { result: 'insightResult', ngCategory: 'insightNgCategory', onTime: 'insightOnTime', deviation: 'insightDeviation' }, labels: { result: 'Inspection / audit result', ngCategory: 'NG category', onTime: 'On-time status', deviation: 'Deviation raised' } }, 'Counts in the vendor track record as'),
   // Tables
   columns: { label: 'Columns', kind: { t: 'objs', schema: 'column' }, elsewhere: 'Table columns' },
   derivedRows: k({ t: 'union', tag: 'from', variants: { sap: 'derivedSap', activity: 'derivedActivity', count: 'derivedCount' }, labels: { sap: 'Fetched from SAP', activity: 'Another activity\'s table', count: 'One row per count' } }, 'Rows come from'),
@@ -338,9 +338,13 @@ const derivedWhere: Spec<NonNullable<Extract<DerivedRows, { from: 'activity' }>[
 const derivedCount: Spec<Extract<DerivedRows, { from: 'count' }>> = { from: null, fieldKey: k({ t: 'field' }, 'Counted table', undefined, true), countColumn: k({ t: 'key' }, 'Count column', undefined, true), labelColumn: k({ t: 'key' }, 'Label column', undefined, true), targetLabelColumn: k({ t: 'column' }, 'Label into', undefined, true), rowsDeletable: b('Rows may be deleted') }
 const autoFillAuthor: Spec<{ from: 'author' }> = { from: null }
 const autoFillField: Spec<{ from: 'field'; key: string }> = { from: null, key: k({ t: 'field' }, 'Field', undefined, true) }
-const insightResult: Spec<Extract<FieldInsight, { kind: 'result' }>> = { kind: null, ngValue: tx('NG value', undefined, true) }
+const insightResult: Spec<Extract<FieldInsight, { kind: 'result' }>> = { kind: null, ngValue: tx('NG value', undefined, true), group: sel('Counted as', ['inspection', 'audit'], undefined, false, { inspection: 'Inspection', audit: 'Audit' }) }
 const insightNgCategory: Spec<Extract<FieldInsight, { kind: 'ngCategory' }>> = { kind: null, column: k({ t: 'column' }, 'Column') }
-const insightOnTime: Spec<Extract<FieldInsight, { kind: 'onTime' }>> = { kind: null, onValue: tx('On-time value', undefined, true), missValue: tx('Missed value', undefined, true) }
+const insightOnTime: Spec<Extract<FieldInsight, { kind: 'onTime' }>> = { kind: null, onValue: tx('On-time value', undefined, true), missValue: tx('Missed value', undefined, true), pendingValue: tx('Not judged yet value') }
+const insightDeviation: Spec<Extract<FieldInsight, { kind: 'deviation' }>> = {
+  kind: null, raisedValue: tx('Value meaning a deviation was raised', undefined, true), statusFields: k({ t: 'fields' }, 'Approval status from (first with a value)'),
+  approvedValue: tx('Approved value'), rejectedValue: tx('Rejected value')
+}
 const tag: Spec<NonNullable<TableColumn['tags']>[number]> = { label: tx('Tag', undefined, true), when: cond('When', undefined, true), tone: sel('Colour', ['danger', 'warning', 'accent']) }
 const warn: Spec<NonNullable<TableColumn['warn']>> = { when: cond('When', undefined, true), message: tx('Message', undefined, true) }
 const altLabel: Spec<NonNullable<TableColumn['altLabel']>> = { when: cond('On rows where', undefined, true), label: tx('Header', undefined, true), optionLabels: k({ t: 'map', value: { t: 'text' } }, 'Words shown there') }
@@ -457,7 +461,7 @@ const SPECS = {
   activity, field, column, rowReview, stage, route, recordTo, outsideView, rowStatus, nextRow, carry, copyRule, syncRule, hostPair, dropNote, hostLatest,
   workspaceStep, groupTitles, hiddenFrom, compare, comparePair, enteredByRule, countRows, sumRows, pivotSummary, fieldRule, legacyRule, notify, override,
   overrideNotify, reasonRemark, sapView, sapAddTo, sapMark, tile, pullFrom, derivedSap, derivedActivity, derivedWhere, derivedCount, autoFillAuthor,
-  autoFillField, insightResult, insightNgCategory, insightOnTime, tag, warn, altLabel, flow, approvalStep, sendBackWhen, headline, cascade, cascadeStep, fieldGrid, fieldGridRow,
+  autoFillField, insightResult, insightNgCategory, insightOnTime, insightDeviation, tag, warn, altLabel, flow, approvalStep, sendBackWhen, headline, cascade, cascadeStep, fieldGrid, fieldGridRow,
   validationRule, parameter, groupReview, groupOnAccept, groupRepeat, deviation, raisedValues, defaultWindow
 }
 // Every schema has an entry (and only those): the type check fails otherwise.

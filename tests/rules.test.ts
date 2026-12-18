@@ -459,7 +459,7 @@ t('plain text reason + remark is read safely (never one key per character)', () 
   assert.ok(fieldMissing({ ...fieldOf('ot_delay_reason'), type: 'reasonRemark', reasonRemark: { listId: 'delay-reasons', remark: 'always' } }, 'Supplier late')!.includes('reason'))
 })
 t('STORE_VERSION migration: new pp-9 definition, strings → reason+remark, old status words, lists replaced', () => {
-  assert.equal(STORE_VERSION, 223)
+  assert.equal(STORE_VERSION, 224)
   const oldPp9 = { ...pp9, delayPopup: undefined, fields: pp9.fields.map((f) => (f.key === 'tool_cutting_status' ? { ...f, options: ['Not Started', 'Started', 'Completed'] } : f)) }
   const persisted = {
     activities: [oldPp9],
@@ -3697,3 +3697,26 @@ section('MSIL dashboards: page builders (real tracker data)')
     assert.equal(summaryStatus({ ...inst({}), entry: undefined, status: 'NotStarted' }), 'Not Ready')
   })
 }
+
+section('Lessons learnt (client, Dec 18): counts that match the dashboards')
+t('First-time right over decided forms; audits apart; OTOP by MSIL; deviations on the form', () => {
+  const parts = [{ partNo: 'X-1', vendorName: 'V' }] as any
+  const acts = SEED_ACTIVITIES
+  const rowOf = (id: string) => SEED_TEMPLATE_ROWS.find((r) => r.activityId === id)!
+  const e = (act: string, values: Record<string, any>, state: string, sentBack = false) => ({
+    id: `${act}-x`, templateRowId: rowOf(act).id, activityId: act, partNo: 'X-1', values, validationState: state,
+    history: sentBack ? [{ action: 'Sent back' }] : [], currentStepIndex: 0, updatedAt: '', updatedBy: 'PIC'
+  }) as any
+  const entries = [
+    e('pp-1', {}, 'Approved'), e('pp-2', {}, 'Sent back', true),
+    e('pp-11', { inspection_status: 'NG' }, 'Submitted'),
+    e('mpp-5', { audit_status: 'NG' }, 'Submitted'),
+    e('mpp-1', { otop_status: 'OTOP', otop_msil_status: 'Awaiting MSIL', deviation_raised: 'Yes', deviation_approval_status: 'Approved' }, 'Submitted'),
+    e('pp-9', { ot_msil_status: 'OT', deviation_raised: 'Yes', deviation_approval_status: 'Rejected' }, 'Submitted')
+  ]
+  const [s] = buildVendorScores({ entries, parts, activities: acts, templateRows: SEED_TEMPLATE_ROWS })
+  assert.equal(s.firstTimeRight, 1); assert.equal(s.decided, 2)
+  assert.equal(s.inspections, 1); assert.equal(s.ngCount, 1); assert.equal(s.audits, 1); assert.equal(s.auditNg, 1)
+  assert.equal(s.otop + s.nonOtop, 0); assert.equal(s.otopPending, 1)
+  assert.equal(s.deviations, 2); assert.equal(s.deviationsApproved, 1); assert.equal(s.deviationsRejected, 1)
+})

@@ -899,14 +899,18 @@ export interface FieldDefinition {
 
 /**
  * How a field feeds the Lessons-learnt track record:
- * - result: an inspection / audit result; `ngValue` (e.g. "NG") counts as NG, any other value as OK.
+ * - result: an inspection / audit result; `ngValue` (e.g. "NG") counts as NG, any other value as OK; `group` says
+ *   which (inspection by default) — the two are counted apart.
  * - ngCategory: the NG category (a dropdown / multi-select, or `column` of a table: one category per row).
- * - onTime: an on-time status; `onValue` counts as on time, `missValue` as missed.
+ * - onTime: an on-time status; `onValue` counts as on time, `missValue` as missed, `pendingValue` as not judged yet.
+ * - deviation: `raisedValue` means a deviation was raised; its approval is the first of `statusFields` holding a value
+ *   (`approvedValue` / `rejectedValue`).
  */
 export type FieldInsight =
-  | { kind: 'result'; ngValue: string }
+  | { kind: 'result'; ngValue: string; group?: 'inspection' | 'audit' }
   | { kind: 'ngCategory'; column?: string }
-  | { kind: 'onTime'; onValue: string; missValue: string }
+  | { kind: 'onTime'; onValue: string; missValue: string; pendingValue?: string }
+  | { kind: 'deviation'; raisedValue: string; statusFields?: string[]; approvedValue?: string; rejectedValue?: string }
 
 export type ValidationState = 'Draft' | 'Submitted' | 'Sent back' | 'Approved'
 
