@@ -212,6 +212,21 @@ const STAGE_PARTS: DemoPartSeed[] = STAGE_NAMES.map((partName, k) => {
   const [model, pic] = STAGE_MODELS[k % STAGE_MODELS.length]
   return { partNo: `${40100 + k * 211}-M9S${String(k + 1).padStart(2, '0')}`, partName, model, vendorName: 'Minda Industries', vendorCode: 'V1001', department: STAGE_DEPTS[(k * 3) % STAGE_DEPTS.length], pic, type: k % 6 === 5 ? 'ECN' : 'NewPart', release: 'ack' }
 })
+// Client, Dec 18: parts from four more vendors, so Lessons learnt (vendor scorecards, heat map) has vendors to compare.
+// The Vendor persona stays Minda's (FIXED_VENDOR_NAME): these parts are worked by MSIL's roles only. Each vendor has its
+// own track record (VENDOR_SEND_BACK): Apex is never sent back, Bharat often, the others in between.
+const OTHER_VENDORS: [string, string][] = [['V1002', 'Apex Castings'], ['V1003', 'Bharat Fasteners'], ['V1004', 'Crest Polymers'], ['V1005', 'Deccan Springs']]
+const OTHER_VENDOR_NAMES = ['Brake Pedal Bracket', 'Clutch Pedal Bracket', 'Seat Rail LH', 'Seat Rail RH', 'Wiper Arm FR', 'Wiper Linkage', 'Radiator Grille', 'Rear Spoiler',
+  'Door Check Link', 'Bonnet Latch', 'Boot Latch', 'Window Regulator FR', 'Window Regulator RR', 'Horn Bracket', 'Battery Tray', 'Battery Clamp',
+  'Exhaust Hanger', 'Heat Shield Floor', 'Fuel Tank Strap', 'Spare Wheel Carrier', 'Jack Holder', 'Tow Hook', 'Seat Recliner Spring', 'Valve Spring',
+  'Clutch Return Spring', 'Hood Gas Spring', 'Door Trim Clip', 'Wheel Cap', 'Mirror Cover LH', 'Mirror Cover RH', 'Roof Rail LH', 'Roof Rail RH']
+const OTHER_VENDOR_PARTS: DemoPartSeed[] = OTHER_VENDORS.flatMap(([vendorCode, vendorName], v) => Array.from({ length: 8 }, (_, k) => {
+  const i = v * 8 + k
+  const [model, pic] = STAGE_MODELS[i % STAGE_MODELS.length]
+  return { partNo: `${50300 + i * 137}-M7V${String(i + 1).padStart(2, '0')}`, partName: OTHER_VENDOR_NAMES[i], model, vendorName, vendorCode, department: STAGE_DEPTS[i % STAGE_DEPTS.length], pic, type: i % 7 === 6 ? 'ECN' as const : 'NewPart' as const, release: 'ack' as const }
+}))
+/** Per vendor: how its submitted forms fare — 'never' (always first time right), 'often' (submitted ones sent back). */
+const VENDOR_SEND_BACK: Record<string, 'never' | 'often'> = { 'Apex Castings': 'never', 'Bharat Fasteners': 'often' }
 /** A stage part's position (0–39): it decides the part's step in each activity. */
 const STAGE_INDEX = new Map(STAGE_PARTS.map((p, k) => [p.partNo, k]))
 const DEMO_PARTS: DemoPartSeed[] = [
@@ -232,6 +247,8 @@ const DEMO_PARTS: DemoPartSeed[] = [
   ...SOR_CONF_PARTS,
   // 40 parts spread over every step of every activity: see STAGE_INDEX.
   ...STAGE_PARTS,
+  // Other vendors' parts (Lessons learnt comparisons): see OTHER_VENDORS.
+  ...OTHER_VENDOR_PARTS,
 ]
 /** The bundled part in the sample that has its own data for one activity (the rest follow their main part). */
 const OWN_DATA_PART = '71811-M82P00-ZQN'
@@ -442,6 +459,19 @@ function genericValues(def: ActivityDefinition, part: PartRecord, mrd: string, n
       }
     }
   }
+  // Client, Dec 18: where a deviation was raised, its approval status in a realistic mix (half approved, a third pending,
+  // the rest rejected) — the plain sample gave nearly every raised deviation "Rejected".
+  for (const f of def.fields) {
+    const ins = f.insight
+    if (ins?.kind !== 'deviation') continue
+    for (const k of ins.statusFields ?? []) {
+      if (!(k in values) || values[f.key] !== ins.raisedValue) continue
+      const opts = def.fields.find((x) => x.key === k)?.options ?? []
+      const pending = opts.find((o) => o !== ins.approvedValue && o !== ins.rejectedValue)
+      const x = (n * 7) % 10
+      values[k] = x < 5 ? ins.approvedValue ?? values[k] : x < 8 ? pending ?? values[k] : ins.rejectedValue ?? values[k]
+    }
+  }
   settleSample(def, values)
   values = evaluateCalculatedFields(def, values, part, mrd)
   // Drop values of hidden fields; repeat because hiding one field can hide fields that depend on it.
@@ -560,6 +590,10 @@ export function buildDemoData(
           const turn = (sk + ri) % (steps > 1 ? 3 : 2)
           scenario = steps > 1 ? (turn === 0 ? (sk % 2 ? 2 : 3) : turn === 1 ? 1 : 0) : (turn === 0 ? 3 : 0)
         }
+        // Other vendors' track records (OTHER_VENDORS): Apex's sent-back forms are approved first time, Bharat's submitted ones sent back.
+        const sb = VENDOR_SEND_BACK[part.vendorName]
+        if (sb === 'never' && scenario === 2) scenario = 0
+        if (sb === 'often' && scenario === 1) scenario = 2
         if (scenario === 4) return
         const mrd = getMilestoneMrd(model, row.subType ? subTypeMrdKey(row.milestoneId, row.subType) : row.milestoneId) ?? '2026-10-24'
         const vendorFlow = def.flow.steps[0]?.role === 'Vendor'
@@ -1308,18 +1342,16 @@ function seedVendorDelays(
   })
   // Only the 10 chosen below should wait on the vendor. Any other late item the vendor holds is shown as already submitted.
   // Client, Dec 16: a form shown as submitted has what a submit asks for (no empty or half-filled "submitted" forms).
-  const fullValues = (i: (typeof insts)[number], n: number) => {
-    const model = models.find((m) => m.name === i.part.model)
-    const mrd = getMilestoneMrd(model, i.row.subType ? subTypeMrdKey(i.row.milestoneId, i.row.subType) : i.row.milestoneId) ?? '2026-10-24'
-    return genericValues(i.activity, i.part, mrd, n, 1, entries)
-  }
+  const mrdOf = (i: (typeof insts)[number]) => getMilestoneMrd(models.find((m) => m.name === i.part.model), i.row.subType ? subTypeMrdKey(i.row.milestoneId, i.row.subType) : i.row.milestoneId) ?? '2026-10-24'
+  const fullValues = (i: (typeof insts)[number], n: number) => genericValues(i.activity, i.part, mrdOf(i), n, 1, entries)
   let nth = 0
   const settle = (i: (typeof insts)[number]) => {
     const id = makeEntryId(i.row.id, i.part.partNo)
     const e = entries.find((x) => x.id === id)
     if (e) {
       if (e.validationState === 'Draft' || e.validationState === 'Sent back') {
-        e.values = reviewFields(i.activity).length ? fullValues(i, nth++) : { ...fullValues(i, nth++), ...e.values }
+        // The draft's own values over a full sample, with the calculated values worked out again from the merged form.
+        e.values = reviewFields(i.activity).length ? fullValues(i, nth++) : evaluateCalculatedFields(i.activity, { ...fullValues(i, nth++), ...e.values }, i.part, mrdOf(i))
         e.validationState = 'Submitted'
         e.currentStepIndex = 1
         e.history = [{ timestamp: '2026-10-13T10:00:00Z', persona: 'Vendor', action: 'Submitted' }]
