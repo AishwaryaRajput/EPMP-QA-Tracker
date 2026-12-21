@@ -29,6 +29,7 @@ import type {
   HistoryTransferRequest,
   ProjectArchetype,
   MasterList,
+  SavedFieldBlock,
   AttributeCatalogueEntry,
   AppNotification,
 } from '../domain'
@@ -77,13 +78,16 @@ const SEED_BASE: Record<string, ActivityDefinition> = Object.fromEntries(SEED_AC
  */
 export function keepAdminConfig(persisted: unknown, at: string = new Date().toISOString()): Partial<QAStoreState> {
   const p = (persisted ?? {}) as Partial<QAStoreState>
-  if (!Array.isArray(p.activities)) return {}
+  // Saved blocks are Admin configuration too: kept across versions.
+  const blocks = Array.isArray(p.fieldBlocks) && p.fieldBlocks.length ? { fieldBlocks: p.fieldBlocks } : {}
+  if (!Array.isArray(p.activities)) return blocks
   const activities = carryAdminEdits(p.activities, SEED_ACTIVITIES, p.seedBase ?? {}, at)
   const seedIds = new Set(SEED_ACTIVITIES.map((a) => a.id))
   const own = new Set(activities.filter((a) => !seedIds.has(a.id)).map((a) => a.id))
   const unchanged = !own.size && activities.length === SEED_ACTIVITIES.length && activities.every((a, i) => a === SEED_ACTIVITIES[i])
-  if (unchanged) return {}
+  if (unchanged) return blocks
   return {
+    ...blocks,
     activities,
     seedBase: Object.fromEntries(activities.filter((a) => seedIds.has(a.id)).map((a) => [a.id, SEED_BASE[a.id]])),
     ...(own.size ? {
@@ -107,6 +111,10 @@ export interface QAStoreState {
   /** Governance: reusable lists of choices (e.g. Delay reasons) that dropdown fields take their options from. */
   masterLists: MasterList[]
   saveMasterList: (list: MasterList) => void
+  /** Activity Builder: blocks of fields saved for reuse ("Save as block"). */
+  fieldBlocks: SavedFieldBlock[]
+  saveFieldBlock: (block: SavedFieldBlock) => void
+  deleteFieldBlock: (id: string) => void
   deleteMasterList: (id: string) => void
   /** Governance: the fields each source system (ENOVIA, SAP, E-Doc, Regulatory App) can supply; the Builder picks from it. */
   attributeCatalogue: AttributeCatalogueEntry[]
@@ -566,6 +574,7 @@ export const useQAStore = create<QAStoreState>()(
   persist(
     (set, get) => ({
       masterLists: SEED_MASTER_LISTS,
+      fieldBlocks: [],
       attributeCatalogue: ATTRIBUTE_CATALOGUE,
       saveAttribute: (a) =>
         set((state) => ({ attributeCatalogue: state.attributeCatalogue.some((x) => x.system === a.system && x.key === a.key) ? state.attributeCatalogue.map((x) => (x.system === a.system && x.key === a.key ? a : x)) : [...state.attributeCatalogue, a] })),
@@ -575,6 +584,9 @@ export const useQAStore = create<QAStoreState>()(
           const inUse = state.activities.some((act) => act.fields.some((f) => f.source === system && (f as { fetchedAttributeKey?: string }).fetchedAttributeKey === key))
           return inUse ? {} : { attributeCatalogue: state.attributeCatalogue.filter((x) => !(x.system === system && x.key === key)) }
         }),
+      saveFieldBlock: (block) =>
+        set((state) => ({ fieldBlocks: [...(state.fieldBlocks ?? []).filter((b) => b.id !== block.id), block] })),
+      deleteFieldBlock: (id) => set((state) => ({ fieldBlocks: (state.fieldBlocks ?? []).filter((b) => b.id !== id) })),
       saveMasterList: (list) =>
         set((state) => ({ masterLists: state.masterLists.some((l) => l.id === list.id) ? state.masterLists.map((l) => (l.id === list.id ? list : l)) : [...state.masterLists, list] })),
       deleteMasterList: (id) =>

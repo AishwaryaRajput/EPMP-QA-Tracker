@@ -378,7 +378,6 @@ const activity: Spec<ActivityDefinition> = {
   allowVendorPlannedTimeline: b('The vendor may set a planned timeline'),
   plannedDateBy: sel('Planned date defined by', ['Vendor', 'PIC']),
   followVendorPlan: b('Planned dates follow the vendor\'s approved plan'),
-  trackNgRounds: b('Track NG resubmission rounds'),
   canReferenceOtherActivities: b('Show the part\'s NG and exceptions from other activities'),
   formReport: b('Report tab (default on)'),
   pendencyBox: b('"Pending with" box (default on)'),
@@ -388,7 +387,9 @@ const activity: Spec<ActivityDefinition> = {
   fields: { label: 'Fields', kind: { t: 'objs', schema: 'field' }, elsewhere: 'Fields step' },
   timelineTemplate: { label: 'Timeline template', kind: { t: 'json' }, elsewhere: 'Timeline step' },
   testScenarios: { label: 'Saved test cases', kind: { t: 'json' }, elsewhere: 'Live preview' },
-  id: null, published: null, retired: null, inactive: null, draftId: null, archetypeId: null, wbsObjectId: null, defaultMilestoneId: null, mergeNotes: null
+  id: null, published: null, retired: null, inactive: null, draftId: null, archetypeId: null, wbsObjectId: null, defaultMilestoneId: null, mergeNotes: null,
+  // Retired from the Builder (Dec 21): NG is decided point by point now; kept in the type for old saved data.
+  trackNgRounds: null
 }
 const flow: Spec<ApprovalFlow> = { steps: objs('approvalStep', 'Steps', undefined, true) }
 const approvalStep: Spec<ApprovalStep> = {

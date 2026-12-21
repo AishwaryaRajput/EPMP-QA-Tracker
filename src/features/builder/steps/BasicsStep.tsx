@@ -136,67 +136,30 @@ export function BasicsStep({ draft, onChange }: BasicsStepProps) {
       </div>
 
       <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
-        <span className="block text-sm font-medium text-[var(--color-text)]">Planned date defined by</span>
+        <span className="block text-sm font-medium text-[var(--color-text)]">Who sets the planned dates</span>
         <span className="mb-2 block text-xs text-[var(--color-muted)]">
-          In Vendor Planning, who enters the planned date against the system planned window: the vendor (the PIC then
-          approves it or sends it back) or the PIC (no approval needed).
+          The system works out a planned window from the MRD (Section Template). In Vendor Planning the planned start and
+          end are then given against that window, by the vendor (the PIC approves or sends them back) or by the PIC (no
+          approval needed). The approved dates are the part's planned dates for tracking, RYG and overdue; a later change
+          is asked for in the form with a reason.
         </span>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Planned date defined by">
+        {!draft.followVendorPlan && (
+          <span className="mb-2 block text-xs text-[var(--color-muted)]">
+            Not chosen yet for this activity: tracking uses the system window until you pick one.
+          </span>
+        )}
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Who sets the planned dates">
           {(['Vendor', 'PIC'] as const).map((r) => {
-            const current = draft.plannedDateBy ?? (draft.flow?.steps?.[0]?.role === 'Vendor' ? 'Vendor' : 'PIC')
+            const current = draft.followVendorPlan ? draft.plannedDateBy ?? (draft.flow?.steps?.[0]?.role === 'Vendor' ? 'Vendor' : 'PIC') : null
             return (
               <label key={r} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${current === r ? 'border-[var(--color-primary)] bg-white font-medium' : 'border-[var(--color-border)] bg-white'}`}>
-                <input type="radio" name="plannedDateBy" checked={current === r} onChange={() => onChange({ plannedDateBy: r })} />
+                <input type="radio" name="plannedDateBy" checked={current === r} onChange={() => onChange({ plannedDateBy: r, followVendorPlan: true })} />
                 {r === 'Vendor' ? 'Vendor (PIC approves)' : 'PIC'}
               </label>
             )
           })}
         </div>
       </div>
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={draft.allowVendorPlannedTimeline === true}
-            onChange={(e) => onChange({ allowVendorPlannedTimeline: e.target.checked })}
-            className="mt-0.5 h-4 w-4 rounded"
-          />
-          <span>
-            <span className="block text-sm font-medium text-[var(--color-text)]">
-              Allow vendor to set a planned timeline
-            </span>
-            <span className="block text-xs text-[var(--color-muted)] mt-0.5">
-              By default a part's planned start/end come from the Section Template (MRD ± offsets). Tick this to
-              let the vendor enter their own planned start/end for this activity. Once set, tracking (planned
-              dates, RYG and overdue) follows the vendor's timeline instead of the template. The vendor can
-              update it later; earlier dates stay visible with a strikethrough.
-            </span>
-          </span>
-        </label>
-      </div>
-
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={draft.trackNgRounds === true}
-            onChange={(e) => onChange({ trackNgRounds: e.target.checked })}
-            className="mt-0.5 h-4 w-4 rounded"
-          />
-          <span>
-            <span className="block text-sm font-medium text-[var(--color-text)]">
-              Track NG (no-go) resubmission rounds
-            </span>
-            <span className="block text-xs text-[var(--color-muted)] mt-0.5">
-              Tick this when a vendor submission can be rejected as NG and has to be submitted again. The PIC then
-              gets a "Mark NG" action: it records the reason and an optional target date for the next submission,
-              sends the part back to the vendor, and counts a round. The round count and history show on the part,
-              in the audit trail and on the Exception Management overview.
-            </span>
-          </span>
-        </label>
-      </div>
-
       <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
         <label className="flex items-start gap-3 cursor-pointer">
           <input

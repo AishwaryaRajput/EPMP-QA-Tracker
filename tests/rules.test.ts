@@ -3756,3 +3756,54 @@ t('Demo data (client, Dec 18): five vendors; the other vendors have parts at eve
   assert.ok(others.some((p) => !d.entries.some((e) => e.partNo === p.partNo)), 'a part with nothing started')
   assert.ok(others.some((p) => d.partReleases.some((r) => r.partNo === p.partNo) && !d.partAcks.some((a) => a.partNo === p.partNo)), 'a part not acknowledged')
 })
+
+section('Field blocks (Dec 21): NG points tracker and Save as block')
+t('NG points tracker: own keys only, fresh prefix, no calculation cycle', async () => {
+  const { ngPointsTracker, ngTrackerTemplate, strayRefs, NG_TRACKER_DEFAULTS, NG_TRACKER_KEYS } = await import('../src/mock/fieldBlocks')
+  const { findCalcCycle } = await import('../src/engine/rules')
+  const tpl = ngTrackerTemplate(NG_TRACKER_DEFAULTS)
+  assert.deepEqual(strayRefs(tpl.fields, tpl.patch, NG_TRACKER_KEYS), [])
+  const existing = [{ key: 'ngp1_x', label: 'x' } as any]
+  const b = ngPointsTracker(existing, NG_TRACKER_DEFAULTS)
+  assert.ok(b.fields.every((f) => f.key.startsWith('ngp2_')))
+  assert.equal(findCalcCycle(b.fields), null)
+  // No unprefixed tracker key is left anywhere (fields or activity settings).
+  const s = JSON.stringify(b)
+  for (const k of NG_TRACKER_KEYS) assert.ok(!new RegExp(`["{@]${k}(?=["}.]|-\\d)`).test(s), k)
+  assert.ok(b.patch.sendBackWhen && b.patch.approveWhen && b.patch.deviation)
+  const noDev = ngPointsTracker([], { ...NG_TRACKER_DEFAULTS, deviation: false, raisedBy: 'PIC', categories: ['A', 'B'] })
+  assert.equal(noDev.patch.deviation, undefined)
+  const tbl = noDev.fields.find((f) => f.type === 'table' && f.rowReview)!
+  assert.deepEqual(tbl.addRowsBy, ['PIC'])
+  assert.deepEqual(tbl.columns!.find((c) => c.key === 'cat')!.options, ['A', 'B'])
+})
+t('NG points tracker counts and closes exactly like Part inspection (every sample inspection part)', async () => {
+  const { ngPointsTracker, NG_TRACKER_DEFAULTS } = await import('../src/mock/fieldBlocks')
+  const b = ngPointsTracker([], NG_TRACKER_DEFAULTS)
+  const k = (x: string) => `ngp1_${x}`
+  const def = { ...act('pp-11'), id: 'blk', fields: b.fields } as ActivityDefinition
+  const src = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const cases = d.entries.filter((e) => e.activityId === 'pp-11' && Array.isArray(e.values.ng_rows) && e.values.ng_rows.length && e.values.first_inspection?.[0]?.msil_status === 'NG')
+  assert.ok(cases.length >= 3, `only ${cases.length} cases`)
+  const counters = ['current_round', 'new_points', 'round_points', 'round_unclosed', 'pic_points_waiting', 'round_ready', 'pending_any', 'host_missing', 'next_target', 'reinspection_rows']
+  for (const e of cases) {
+    const mrd = '2027-03-01'
+    const a = evaluateCalculatedFields(src, e.values, part, mrd, undefined, ruleExtra(src, undefined, { mrd, part }))
+    const v = { [k('ng_result')]: 'NG', [k('ng_rows')]: e.values.ng_rows, [k('reinspection')]: e.values.reinspection ?? [] }
+    const bv = evaluateCalculatedFields(def, v, part, mrd, undefined, ruleExtra(def, undefined, { mrd, part }))
+    for (const c of counters) assert.deepEqual(bv[k(c)], a[c], `${e.partNo} ${c}`)
+    assert.equal(bv[k('ng_status')], a.inspection_status, `${e.partNo} status`)
+    assert.equal(bv[k('case_status')], a.case_status, `${e.partNo} case`)
+  }
+})
+t('Save as block: a table brings its counters and status fields; inserting renames every reference', async () => {
+  const { collectBlock, rekeyBlock } = await import('../src/engine/blocks')
+  const src = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const got = collectBlock(src.fields, 'ng_rows').map((f) => f.key)
+  for (const x of ['ng_rows', 'reinspection', 'current_round', 'round_ready', 'case_status', 'inspection_status']) assert.ok(got.includes(x), x)
+  assert.ok(!got.includes('sap_defect_history'))
+  const { fields } = rekeyBlock(src.fields.filter((f) => got.includes(f.key)), 'blk1_')
+  const s = JSON.stringify(fields)
+  for (const x of got) assert.ok(!new RegExp(`["{@]${x}(?=["}.]|-\\d)`).test(s), x)
+})

@@ -26,6 +26,7 @@ import { Button } from '../../../components'
 import { ATTRIBUTE_CATALOGUE } from '../../../mock/attributeCatalogue'
 import { canBeListColumn } from '../../listColumns'
 import { SettingsPanel, patchOf, useSettingsCtx } from '../settings/SettingsPanel'
+import { BlocksPanel, useSaveAsBlock } from './BlocksPanel'
 import type { ActivityParameter } from '../../../domain'
 
 interface FieldsStepProps {
@@ -114,6 +115,10 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
   // A new section's name box gets the focus (to type its name).
   const [focusSection, setFocusSection] = useState<string | null>(null)
   const [optionsInput, setOptionsInput] = useState<Record<string, string>>({})
+  // "+ Add block": the panel that inserts the NG points tracker or a saved block; a line saying what was done.
+  const [blocksOpen, setBlocksOpen] = useState(false)
+  const [blockNote, setBlockNote] = useState('')
+  const saveAsBlock = useSaveAsBlock(draft)
 
   const fields = draft.fields
 
@@ -248,6 +253,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                 Section titles on the form
               </label>
             )}
+            <Button variant="secondary" size="sm" onClick={() => { setBlocksOpen(!blocksOpen); setBlockNote('') }} title="Add a ready set of fields: the NG points tracker or a block you saved">+ Add block</Button>
             <Button variant="secondary" size="sm" onClick={addSection} title="A new section (a titled group on the form) at the end, with its first field">+ Add Section</Button>
             {/* Each row's ⊕ adds a field below it; this button only starts an empty list. */}
             {fields.length === 0 && (
@@ -256,6 +262,16 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
           </div>
         </div>
 
+        {blocksOpen && (
+          <BlocksPanel draft={draft} onChange={onChange} onClose={() => setBlocksOpen(false)}
+            onInserted={(m, first) => { setBlockNote(m); setBlocksOpen(false); if (first) setSelectedKey(first) }} />
+        )}
+        {blockNote && (
+          <div className="mb-2 flex items-start justify-between gap-2 rounded border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800" role="status">
+            <span>{blockNote}</span>
+            <button type="button" onClick={() => setBlockNote('')} className="hover:underline">Dismiss</button>
+          </div>
+        )}
         {fields.length === 0 ? (
           <div className="text-center py-8 text-[var(--color-muted)] border border-dashed border-[var(--color-border)] rounded text-sm">
             No fields yet. Click "+ Add Field" to start; then use ⊕ on a row to add a field below it.
@@ -574,6 +590,22 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                             >
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" /></svg>
                             </button>
+                            {field.type === 'table' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  const name = `${field.label || 'Table'}${draft.name ? ` (${draft.name})` : ''}`
+                                  const n = saveAsBlock(field.key, name)
+                                  setBlockNote(`Saved "${name}" as a block: the table and ${n - 1} field(s) that work it. Add it to any activity with "+ Add block".`)
+                                }}
+                                className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--color-muted)] hover:bg-[var(--color-secondary)] hover:text-[var(--color-accent)]"
+                                title="Save this table, with its counters and status fields, as a block to reuse in other activities"
+                                aria-label={`Save field ${idx + 1} as a block`}
+                              >
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" /></svg>
+                              </button>
+                            )}
                             <button
                               onClick={() => removeField(field.key)}
                               className="text-xs text-destructive hover:text-destructive"

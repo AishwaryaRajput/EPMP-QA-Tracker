@@ -1339,6 +1339,17 @@ export interface ProjectArchetype {
 /** In use on the work screens: built (published), not made inactive, not deleted. */
 export const isLiveActivity = (a: Pick<ActivityDefinition, 'published' | 'inactive' | 'retired'> | undefined): boolean => !!a && a.published !== false && !a.inactive && !a.retired
 
+/** Activity Builder: fields saved as a reusable block ("Save as block"), inserted into other activities with new keys. */
+export interface SavedFieldBlock {
+  id: string
+  name: string
+  /** The fields as saved (keys as in the activity they came from; renamed when inserted). */
+  fields: FieldDefinition[]
+  /** The activity it was saved from. */
+  fromActivity?: string
+  savedAt: string
+}
+
 export interface BuilderDraft extends ActivityDefinition {
   /** The id of the published activity this draft is editing, or null for new */
   sourceId: string | null
