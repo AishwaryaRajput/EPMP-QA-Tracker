@@ -10,7 +10,7 @@ import { Icon as FbIcon } from '../../components/Icon'
  *   /builder/:id       — edit existing published activity (creates a draft copy)
  */
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate, Navigate, useSearchParams } from 'react-router-dom'
 import { useQAStore } from '../../store/qaStore'
 import type { BuilderDraft } from '../../domain'
@@ -94,11 +94,22 @@ export function BuilderWizard() {
     }
   }, [])
 
-  // Auto-save draft to store on every change
+  // Auto-save the draft to the store a moment after the last change (client, Dec 21: saving on every keystroke wrote
+  // the whole store to the browser each time, about 1.5 s a letter). Pending saves go through on leaving the page.
+  const pendingSave = useRef<{ draft: BuilderDraft; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const flushSave = () => {
+    const p = pendingSave.current
+    if (!p) return
+    clearTimeout(p.timer)
+    pendingSave.current = null
+    saveDraft(p.draft)
+  }
+  useEffect(() => () => flushSave(), []) // eslint-disable-line react-hooks/exhaustive-deps
   function updateDraft(updates: Partial<BuilderDraft>) {
     const next = { ...draft, ...updates }
     setDraftLocal(next)
-    saveDraft(next)
+    if (pendingSave.current) clearTimeout(pendingSave.current.timer)
+    pendingSave.current = { draft: next, timer: setTimeout(flushSave, 600) }
   }
 
   function handlePublish() {
@@ -106,6 +117,7 @@ export function BuilderWizard() {
     // Simulate a brief async delay for UX
     setTimeout(() => {
       // The draft is only autosaved on edits; save it now so publishing an untouched activity still works.
+      if (pendingSave.current) { clearTimeout(pendingSave.current.timer); pendingSave.current = null }
       saveDraft(draft)
       publishDraft(draftId)
       setPublishing(false)
