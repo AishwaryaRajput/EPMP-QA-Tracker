@@ -3703,6 +3703,31 @@ section('MSIL dashboards: page builders (real tracker data)')
     assert.equal(summaryStatus({ ...inst({}), entry: undefined, status: 'NotStarted' }), 'Not Ready')
   })
 }
+section('Dashboard map: where each dashboard page gets its numbers')
+t('every field and column the map names exists on its activity; every tracker page has a map', async () => {
+  const { DASHBOARD_FEEDS, DASHBOARD_PAGES, pagesForActivity } = await import('../src/mock/dashboardSources')
+  const { PAGE_BUILDERS } = await import('../src/mock/clientDashboardBuilders')
+  const bad: string[] = []
+  for (const [id, feeds] of Object.entries(DASHBOARD_FEEDS)) {
+    const def = SEED_ACTIVITIES.find((a) => a.id === id)
+    if (!def) { bad.push(`${id}: no such activity`); continue }
+    for (const f of feeds) {
+      const field = def.fields.find((x) => x.key === f.field)
+      if (!field) { bad.push(`${id}.${f.field}: field missing`); continue }
+      if (f.column && !(field.columns ?? []).some((c) => c.key === f.column)) bad.push(`${id}.${f.field}.${f.column}: column missing`)
+    }
+  }
+  assert.deepEqual(bad, [])
+  for (const p of DASHBOARD_PAGES.filter((x) => x.kind === 'tracker')) {
+    assert.ok(PAGE_BUILDERS[p.file], `${p.file}: has a builder`)
+    assert.ok(DASHBOARD_FEEDS[p.activity!]?.length, `${p.file}: ${p.activity} has a field map`)
+  }
+  assert.equal(DASHBOARD_PAGES.filter((x) => x.kind === 'summary').length, 4)
+  assert.ok(pagesForActivity('pp-11').some((p) => p.file === 'part-inspection-deviation-status.html'))
+  assert.ok(pagesForActivity('pp-1').some((p) => p.kind === 'summary'), 'a summary activity also shows on the summary pages')
+})
+
+
 
 section('Lessons learnt (client, Dec 18): counts that match the dashboards')
 t('First-time right over decided forms; audits apart; OTOP by MSIL; deviations on the form', () => {

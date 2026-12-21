@@ -14,10 +14,11 @@ import { isBuildable } from '../../domain'
 import { ArchetypesPage } from './ArchetypesPage'
 import { BuilderPage } from '../builder/BuilderPage'
 import { ActivityLibrary } from './ActivityLibrary'
+import { DashboardMap } from './DashboardMap'
 import { ConfigShare } from './ConfigShare'
 
-type GovTab = 'archetypes' | 'builder' | 'library'
-const TABS: GovTab[] = ['archetypes', 'builder', 'library']
+type GovTab = 'archetypes' | 'builder' | 'library' | 'dashboards'
+const TABS: GovTab[] = ['archetypes', 'builder', 'library', 'dashboards']
 
 export function GovernancePage() {
   const [params, setParams] = useSearchParams()
@@ -61,11 +62,13 @@ export function GovernancePage() {
           { id: 'archetypes', label: 'Archetypes', badge: archetypes.length || undefined },
           { id: 'builder', label: 'Activity Builder', badge: toBuild || undefined },
           { id: 'library', label: 'Activity Library' },
+          { id: 'dashboards', label: 'Dashboards' },
         ]}
       />
       {tab === 'archetypes' && <ArchetypesPage embedded />}
       {tab === 'builder' && <BuilderPage embedded />}
       {tab === 'library' && <ActivityLibrary />}
+      {tab === 'dashboards' && <DashboardMap />}
     </div>
   )
 }

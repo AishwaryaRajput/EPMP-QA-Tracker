@@ -20,9 +20,10 @@ import { BasicsStep } from './steps/BasicsStep'
 import { FieldsStep } from './steps/FieldsStep'
 import { FlowStep } from './steps/FlowStep'
 import { TimelineStep } from './steps/TimelineStep'
+import { DashboardStep } from './steps/DashboardStep'
 import { ReviewStep, validateDraft } from './steps/ReviewStep'
 
-type StepId = 'basics' | 'fields' | 'flow' | 'timeline' | 'review'
+type StepId = 'basics' | 'fields' | 'flow' | 'timeline' | 'dashboard' | 'review'
 
 interface WizardStep {
   id: StepId
@@ -35,7 +36,8 @@ const STEPS: WizardStep[] = [
   { id: 'fields', label: 'Fields', number: 2 },
   { id: 'flow', label: 'Flow', number: 3 },
   { id: 'timeline', label: 'Timeline', number: 4 },
-  { id: 'review', label: 'Review', number: 5 },
+  { id: 'dashboard', label: 'Dashboard', number: 5 },
+  { id: 'review', label: 'Review', number: 6 },
 ]
 
 function emptyDraft(id: string, sourceId: string | null): BuilderDraft {
@@ -233,6 +235,9 @@ export function BuilderWizard() {
             )}
             {currentStep === 'timeline' && (
               <TimelineStep draft={draft} onChange={updateDraft} />
+            )}
+            {currentStep === 'dashboard' && (
+              <DashboardStep draft={draft} />
             )}
             {currentStep === 'review' && (
               <ReviewStep draft={draft} onPublish={handlePublish} publishing={publishing} />
