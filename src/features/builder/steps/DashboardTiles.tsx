@@ -2,12 +2,13 @@
  * Dashboard step → "Your dashboard": the tiles of this activity's own dashboard. The Admin adds a tile, picks how it looks
  * (number / bar / stacked bar / donut / table), what it counts, which field it groups by, an optional "only parts where …"
  * filter and its size, and sees the result straight away on the tracker's real data. Reuses the chart editor controls and
- * widgets of the existing dashboard module; tiles are saved in the activity's dashboard (store `dashboards`).
+ * widgets of the existing dashboard module. Tiles are kept in the draft (draft.dashboardWidgets) and reach the activity's
+ * dashboard only on Publish, like the rest of the Builder; the preview reads the draft's own fields.
  */
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import type { ActivityDefinition, ChartProps, DashboardConfig, Widget } from '../../../domain'
-import { aggregateWidgetData, chartDimensions, dimensionGroup, getFilteredData, readChartProps } from '../../../engine'
+import type { ActivityDefinition, BuilderDraft, ChartProps, Widget } from '../../../domain'
+import { aggregateWidgetData, chartDimensions, dimensionGroup, generateDashboardConfig, getFilteredData, readChartProps } from '../../../engine'
 import { useQAStore } from '../../../store/qaStore'
 import { useWorkParts } from '../../../hooks/useWorkParts'
 import { overlayFeed } from '../../../mock/feed'
@@ -27,12 +28,17 @@ const STARTS: { id: string; label: string; hint: string; props: ChartProps; w: n
 const SIZES = [{ label: 'Small', w: 3 }, { label: 'Medium', w: 6 }, { label: 'Large', w: 12 }]
 const LEGACY: Record<string, string> = { kpi: 'Standard number tile', donut: 'Standard donut', stackedBar: 'Standard stacked bar', trend: 'Planned vs actual', table: 'Parts list', gauge: 'Accuracy bands', heatMap: 'Heat map', barCategory: 'Bar by category' }
 
-const LABEL = 'block text-[10px] font-bold text-[var(--color-muted)] uppercase mb-1'
+const LABEL = 'block text-xs font-bold text-[var(--color-muted)] uppercase mb-1'
 const SELECT = 'w-full border border-[var(--color-border)] rounded px-2.5 py-1.5 text-xs bg-white text-[var(--color-text)] focus:outline-none'
 
-function useDashboardData(activityId: string) {
-  const { activities, entries, templateRows, models } = useQAStore()
+function useDashboardData(activityId: string, draftActivity: ActivityDefinition) {
+  const { activities: published, entries, templateRows, models } = useQAStore()
   const parts = useWorkParts()
+  // The draft stands in for its published activity, so a field added in this draft can be used in a tile straight away.
+  const activities = useMemo(
+    () => (published.some((a) => a.id === activityId) ? published.map((a) => (a.id === activityId ? draftActivity : a)) : [...published, draftActivity]),
+    [published, activityId, draftActivity]
+  )
   const data = useMemo(() => overlayFeed(entries, activities, parts, templateRows, models), [entries, activities, parts, templateRows, models])
   return { activities, parts, templateRows, models, entries: data, activityId }
 }
@@ -90,7 +96,7 @@ function Tile({ widget, activity, data, onChange, onRemove }: { widget: Widget; 
       <li className="rounded-lg border border-[var(--color-border)] bg-white p-3">
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{widget.title}</span>
-          <span className="rounded bg-[#f3f4f6] px-1.5 py-0.5 text-[10.5px] text-[#4b5563]">{LEGACY[widget.type] ?? widget.type}</span>
+          <span className="rounded bg-[#f3f4f6] px-1.5 py-0.5 text-xs text-[#4b5563]">{LEGACY[widget.type] ?? widget.type}</span>
           <button type="button" onClick={onRemove} className="text-xs text-[#b42318] hover:underline">Remove</button>
         </div>
       </li>
@@ -105,7 +111,7 @@ function Tile({ widget, activity, data, onChange, onRemove }: { widget: Widget; 
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="rounded border border-[var(--color-border)] px-2 py-1 text-xs hover:bg-[var(--color-surface)]">{open ? 'Done' : 'Change'}</button>
         <button type="button" onClick={onRemove} className="text-xs text-[#b42318] hover:underline">Remove</button>
       </div>
-      <p className="mb-2 px-1.5 text-[11.5px] text-[var(--color-muted)]">{chartTitle(chart, activity)}{chart.where ? ` — only parts where ${dims.find((d) => d.id === chart.where!.dim)?.label ?? chart.where.dim} is ${whereValues.find((v) => v.key === chart.where!.value)?.name ?? (chart.where.value || '…')}` : ''}</p>
+      <p className="mb-2 px-1.5 text-xs text-[var(--color-muted)]">{chartTitle(chart, activity)}{chart.where ? ` — only parts where ${dims.find((d) => d.id === chart.where!.dim)?.label ?? chart.where.dim} is ${whereValues.find((v) => v.key === chart.where!.value)?.name ?? (chart.where.value || '…')}` : ''}</p>
       {open && (
         <div className="mb-3 grid gap-3 rounded-lg bg-[var(--color-surface)] p-3 sm:grid-cols-2">
           <div className="flex flex-col gap-3"><ChartControls chart={chart} activity={activity} onChange={change} /></div>
@@ -136,35 +142,41 @@ function Tile({ widget, activity, data, onChange, onRemove }: { widget: Widget; 
         </div>
       )}
       {chart.where && !chart.where.value ? <p className="rounded bg-[#fef3c7] px-2 py-1.5 text-xs text-[#92400e]">Choose a value for the filter to see this tile.</p> : <Preview widget={widget} data={data} />}
-      {kpi && <p className="mt-1 px-1.5 text-[10.5px] text-[var(--color-muted)]">A number tile shows the overall value.</p>}
+      {kpi && <p className="mt-1 px-1.5 text-xs text-[var(--color-muted)]">A number tile shows the overall value.</p>}
     </li>
   )
 }
 
-export function DashboardTiles({ activityId }: { activityId: string }) {
-  const { dashboards, activities, updateDashboard, resetDashboard } = useQAStore()
-  const data = useDashboardData(activityId)
-  const dash = dashboards.find((d) => d.activityId === activityId)
-  const activity = activities.find((a) => a.id === activityId)
-  const [confirmReset, setConfirmReset] = useState(false)
+/** The activity as this draft would publish it (its own id: the published activity's, or the draft's for a new one). */
+export function draftAsActivity(draft: BuilderDraft): ActivityDefinition {
+  const { sourceId, dashboardWidgets, ...rest } = draft
+  void dashboardWidgets
+  return { ...rest, id: sourceId || draft.id }
+}
 
-  if (!dash || !activity) {
-    return (
-      <p className="rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-6 text-center text-xs text-[var(--color-muted)]">
-        This activity has no dashboard yet. Publish it once; its dashboard is created then and you can design the tiles here.
-      </p>
-    )
-  }
-  const save = (widgets: Widget[]) => updateDashboard(activityId, { ...dash, widgets } as DashboardConfig)
+export function DashboardTiles({ draft, onChange }: { draft: BuilderDraft; onChange: (u: Partial<BuilderDraft>) => void }) {
+  const { dashboards } = useQAStore()
+  const activity = useMemo(() => draftAsActivity(draft), [draft])
+  const activityId = activity.id
+  const data = useDashboardData(activityId, activity)
+  const [confirmReset, setConfirmReset] = useState(false)
+  // The tiles: the draft's own once changed here, else the published dashboard's, else the standard ones.
+  const standard = () => generateDashboardConfig(activity).widgets
+  const widgets: Widget[] = draft.dashboardWidgets ?? dashboards.find((d) => d.activityId === activityId)?.widgets ?? standard()
+  const changed = draft.dashboardWidgets !== undefined
+  const save = (next: Widget[]) => onChange({ dashboardWidgets: next })
   const add = (s: (typeof STARTS)[number]) => {
-    const y = dash.widgets.reduce((m, w) => Math.max(m, w.grid.y + w.grid.h), 0)
-    save([...dash.widgets, { id: `widget-add-${Date.now()}`, type: 'chart', title: chartTitle(s.props, activity), grid: { x: 0, y, w: s.w, h: s.h }, props: { ...s.props } }])
+    const y = widgets.reduce((m, w) => Math.max(m, w.grid.y + w.grid.h), 0)
+    save([...widgets, { id: `widget-add-${Date.now()}`, type: 'chart', title: chartTitle(s.props, activity), grid: { x: 0, y, w: s.w, h: s.h }, props: { ...s.props } }])
   }
+  const resetDashboard = () => save(standard())
+  const dash = { widgets }
 
   return (
     <section className="rounded-lg border border-[var(--color-border)]">
       <header className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2">
         <span className="text-sm font-semibold">Your dashboard <span className="font-normal text-[var(--color-muted)]">({dash.widgets.length} tiles)</span></span>
+        {changed && <span className="rounded bg-[#fef3c7] px-2 py-0.5 text-xs text-[#92400e]">Changed: goes live when you Publish</span>}
         <Link to={`/dashboards/activity?activity=${encodeURIComponent(activityId)}`} className="ml-auto text-xs text-[var(--color-accent)] hover:underline">Open the full dashboard</Link>
       </header>
       <div className="space-y-3 p-4">
@@ -173,7 +185,7 @@ export function DashboardTiles({ activityId }: { activityId: string }) {
           <div className="flex flex-wrap gap-2">
             {STARTS.map((s) => (
               <button key={s.id} type="button" onClick={() => add(s)} className="rounded-lg border border-[var(--color-border)] bg-white px-3 py-1.5 text-left text-xs hover:border-[var(--color-accent)] hover:bg-[var(--color-surface)]">
-                <span className="block font-semibold">+ {s.label}</span><span className="text-[10.5px] text-[var(--color-muted)]">{s.hint}</span>
+                <span className="block font-semibold">+ {s.label}</span><span className="text-xs text-[var(--color-muted)]">{s.hint}</span>
               </button>
             ))}
           </div>
@@ -189,7 +201,7 @@ export function DashboardTiles({ activityId }: { activityId: string }) {
           {confirmReset ? (
             <>
               <span className="text-[#b42318]">Replace all tiles with the standard ones?</span>
-              <button type="button" onClick={() => { resetDashboard(activityId); setConfirmReset(false) }} className="rounded bg-[#b42318] px-2 py-1 font-medium text-white">Yes, reset</button>
+              <button type="button" onClick={() => { resetDashboard(); setConfirmReset(false) }} className="rounded bg-[#b42318] px-2 py-1 font-medium text-white">Yes, reset</button>
               <button type="button" onClick={() => setConfirmReset(false)} className="rounded border border-[var(--color-border)] px-2 py-1">Cancel</button>
             </>
           ) : <button type="button" onClick={() => setConfirmReset(true)} className="text-[var(--color-muted)] hover:underline">Reset to the standard tiles</button>}

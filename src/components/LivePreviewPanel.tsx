@@ -27,6 +27,9 @@ interface LivePreviewPanelProps {
   onChange?: (updates: Partial<BuilderDraft>) => void
   /** Collapses the panel to a thin strip (the Builder keeps the choice). */
   onCollapse?: () => void
+  /** Full screen on / off (the Builder keeps the state). */
+  fullscreen?: boolean
+  onFullscreen?: (on: boolean) => void
 }
 
 const PREVIEW_PERSONAS = [
@@ -47,7 +50,7 @@ const COMMON_FIELDS = [
   { label: 'Milestone', value: 'PP · 2026-10-24' },
 ]
 
-export function LivePreviewPanel({ draft, onChange, onCollapse }: LivePreviewPanelProps) {
+export function LivePreviewPanel({ draft, onChange, onCollapse, fullscreen, onFullscreen }: LivePreviewPanelProps) {
   const [activeTab, setActiveTab] = useState('form')
 
   const tabs = [
@@ -64,7 +67,14 @@ export function LivePreviewPanel({ draft, onChange, onCollapse }: LivePreviewPan
           <span className="text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wide">Live Preview</span>
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-[var(--color-muted)] bg-[var(--color-surface)] border border-[var(--color-border)] px-2 py-0.5 rounded">Draft</span>
-            {onCollapse && (
+            {onFullscreen && (
+              <button type="button" onClick={() => onFullscreen(!fullscreen)} aria-label={fullscreen ? 'Exit full screen' : 'Full screen preview'} title={fullscreen ? 'Back to the side panel (Esc)' : 'Full screen: see the form as the user will'} data-preview-fullscreen
+                className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-[var(--color-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{fullscreen ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}</svg>
+                {fullscreen ? 'Exit' : 'Full screen'}
+              </button>
+            )}
+            {onCollapse && !fullscreen && (
               <button type="button" onClick={onCollapse} aria-label="Collapse live preview" title="Collapse live preview (more room for the fields)" data-preview-collapse
                 className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--color-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 6l6 6-6 6M5 6l6 6-6 6" /></svg>

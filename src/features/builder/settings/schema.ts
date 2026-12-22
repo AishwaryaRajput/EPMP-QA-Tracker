@@ -188,7 +188,7 @@ const field: Spec<FieldDefinition & { fetchedAttributeKey?: string }> = {
   layout: sel('Layout', ['table', 'form'], undefined, false, { table: 'Grid', form: 'One card per row' }),
   rowReview: obj('rowReview', 'Each row reviewed (review steps)'),
   rowStatus: obj('rowStatus', 'Row status chip'),
-  nextRow: obj('nextRow', 'Start a new row (round / cycle) when'),
+  nextRow: obj('nextRow', "Rounds: every option (carrying open rows, the round row's dates …); switch rounds on with 'Runs in rounds'"),
   lockEarlierRows: b('Only the latest row can be edited'),
   earlierRowsOpenUntilDone: b('An earlier row stays editable until complete'),
   earlierRowsOpenWhile: cond('An earlier row stays editable while'),

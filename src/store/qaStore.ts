@@ -1372,9 +1372,10 @@ export const useQAStore = create<QAStoreState>()(
           const draft = state.drafts.find((d) => d.id === draftId)
           if (!draft) return {}
 
-          // Create/update the published activity from the draft
+          // Create/update the published activity from the draft (the Dashboard step's tiles go to the dashboard, below)
+          const { dashboardWidgets, ...draftActivity } = draft
           const publishedActivity: ActivityDefinition = {
-            ...draft,
+            ...draftActivity,
             published: true,
           }
 
@@ -1398,6 +1399,11 @@ export const useQAStore = create<QAStoreState>()(
           const targetId = draft.sourceId || draft.id
           if (!dashboards.some((d) => d.activityId === targetId)) {
             dashboards.push(generateDashboardConfig({ ...publishedActivity, id: targetId }))
+          }
+          // Tiles designed in the Dashboard step replace the dashboard's tiles (its filters and layout stay).
+          if (dashboardWidgets) {
+            const i = dashboards.findIndex((d) => d.activityId === targetId)
+            dashboards[i] = { ...dashboards[i], widgets: dashboardWidgets }
           }
 
           // First publish of an archetype activity: place it in every section under its WBS trial (default offsets),

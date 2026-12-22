@@ -21,6 +21,7 @@ import { FieldsStep } from './steps/FieldsStep'
 import { FlowStep } from './steps/FlowStep'
 import { TimelineStep } from './steps/TimelineStep'
 import { DashboardStep } from './steps/DashboardStep'
+import { setAdvanced, useAdvanced } from './advanced'
 import { ReviewStep, validateDraft } from './steps/ReviewStep'
 
 type StepId = 'basics' | 'fields' | 'flow' | 'timeline' | 'dashboard' | 'review'
@@ -55,12 +56,22 @@ function emptyDraft(id: string, sourceId: string | null): BuilderDraft {
 }
 
 export function BuilderWizard() {
+  const advanced = useAdvanced()
   const { id: routeId } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { activities, drafts, saveDraft, publishDraft } = useQAStore()
   // Live preview open / collapsed: remembered on this browser across activities.
   const [previewOpen, setPreviewOpen] = useState(() => { try { return localStorage.getItem('builder-preview') !== 'closed' } catch { return true } })
   const setPreview = (open: boolean) => { setPreviewOpen(open); try { localStorage.setItem('builder-preview', open ? 'open' : 'closed') } catch { /* storage blocked */ } }
+  // Its width (drag the left edge, 260 – 760 px) and full screen (Esc closes).
+  const [previewW, setPreviewW] = useState(() => { try { const n = Number(localStorage.getItem('builder-preview-w')); return n >= 260 && n <= 760 ? n : 340 } catch { return 340 } })
+  const setPreviewWidth = (w: number) => { const n = Math.round(Math.min(760, Math.max(260, w))); setPreviewW(n); try { localStorage.setItem('builder-preview-w', String(n)) } catch { /* storage blocked */ } }
+  const [previewFull, setPreviewFull] = useState(false)
+  useEffect(() => {
+    if (!previewFull) return
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setPreviewFull(false) }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [previewFull])
   // Opened from an archetype's WBS row ("Build activity") → go back to that archetype; otherwise the Builder list.
   const [params] = useSearchParams()
   const fromArc = params.get('from')
@@ -214,7 +225,11 @@ export function BuilderWizard() {
             )
           })}
         </div>
-        <span className="ml-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[10.5px] text-[var(--color-muted)]">
+        <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-[var(--color-muted)]" title="Shows the full lists of settings ('All settings of …') for experts. Switching changes nothing in the activity.">
+          <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} aria-label="Advanced settings" />
+          Advanced settings
+        </label>
+        <span className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-xs text-[var(--color-muted)]">
           Auto-saved
         </span>
       </div>
@@ -237,7 +252,7 @@ export function BuilderWizard() {
               <TimelineStep draft={draft} onChange={updateDraft} />
             )}
             {currentStep === 'dashboard' && (
-              <DashboardStep draft={draft} />
+              <DashboardStep draft={draft} onChange={updateDraft} />
             )}
             {currentStep === 'review' && (
               <ReviewStep draft={draft} onPublish={handlePublish} publishing={publishing} />
@@ -246,9 +261,25 @@ export function BuilderWizard() {
         </div>
 
         {/* Live preview panel: collapsible to a thin strip (remembered), giving the step the width. */}
-        {previewOpen ? (
-          <div className="w-72 flex-shrink-0 h-full min-h-0 sticky top-0">
-            <LivePreviewPanel draft={draft} onCollapse={() => setPreview(false)} />
+        {previewFull ? (
+          <div className="fixed inset-0 z-50 flex bg-black/40 p-6" onClick={(e) => { if (e.target === e.currentTarget) setPreviewFull(false) }} data-preview-overlay>
+            <div className="mx-auto h-full w-full max-w-5xl">
+              <LivePreviewPanel draft={draft} fullscreen onFullscreen={setPreviewFull} />
+            </div>
+          </div>
+        ) : previewOpen ? (
+          <div className="relative flex-shrink-0 h-full min-h-0 sticky top-0" style={{ width: previewW }} data-preview-side>
+            {/* Drag the left edge to make the preview wider or narrower (remembered). */}
+            <div role="separator" aria-orientation="vertical" aria-label="Resize live preview" title="Drag to resize" data-preview-resize
+              onMouseDown={(e) => {
+                e.preventDefault()
+                const x0 = e.clientX, w0 = previewW
+                const move = (ev: MouseEvent) => setPreviewWidth(w0 + (x0 - ev.clientX))
+                const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
+                window.addEventListener('mousemove', move); window.addEventListener('mouseup', up)
+              }}
+              className="absolute -left-3 top-0 z-10 h-full w-2 cursor-col-resize rounded hover:bg-[var(--color-accent)]/30" />
+            <LivePreviewPanel draft={draft} onCollapse={() => setPreview(false)} onFullscreen={setPreviewFull} />
           </div>
         ) : (
           <button type="button" onClick={() => setPreview(true)} aria-label="Show live preview" title="Show live preview" data-preview-expand

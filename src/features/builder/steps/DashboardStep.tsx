@@ -1,6 +1,6 @@
 /**
  * Dashboard step: which MSIL dashboard page(s) this activity feeds, and exactly which fields each number comes from.
- * Read-only for now: it shows today's mapping (src/mock/dashboardSources.ts) in plain words; nothing here changes a number.
+ * The MSIL pages part is read-only: it shows today's mapping (src/mock/dashboardSources.ts) in plain words; nothing here changes a number.
  */
 import { Link } from 'react-router-dom'
 import type { BuilderDraft } from '../../../domain'
@@ -10,9 +10,10 @@ import { CLIENT_DASHBOARD_BY_ACTIVITY } from '../../../mock/clientDashboardMap'
 
 interface Props {
   draft: BuilderDraft
+  onChange: (u: Partial<BuilderDraft>) => void
 }
 
-export function DashboardStep({ draft }: Props) {
+export function DashboardStep({ draft, onChange }: Props) {
   const id = draft.sourceId ?? ''
   const pages = pagesForActivity(id)
   const feeds = DASHBOARD_FEEDS[id] ?? []
@@ -30,12 +31,12 @@ export function DashboardStep({ draft }: Props) {
         <h2 className="m-0 text-lg font-semibold text-[var(--color-text)]">Dashboard</h2>
         <p className="mt-1 text-xs text-[var(--color-muted)]">
           Design this activity’s own dashboard: add tiles, choose what each one counts, which field it groups by and how it looks.
-          The numbers come from the form fields of this activity and show straight away. Below it, you can see how MSIL’s own
+          Each tile previews straight away on the tracker’s data; your changes go live when you Publish. Below it, you can see how MSIL’s own
           dashboard pages read the same fields.
         </p>
       </div>
 
-      <DashboardTiles activityId={id} />
+      <DashboardTiles draft={draft} onChange={onChange} />
 
       <details className="rounded-lg border border-[var(--color-border)] bg-white" open={pages.length > 0 && !draft.sourceId}>
         <summary className="cursor-pointer px-4 py-2.5 text-sm font-semibold">
@@ -57,11 +58,11 @@ export function DashboardStep({ draft }: Props) {
                 <li key={p.file} className="px-4 py-2.5 text-sm">
                   <div className="flex flex-wrap items-baseline gap-x-2">
                     <Link to={`/dashboards?page=${encodeURIComponent(p.file)}`} className="font-semibold text-[var(--color-accent)] hover:underline">{p.label}</Link>
-                    <span className="text-[11px] text-[var(--color-muted)]">{p.group}</span>
+                    <span className="text-xs text-[var(--color-muted)]">{p.group}</span>
                   </div>
-                  <div className="text-[11.5px] text-[var(--color-muted)]">{KIND_LABEL[p.kind]}</div>
+                  <div className="text-xs text-[var(--color-muted)]">{KIND_LABEL[p.kind]}</div>
                   {p.notes.length > 0 && (
-                    <ul className="mt-1 list-disc pl-5 text-[11.5px] text-[#92400e]">
+                    <ul className="mt-1 list-disc pl-5 text-xs text-[#92400e]">
                       {p.notes.map((n) => <li key={n}>{n}</li>)}
                     </ul>
                   )}
@@ -77,7 +78,7 @@ export function DashboardStep({ draft }: Props) {
               </header>
               <table className="w-full border-collapse text-[12px]">
                 <thead>
-                  <tr className="text-left text-[11px] uppercase tracking-wide text-[var(--color-muted)]">
+                  <tr className="text-left text-xs uppercase tracking-wide text-[var(--color-muted)]">
                     <th className="px-4 py-1.5 font-semibold">Field</th>
                     <th className="px-2 py-1.5 font-semibold">Column</th>
                     <th className="px-4 py-1.5 font-semibold">Used for</th>
@@ -90,7 +91,7 @@ export function DashboardStep({ draft }: Props) {
                       <tr key={`${f.field}-${f.column ?? ''}-${i}`} className="border-t border-[var(--color-border)] align-top">
                         <td className="px-4 py-1.5 font-medium">
                           {l.field}
-                          {l.missing && <span className="ml-1 rounded bg-[#fef3c7] px-1 text-[10px] text-[#92400e]" title="This field or column was removed from the form; the dashboard can no longer read it.">removed</span>}
+                          {l.missing && <span className="ml-1 rounded bg-[#fef3c7] px-1 text-xs text-[#92400e]" title="This field or column was removed from the form; the dashboard can no longer read it.">removed</span>}
                         </td>
                         <td className="px-2 py-1.5 text-[var(--color-muted)]">{l.column ?? '—'}</td>
                         <td className="px-4 py-1.5 text-[var(--color-muted)]">{f.use}</td>
@@ -101,7 +102,7 @@ export function DashboardStep({ draft }: Props) {
               </table>
             </section>
           )}
-          <p className="text-[11.5px] text-[var(--color-muted)]">
+          <p className="text-xs text-[var(--color-muted)]">
             MSIL’s own pages are fixed to the fields above: keep these fields (and their options) as they are, or those numbers change.
             Your own tiles above are free: they use any field you choose.
           </p>

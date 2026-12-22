@@ -31,11 +31,11 @@ export function DashboardMap() {
       </p>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search dashboards…" aria-label="Search dashboards"
-          className="h-9 w-64 max-w-full rounded-lg border border-[var(--color-border)] bg-white px-3 text-[11.5px] text-[#344054]" />
+          className="h-9 w-64 max-w-full rounded-lg border border-[var(--color-border)] bg-white px-3 text-xs text-[#344054]" />
         <div className="inline-flex rounded-lg bg-[#eef0f4] p-0.5" role="group" aria-label="Show">
           {([['all', `All ${DASHBOARD_PAGES.length}`], ['tracker', `Tracker data ${count('tracker')}`], ['summary', `Summary ${count('summary')}`], ['sample', `Sample data ${count('sample')}`]] as const).map(([id, l]) => (
             <button key={id} type="button" onClick={() => setShow(id)} aria-pressed={show === id}
-              className={`rounded-md px-2.5 py-1 text-[10.5px] font-medium ${show === id ? 'bg-white text-[#101828] shadow-sm' : 'text-[#475467]'}`}>{l}</button>
+              className={`rounded-md px-2.5 py-1 text-xs font-medium ${show === id ? 'bg-white text-[#101828] shadow-sm' : 'text-[#475467]'}`}>{l}</button>
           ))}
         </div>
       </div>
@@ -59,11 +59,11 @@ export function DashboardMap() {
                   <tr key={`${p.group}-${p.file}`} className="border-b border-[var(--color-border)] align-top last:border-0">
                     <td className="px-4 py-2">
                       <Link to={`/dashboards?page=${encodeURIComponent(p.file)}`} className="font-medium text-[var(--color-accent)] hover:underline">{p.label}</Link>
-                      <span className="ml-1.5 text-[10.5px] text-[var(--color-muted)]">{p.code}</span>
+                      <span className="ml-1.5 text-xs text-[var(--color-muted)]">{p.code}</span>
                     </td>
                     <td className="px-3 py-2 text-[12px] text-[var(--color-muted)]">{p.group}</td>
                     <td className="px-3 py-2 text-[12px]">
-                      <span title={KIND_LABEL[p.kind]} className={`rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${KIND_TONE[p.kind]}`}>{KIND_SHORT[p.kind]}</span>
+                      <span title={KIND_LABEL[p.kind]} className={`rounded px-1.5 py-0.5 text-xs font-semibold ${KIND_TONE[p.kind]}`}>{KIND_SHORT[p.kind]}</span>
                       {acts.length > 0 && (() => {
                         const list = acts.map((id) => (
                           live.includes(id)
@@ -78,7 +78,7 @@ export function DashboardMap() {
                     <td className="px-3 py-2 text-[12px] text-[var(--color-muted)]">
                       {p.kind === 'tracker' ? `${DASHBOARD_FEEDS[p.activity!]?.length ?? 0} fields` : p.kind === 'summary' ? `${acts.length} activities` : '—'}
                     </td>
-                    <td className="px-3 py-2 text-[11.5px] text-[#92400e]">
+                    <td className="px-3 py-2 text-xs text-[#92400e]">
                       {p.kind === 'sample' ? <span className="text-[var(--color-muted)]">All of it: the page’s own sample data</span>
                         : p.notes.length ? <ul className="m-0 list-disc pl-4">{p.notes.map((n) => <li key={n}>{n}</li>)}</ul>
                         : p.kind === 'summary' ? 'Activities not in the tracker (DMU, SES NR, Sheet Metal, MIS-P, Lab, BCF, Colour, New Tier-2): sample'

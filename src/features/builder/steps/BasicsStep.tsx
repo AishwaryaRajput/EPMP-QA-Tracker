@@ -14,6 +14,7 @@ import { PERSONAS } from '../../../store/personaStore'
 import { Link } from 'react-router-dom'
 import { useQAStore } from '../../../store/qaStore'
 import type { PersonaId } from '../../../store/personaStore'
+import { useAdvanced } from '../advanced'
 import { SettingsPanel, patchOf, useSettingsCtx } from '../settings/SettingsPanel'
 
 interface BasicsStepProps {
@@ -199,8 +200,32 @@ export function BasicsStep({ draft, onChange }: BasicsStepProps) {
   )
 }
 
+/** The activity-level rules already set, in plain words (shown while Advanced settings is off). */
+function settingsSummary(d: BuilderDraft): string[] {
+  const out: string[] = []
+  if (d.sendBackWhen) out.push('when the form goes back to the vendor')
+  if (d.approveWhen) out.push('when Approve appears')
+  if (d.headline) out.push('the status shown at the top')
+  if (d.deviation) out.push('a deviation (E-Doc) check')
+  if (d.progressSteps?.length) out.push('progress stages')
+  if (d.validationRules?.length) out.push('checks on save')
+  if (d.cascade) out.push('cascading delays')
+  return out
+}
+
 function ActivityAllSettings({ draft, onChange }: BasicsStepProps) {
   const ctx = useSettingsCtx(draft.fields, draft.parameters)
+  const advanced = useAdvanced()
+  const set = settingsSummary(draft)
+  if (!advanced) {
+    return (
+      <p className="rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 text-xs text-[var(--color-muted)]">
+        {set.length
+          ? <>Also set for this activity: {set.join(' · ')}. To see or change these, tick <b>Advanced settings</b> at the top.</>
+          : <>Rules such as when the form goes back to the vendor or when Approve appears are under <b>Advanced settings</b> at the top (the NG points tracker sets them for you).</>}
+      </p>
+    )
+  }
   return <SettingsPanel schema="activity" value={draft as unknown as Record<string, unknown>} onChange={(next) => onChange(patchOf(draft, next))} ctx={ctx}
     title="All activity settings (close rule, send back, deviation, review loops, status at the top …)" />
 }

@@ -27,6 +27,8 @@ import { ATTRIBUTE_CATALOGUE } from '../../../mock/attributeCatalogue'
 import { canBeListColumn } from '../../listColumns'
 import { SettingsPanel, patchOf, useSettingsCtx } from '../settings/SettingsPanel'
 import { BlocksPanel, useSaveAsBlock } from './BlocksPanel'
+import { useAdvanced } from '../advanced'
+import { ColumnDateSource, DateSourcePicker, dateRuleText } from './DateSource'
 import type { ActivityParameter } from '../../../domain'
 
 interface FieldsStepProps {
@@ -380,7 +382,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                                   ? { fetchedAttributeKey: undefined, label: '' } as any
                                   : {}),
                                 // Calculated: filled by the system, a number by default; its formula is set under More.
-                                ...(nextSource === 'calculated' ? { enteredBy: 'System' as const, ...(CALC_TYPES.includes(field.type) ? {} : { type: 'number' as FieldType }) } : {})
+                                ...(nextSource === 'calculated' ? { enteredBy: 'System' as const, ...(CALC_TYPES.includes(field.type) || field.type === 'date' ? {} : { type: 'number' as FieldType }) } : {})
                               })
                               if (nextSource === 'calculated') setExpandedKey(field.key)
                             }}
@@ -426,6 +428,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                               className={`${inputCls} ${!field.label.trim() ? 'border-[#fca5a5]' : ''}`}
                             />
                           )}
+                          {field.type === 'date' && <div className="mt-0.5 truncate text-[11px] text-[var(--color-muted)]" title={dateRuleText(field, fields)} data-date-rule>{dateRuleText(field, fields)}</div>}
                         </td>
 
                         {/* Type — auto-set for fetched fields (locked), chosen for manual ones */}
@@ -795,6 +798,8 @@ interface ExpandedProps {
 /** Every setting of the field (settings/schema), for what the controls above do not cover. */
 function FieldAllSettings({ field, onUpdate, allFields, parameters }: { field: FieldDefinition; onUpdate: (u: Partial<FieldDefinition>) => void; allFields: FieldDefinition[]; parameters?: ActivityParameter[] }) {
   const ctx = useSettingsCtx(allFields, parameters, field.columns)
+  const advanced = useAdvanced()
+  if (!advanced) return null
   return <SettingsPanel schema="field" value={field as unknown as Record<string, unknown>} onChange={(next) => onUpdate(patchOf(field, next))} ctx={ctx}
     title={field.type === 'table' ? 'All settings of this table (review steps, rounds, row status, locks …)' : 'All settings of this field'} />
 }
@@ -1077,7 +1082,9 @@ function FieldExpandedMain({ field, onUpdate, optionsRaw, onOptionsChange, allFi
       <div className="space-y-2">
         <LockOptions field={field} onUpdate={onUpdate} />
         <EnteredByRuleEditor field={field} onUpdate={onUpdate} allFields={allFields} />
-        {field.source === 'calculated' && CALC_TYPES.includes(field.type) && <CalculationEditor field={field} onUpdate={onUpdate} allFields={allFields} />}
+        {field.type === 'date' && <DateSourcePicker field={field} onUpdate={onUpdate} allFields={allFields}
+          conditionEditor={(node, onChange) => <ConditionGroupEditor node={node} onChange={onChange} fields={allFields.filter((f) => f.key !== field.key)} label="the day" />} />}
+        {field.type !== 'date' && field.source === 'calculated' && CALC_TYPES.includes(field.type) && <CalculationEditor field={field} onUpdate={onUpdate} allFields={allFields} />}
         {needsOptions && !isFetched && (
           <div>
             <div className="font-medium text-[var(--color-text)] mb-1">Options (comma-separated)</div>
@@ -1383,10 +1390,10 @@ function CyclesEditor({ field, onUpdate, allFields, onUpdateOther }: {
     <div className="space-y-2 rounded border border-[var(--color-border)] bg-white p-2.5" data-cycles-editor>
       <label className="flex items-center gap-2 font-medium text-[var(--color-text)]">
         <input type="checkbox" checked={on} onChange={(e) => (e.target.checked ? turnOn() : turnOff())} />
-        Runs in cycles (one row per cycle, a card for each)
+        Runs in rounds (a new row each round or cycle, a card for each)
       </label>
       {!on ? (
-        <p className="text-[10.5px] text-[var(--color-muted)]">E.g. PPVT → Re-PPVT 1 → Re-PPVT 2: a new cycle opens by itself when a condition holds after a save (e.g. the PIC asks for a Re-PPVT).</p>
+        <p className="text-xs text-[var(--color-muted)]">E.g. PPVT → Re-PPVT 1 → Re-PPVT 2, or re-inspection rounds: a new row opens by itself when a condition holds after a save (e.g. the PIC asks for a Re-PPVT). This is the only place to switch rounds on.</p>
       ) : (
         <div className="space-y-2.5">
           <div>
@@ -1739,6 +1746,7 @@ function ColumnOptionsInput({ options, onCommit }: { options: string[]; onCommit
 }
 
 function TableColumnsEditor({ field, onUpdate, allFields, parameters }: { field: FieldDefinition; onUpdate: (u: Partial<FieldDefinition>) => void; allFields: FieldDefinition[]; parameters?: ActivityParameter[] }) {
+  const advanced = useAdvanced()
   const cols = field.columns ?? []
   const settingsCtx = useSettingsCtx(allFields, parameters, cols)
   const d = field.derivedRows
@@ -1891,13 +1899,20 @@ function TableColumnsEditor({ field, onUpdate, allFields, parameters }: { field:
                     </td>
                   </tr>
                 )}
-                {/* Every setting of the column (who fills it when, locks, stamps, decision words …). */}
-                <tr className="bg-[var(--color-surface)]/60">
+                {c.type === 'date' && !c.calc && (
+                  <tr className="bg-[var(--color-surface)]/60">
+                    <td colSpan={8} className="px-2 pb-2 pt-0.5">
+                      <ColumnDateSource col={c} cols={cols} onChange={(u) => updateCol(c.key, u)} />
+                    </td>
+                  </tr>
+                )}
+                {/* Every setting of the column (who fills it when, locks, stamps, decision words …): Advanced only. */}
+                {advanced && <tr className="bg-[var(--color-surface)]/60">
                   <td colSpan={8} className="px-2 pb-2 pt-0.5">
                     <SettingsPanel schema="column" value={c as unknown as Record<string, unknown>} ctx={settingsCtx} title="All settings of this column"
                       onChange={(next) => setCols(cols.map((x, j) => (j === ci ? (next as unknown as TableColumn) : x)))} />
                   </td>
-                </tr>
+                </tr>}
                 </Fragment>
               ))}
             </tbody>

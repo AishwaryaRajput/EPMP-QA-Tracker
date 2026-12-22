@@ -1353,6 +1353,8 @@ export interface SavedFieldBlock {
 export interface BuilderDraft extends ActivityDefinition {
   /** The id of the published activity this draft is editing, or null for new */
   sourceId: string | null
+  /** Dashboard step: the activity dashboard's tiles as changed in this draft (absent = unchanged); applied on Publish. */
+  dashboardWidgets?: Widget[]
 }
 
 /** Mock attribute catalogue entry for fetched fields */
