@@ -2031,3 +2031,82 @@ export interface AuditEntry {
   templateRowId?: string
   detail: string
 }
+
+// ── Dashboard maker (client, Dec 22): dashboards any user makes for their own reference, and MSIL's pages as editable ones ──
+
+/** One filter of a dashboard maker tile, tab or custom column: the parts whose `dim` value is (or is not) one of `values`. */
+export interface DashFilter {
+  /** A dimension id (see engine/myDash: built-ins, `field:<key>`, `col:<id>`). */
+  dim: string
+  op: 'is' | 'isNot'
+  /** Group keys of the dimension (as the value lists show them). */
+  values: string[]
+}
+
+/** A custom column (a calculated column, as in Power BI): the first rule that matches gives the part its label. */
+export interface DashColumn {
+  id: string
+  name: string
+  rules: { when: DashFilter[]; label: string }[]
+  else: string
+}
+
+/** Where a date of the planned-vs-actual comparison comes from. */
+export type DashDate =
+  | { kind: 'planned' }
+  | { kind: 'approved' }
+  | { kind: 'field'; key: string }
+  /** The day the field was last set to this value (its change history). */
+  | { kind: 'whenSet'; key: string; value: string }
+
+export type DashVisual =
+  | 'card' | 'cards' | 'gauge'
+  | 'bar' | 'hbar' | 'stacked' | 'stacked100' | 'grouped'
+  | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'treemap' | 'radar'
+  | 'table' | 'matrix' | 'plannedActual'
+
+export type DashMeasure = 'count' | 'percent' | 'sum' | 'avg' | 'min' | 'max'
+
+export interface DashTile {
+  id: string
+  tab: string
+  title: string
+  visual: DashVisual
+  measure: DashMeasure
+  /** The number field for sum / average / min / max. */
+  field?: string
+  /** Group by (rows / axis / slices). Absent = one value for all parts. */
+  rows?: string
+  /** Split by (legend / columns). */
+  cols?: string
+  filters: DashFilter[]
+  sort?: 'value' | 'name'
+  /** Show only the top N groups. */
+  top?: number
+  /** Width in quarters of the page (1 – 4). */
+  size: 1 | 2 | 3 | 4
+  /** plannedActual: cumulative lines instead of monthly bars. */
+  cumulative?: boolean
+}
+
+export interface MyDashboard {
+  id: string
+  name: string
+  /** The role that made it ('MSIL' for MSIL's agreed pages). */
+  owner: string
+  /** Visible to everyone (else only to its owner). */
+  shared: boolean
+  /** The activities it reads; empty = every activity (MSIL level). */
+  activityIds: string[]
+  /** Only this trial / milestone (e.g. 'PP'); absent = all. */
+  trial?: string
+  /** Filters shown at the top for the viewer (dimension ids). */
+  slicers: string[]
+  tabs: { id: string; name: string; filters: DashFilter[] }[]
+  columns: DashColumn[]
+  tiles: DashTile[]
+  dates: { planned: DashDate; actual: DashDate }
+  /** MSIL's page this one stands for (its original stays viewable). */
+  basedOn?: string
+  updatedAt: string
+}

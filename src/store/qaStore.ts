@@ -30,6 +30,7 @@ import type {
   ProjectArchetype,
   MasterList,
   SavedFieldBlock,
+  MyDashboard,
   AttributeCatalogueEntry,
   AppNotification,
 } from '../domain'
@@ -79,7 +80,11 @@ const SEED_BASE: Record<string, ActivityDefinition> = Object.fromEntries(SEED_AC
 export function keepAdminConfig(persisted: unknown, at: string = new Date().toISOString()): Partial<QAStoreState> {
   const p = (persisted ?? {}) as Partial<QAStoreState>
   // Saved blocks are Admin configuration too: kept across versions.
-  const blocks = Array.isArray(p.fieldBlocks) && p.fieldBlocks.length ? { fieldBlocks: p.fieldBlocks } : {}
+  const blocks = {
+    ...(Array.isArray(p.fieldBlocks) && p.fieldBlocks.length ? { fieldBlocks: p.fieldBlocks } : {}),
+    // Dashboards users made (and their changes to MSIL's) are theirs: kept across versions too.
+    ...(Array.isArray(p.myDashboards) && p.myDashboards.length ? { myDashboards: p.myDashboards } : {}),
+  }
   if (!Array.isArray(p.activities)) return blocks
   const activities = carryAdminEdits(p.activities, SEED_ACTIVITIES, p.seedBase ?? {}, at)
   const seedIds = new Set(SEED_ACTIVITIES.map((a) => a.id))
@@ -113,6 +118,10 @@ export interface QAStoreState {
   saveMasterList: (list: MasterList) => void
   /** Activity Builder: blocks of fields saved for reuse ("Save as block"). */
   fieldBlocks: SavedFieldBlock[]
+  /** Dashboard maker: dashboards users made, and changed copies of MSIL's (same id); MSIL's own come from src/mock. */
+  myDashboards: MyDashboard[]
+  saveMyDashboard: (d: MyDashboard) => void
+  deleteMyDashboard: (id: string) => void
   saveFieldBlock: (block: SavedFieldBlock) => void
   deleteFieldBlock: (id: string) => void
   deleteMasterList: (id: string) => void
@@ -575,6 +584,9 @@ export const useQAStore = create<QAStoreState>()(
     (set, get) => ({
       masterLists: SEED_MASTER_LISTS,
       fieldBlocks: [],
+      myDashboards: [],
+      saveMyDashboard: (d) => set((state) => ({ myDashboards: [...(state.myDashboards ?? []).filter((x) => x.id !== d.id), { ...d, updatedAt: new Date().toISOString() }] })),
+      deleteMyDashboard: (id) => set((state) => ({ myDashboards: (state.myDashboards ?? []).filter((x) => x.id !== id) })),
       attributeCatalogue: ATTRIBUTE_CATALOGUE,
       saveAttribute: (a) =>
         set((state) => ({ attributeCatalogue: state.attributeCatalogue.some((x) => x.system === a.system && x.key === a.key) ? state.attributeCatalogue.map((x) => (x.system === a.system && x.key === a.key ? a : x)) : [...state.attributeCatalogue, a] })),

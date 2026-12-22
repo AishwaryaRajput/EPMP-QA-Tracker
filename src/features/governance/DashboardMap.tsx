@@ -26,8 +26,8 @@ export function DashboardMap() {
   return (
     <div>
       <p className="mb-3 max-w-3xl text-[12px] text-[var(--color-muted)]">
-        Every dashboard page MSIL has agreed, and where its numbers come from today. To see or adjust the fields an activity feeds, open the
-        activity in the Activity Builder and go to its <strong>Dashboard</strong> step.
+        Every dashboard page MSIL has agreed, and where its numbers come from today. To change a dashboard, open it under <strong>Dashboards</strong> and
+        click <strong>Edit</strong> (MSIL's: Admin changes them for everyone; anyone else saves their own copy). Anyone can also make their own there with <strong>+ New</strong>.
       </p>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search dashboards…" aria-label="Search dashboards"

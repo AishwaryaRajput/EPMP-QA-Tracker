@@ -3852,3 +3852,47 @@ t('Save as block: a table brings its counters and status fields; inserting renam
   const s = JSON.stringify(fields)
   for (const x of got) assert.ok(!new RegExp(`["{@]${x}(?=["}.]|-\\d)`).test(s), x)
 })
+t('Dashboard maker: MSIL starters use only fields their activity has; Drawing status matches the PDC page rule; tiles add up', async () => {
+  const { getFilteredData } = await import('../src/engine')
+  const { computeTile, dashActivities, dashDims, dashGroup, dashInstances, dashFilter } = await import('../src/engine/myDash')
+  const { msilStarterDashboards } = await import('../src/mock/dashboardStarters')
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const all = getFilteredData(d.entries, SEED_ACTIVITIES, d.parts, SEED_TEMPLATE_ROWS, SEED_MODELS, { milestone: 'All', section: 'All', model: 'All', vendor: 'All', type: 'All' }, 'overview', APP_TODAY)
+  const starters = msilStarterDashboards(new Set(SEED_ACTIVITIES.map((a) => a.id)))
+  assert.ok(starters.length >= 15, `${starters.length} starters`)
+  for (const s of starters) {
+    const dims = new Set(dashDims(dashActivities(s, SEED_ACTIVITIES), s.columns).map((x) => x.id))
+    const used = [...s.slicers, ...s.tiles.flatMap((x) => [x.rows, x.cols, ...x.filters.map((f) => f.dim)]), ...s.tabs.flatMap((x) => x.filters.map((f) => f.dim)), ...s.columns.flatMap((c) => c.rules.flatMap((r) => r.when.map((f) => f.dim)))].filter(Boolean) as string[]
+    for (const u of used) assert.ok(dims.has(u), `${s.name}: ${u}`)
+  }
+  // Parts drawing confirmation: the page's own rule (Final drawing decides; Spec only while Final is blank).
+  const pdc = starters.find((s) => s.basedOn === 'parts-drawing-confirmation_1.html')!
+  const ctx = { dash: pdc, today: APP_TODAY }
+  const insts = dashInstances(pdc, all)
+  assert.ok(insts.length > 20)
+  for (const i of insts) {
+    const v = i.entry?.values ?? {}
+    const app = !i.notApplicable && v.drawing_applicability !== 'N'
+    const av = v.final_drawing_availability || v.spec_drawing_availability
+    const want = !app ? 'Not Applicable' : av === 'Available' ? 'Available' : av === 'Not Available' ? 'Not Available' : 'Status Not Updated'
+    assert.equal(dashGroup('col:drawing', i, ctx).name, want, i.part.partNo)
+  }
+  const cards = computeTile(pdc.tiles.find((x) => x.id === 'all-cards')!, insts, ctx)
+  assert.equal(cards.groups.reduce((a, g) => a + (g.value ?? 0), 0), cards.total)
+  const stacked = computeTile(pdc.tiles.find((x) => x.id === 'all-dept')!, insts, ctx)
+  for (const g of stacked.groups) assert.equal(Object.values(g.parts).reduce((a: number, b) => a + (b ?? 0), 0), g.value, g.name)
+  const pct = computeTile({ ...pdc.tiles[0], measure: 'percent' }, insts, ctx)
+  assert.ok(Math.abs(pct.groups.reduce((a, g) => a + (g.value ?? 0), 0) - 100) < 1)
+  // A filter and its "is not" split the parts in two.
+  const f = { dim: 'col:drawing', values: ['Available'] }
+  assert.equal(dashFilter(insts, [{ ...f, op: 'is' }], ctx).length + dashFilter(insts, [{ ...f, op: 'isNot' }], ctx).length, insts.length)
+  // Tabs: Proprietary + MSIL never exceed the total.
+  const tabs = pdc.tabs.slice(1).map((tb) => dashFilter(insts, tb.filters, ctx).length)
+  assert.ok(tabs.reduce((a, b) => a + b, 0) <= insts.length)
+  // MSIL level: every activity, and the on-time split covers every part.
+  const sum = starters.find((s) => !s.activityIds.length)!
+  const sInsts = dashInstances(sum, all)
+  const tl = computeTile(sum.tiles.find((x) => x.id === 'cards')!, sInsts, { dash: sum, today: APP_TODAY })
+  assert.equal(tl.groups.reduce((a, g) => a + (g.value ?? 0), 0), sInsts.length)
+  assert.ok(new Set(sInsts.map((i) => i.activity.id)).size > 5)
+})

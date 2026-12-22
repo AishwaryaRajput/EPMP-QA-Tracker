@@ -1582,7 +1582,7 @@ export function chartMeasureFields(activity?: ActivityDefinition): FieldDefiniti
 }
 
 /** The field values an instance shows: calculated fields recomputed; empty for no entry or Not applicable. */
-function instanceValues(inst: FilteredInstance): Record<string, any> {
+export function instanceValues(inst: FilteredInstance): Record<string, any> {
   if (!inst.entry || inst.notApplicable) return {}
   return evaluateCalculatedFields(
     inst.activity,
