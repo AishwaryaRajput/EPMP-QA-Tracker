@@ -7,8 +7,7 @@ import {
   Tooltip, Legend, FunnelChart, Funnel, LabelList, Treemap, RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ComposedChart,
 } from 'recharts'
 import type { DashTile } from '../../domain'
-import type { FilteredInstance } from '../../engine'
-import type { DashGroupResult, DashTileResult } from '../../engine/myDash'
+import type { DashGroupResult, DashRow, DashTileResult } from '../../engine/myDash'
 
 const PALETTE = ['#2153f5', '#16a34a', '#f59e0b', '#dc2626', '#8b5cf6', '#06b6d4', '#ec4899', '#64748b', '#14b8a6', '#a16207']
 const colorAt = (c: string | undefined, i: number) => c ?? PALETTE[i % PALETTE.length]
@@ -21,9 +20,9 @@ export function fmt(v: number | null | undefined, tile: Pick<DashTile, 'measure'
   return tile.measure === 'percent' ? `${v}%` : Number.isInteger(v) ? String(v) : v.toFixed(1)
 }
 
-export function TileView({ tile, data, onDrill }: { tile: DashTile; data: DashTileResult; onDrill: (title: string, insts: FilteredInstance[]) => void }) {
+export function TileView({ tile, data, onDrill }: { tile: DashTile; data: DashTileResult; onDrill: (title: string, rows: DashRow[]) => void }) {
   const { groups, splitKeys } = data
-  const drill = (g: DashGroupResult | undefined) => g && onDrill(`${tile.title}: ${g.name}`, g.insts)
+  const drill = (g: DashGroupResult | undefined) => g && onDrill(`${tile.title}: ${g.name}`, g.rows)
   const empty = !data.total
   if (empty) return <div className="flex h-full min-h-[120px] items-center justify-center text-sm text-[var(--color-muted)]">No parts match.</div>
 
@@ -36,7 +35,7 @@ export function TileView({ tile, data, onDrill }: { tile: DashTile; data: DashTi
     )
   }
   if (tile.visual === 'cards') {
-    const all = groups.flatMap((g) => g.insts)
+    const all = groups.flatMap((g) => g.rows)
     return (
       <div className="flex flex-wrap gap-3">
         {tile.measure === 'count' && tile.rows && (

@@ -21,6 +21,8 @@ import { picLabel } from '../../domain/people'
 import { getPicOn } from '../../engine'
 import { DEMO_TODAY } from '../scope'
 import { ManualPartDialog } from './ManualPartDialog'
+import { ExcelColumnsDialog } from './ExcelColumnsDialog'
+import type { IntakeField } from '../../mock/partIntakeFields'
 import { DISPLAY_FIELDS, SOURCE_LABEL, intakeValue } from './intakeValues'
 import { getReleaseState, latestReturn } from '../../engine'
 import type { PartRecord } from '../../domain'
@@ -37,7 +39,8 @@ type Origin = 'SAP' | 'ENOVIA' | 'Manual'
 const SOURCE_TAG: Record<IntakeSource, string> = {
   Enovia: 'bg-sky-100 text-sky-800',
   SAP: 'bg-indigo-100 text-indigo-800',
-  'System (EPMP)': 'bg-emerald-100 text-emerald-800'
+  'System (EPMP)': 'bg-emerald-100 text-emerald-800',
+  Excel: 'bg-amber-100 text-amber-800'
 }
 const ORIGIN_TAG: Record<Origin, string> = { SAP: 'bg-indigo-100 text-indigo-800', ENOVIA: 'bg-sky-100 text-sky-800', Manual: 'bg-amber-100 text-amber-800' }
 const originOf = (o: string | undefined): Origin => (o === 'ENOVIA' ? 'ENOVIA' : o === 'Manual' ? 'Manual' : 'SAP')
@@ -49,6 +52,11 @@ export function PartIntakePage(props: { embedded?: boolean; actions?: IntakeActi
 function PartIntakeInner({ embedded = false, actions }: { embedded?: boolean; actions?: IntakeActions }) {
   const { parts, models, picAssignments, sections, partReleases, partAcks, setPartSourceDeleted } = useQAStore()
   const { currentPersona } = usePersonaStore()
+  // Columns added from Excel / CSV files follow Part Intake's own (client, Dec 22).
+  const intakeColumns = useQAStore((s) => s.intakeColumns)
+  const FIELDS: IntakeField[] = useMemo(() => [...DISPLAY_FIELDS, ...(intakeColumns ?? []).map((c) => ({ key: c.key, label: c.label, source: 'Excel' as const, display: true, filter: true, primary: false }))], [intakeColumns])
+  const canAddColumns = currentPersona === 'Admin' || currentPersona === 'SectionAdmin'
+  const [colsOpen, setColsOpen] = useState(false)
   const [params, setParams] = useSearchParams()
   const canAdd = currentPersona === 'SectionAdmin' || currentPersona === 'Admin' || currentPersona === 'PIC'
   const [addOpen, setAddOpen] = useState(params.get('add') === '1' && canAdd)
@@ -100,9 +108,9 @@ function PartIntakeInner({ embedded = false, actions }: { embedded?: boolean; ac
         origin: originOf(p.origin),
         release: getReleaseState(p.partNo, partReleases, partAcks),
         returnedReason: getReleaseState(p.partNo, partReleases, partAcks) === 'Returned' ? latestReturn(p.partNo, partAcks)?.reason : undefined,
-        values: Object.fromEntries(DISPLAY_FIELDS.map((f) => [f.key, intakeValue(f, p, models, picAssignments)]))
+        values: Object.fromEntries(FIELDS.map((f) => [f.key, intakeValue(f, p, models, picAssignments)]))
       })),
-    [scoped, models, picAssignments, partReleases, partAcks]
+    [scoped, models, picAssignments, partReleases, partAcks, FIELDS]
   )
   const showActions = !!actions && (actions.canRelease || actions.canEcn)
   const pass = (sel: string[], v: string) => sel.length === 0 || sel.includes(v)
@@ -139,7 +147,7 @@ function PartIntakeInner({ embedded = false, actions }: { embedded?: boolean; ac
   // The values each column holds (its drop-down filter lists them).
   const colOptions = useMemo(() => {
     const out: Record<string, string[]> = {}
-    for (const key of ['_origin', '_release', ...DISPLAY_FIELDS.map((f) => f.key)]) {
+    for (const key of ['_origin', '_release', ...FIELDS.map((f) => f.key)]) {
       out[key] = [...new Set(rowsBase.map((r) => cellText(r, key)).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
     }
     return out
@@ -245,12 +253,17 @@ function PartIntakeInner({ embedded = false, actions }: { embedded?: boolean; ac
           onClick={() =>
             downloadCsv(
               'part-intake.csv',
-              buildCsv(['Source', 'Release', ...DISPLAY_FIELDS.map((f) => f.label)], shown.map((r) => [SOURCE_LABEL[r.origin], r.release, ...DISPLAY_FIELDS.map((f) => r.values[f.key])]))
+              buildCsv(['Source', 'Release', ...FIELDS.map((f) => f.label)], shown.map((r) => [SOURCE_LABEL[r.origin], r.release, ...FIELDS.map((f) => r.values[f.key])]))
             )
           }
         >
           Download CSV ({shown.length})
         </Button>
+        {canAddColumns && (
+          <Button variant="secondary" size="md" onClick={() => setColsOpen(true)} data-add-excel-columns>
+            Add columns from Excel
+          </Button>
+        )}
         {canAdd && (
           <Button variant="primary" size="md" onClick={() => setAddOpen(true)}>
             + Add Part
@@ -285,7 +298,7 @@ function PartIntakeInner({ embedded = false, actions }: { embedded?: boolean; ac
                     { key: '_origin', label: 'Received from', first: true },
                     { key: '_release', label: 'Release' },
                     ...(showActions ? [{ key: '_actions', label: 'Actions', right: true, noSort: true }] : []),
-                    ...DISPLAY_FIELDS.map((f) => ({ key: f.key, label: f.label, source: f.source })),
+                    ...FIELDS.map((f) => ({ key: f.key, label: f.label, source: f.source })),
                   ]
                   const base = 'whitespace-nowrap bg-[var(--color-surface)] px-3 text-left'
                   return (
@@ -392,7 +405,7 @@ function PartIntakeInner({ embedded = false, actions }: { embedded?: boolean; ac
                         </div>
                       </td>
                     )}
-                    {DISPLAY_FIELDS.map((f) => {
+                    {FIELDS.map((f) => {
                       const v = values[f.key]
                       return (
                         <td key={f.key} className={`whitespace-nowrap border-b border-[var(--color-border)] px-3 py-2 ${f.key === 'part_number' ? `font-medium text-[var(--color-text)] ${mainCls(part.partNo)}` : f.key === 'main_part_number' ? `text-[#344054] ${mainCls(values[f.key])}` : 'text-[#344054]'}`}>
@@ -412,6 +425,7 @@ function PartIntakeInner({ embedded = false, actions }: { embedded?: boolean; ac
         <p className="mt-3 text-[10.5px] text-[var(--color-muted)]">Parts are added manually by the Department Co-ordinator, a PIC or Admin when SAP / ENOVIA has no number yet.</p>
       )}
       {addOpen && <ManualPartDialog onClose={closeAdd} sections={sections.map((s) => s.id)} />}
+      {colsOpen && <ExcelColumnsDialog onClose={() => setColsOpen(false)} />}
     </div>
   )
 }

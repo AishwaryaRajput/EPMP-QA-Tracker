@@ -31,6 +31,7 @@ import type {
   MasterList,
   SavedFieldBlock,
   MyDashboard,
+  IntakeColumn,
   AttributeCatalogueEntry,
   AppNotification,
 } from '../domain'
@@ -84,6 +85,7 @@ export function keepAdminConfig(persisted: unknown, at: string = new Date().toIS
     ...(Array.isArray(p.fieldBlocks) && p.fieldBlocks.length ? { fieldBlocks: p.fieldBlocks } : {}),
     // Dashboards users made (and their changes to MSIL's) are theirs: kept across versions too.
     ...(Array.isArray(p.myDashboards) && p.myDashboards.length ? { myDashboards: p.myDashboards } : {}),
+    ...(Array.isArray(p.intakeColumns) && p.intakeColumns.length ? { intakeColumns: p.intakeColumns } : {}),
   }
   if (!Array.isArray(p.activities)) return blocks
   const activities = carryAdminEdits(p.activities, SEED_ACTIVITIES, p.seedBase ?? {}, at)
@@ -122,6 +124,11 @@ export interface QAStoreState {
   myDashboards: MyDashboard[]
   saveMyDashboard: (d: MyDashboard) => void
   deleteMyDashboard: (id: string) => void
+  /** Part Intake columns added from an Excel / CSV file (values on each part, PartRecord.attrs). */
+  intakeColumns: IntakeColumn[]
+  /** Adds (or refreshes) columns from a file: `values` by part number. Returns how many parts were matched. */
+  importIntakeColumns: (cols: { key: string; label: string }[], values: Record<string, Record<string, string>>, fileName: string) => number
+  removeIntakeColumn: (key: string) => void
   saveFieldBlock: (block: SavedFieldBlock) => void
   deleteFieldBlock: (id: string) => void
   deleteMasterList: (id: string) => void
@@ -587,6 +594,28 @@ export const useQAStore = create<QAStoreState>()(
       myDashboards: [],
       saveMyDashboard: (d) => set((state) => ({ myDashboards: [...(state.myDashboards ?? []).filter((x) => x.id !== d.id), { ...d, updatedAt: new Date().toISOString() }] })),
       deleteMyDashboard: (id) => set((state) => ({ myDashboards: (state.myDashboards ?? []).filter((x) => x.id !== id) })),
+      intakeColumns: [],
+      importIntakeColumns: (cols, values, fileName) => {
+        let matched = 0
+        const at = new Date().toISOString()
+        set((state) => {
+          const keys = cols.map((c) => c.key)
+          const parts = state.parts.map((p) => {
+            const v = values[p.partNo]
+            if (!v) return p
+            matched++
+            // A refreshed column replaces its values: what the new file has, blank where it has none.
+            return { ...p, attrs: { ...(p.attrs ?? {}), ...Object.fromEntries(keys.map((k) => [k, v[k] ?? ''])) } }
+          })
+          const others = (state.intakeColumns ?? []).filter((c) => !keys.includes(c.key))
+          return { parts, intakeColumns: [...others, ...cols.map((c) => ({ ...c, fileName, addedAt: at }))] }
+        })
+        return matched
+      },
+      removeIntakeColumn: (key) => set((state) => ({
+        intakeColumns: (state.intakeColumns ?? []).filter((c) => c.key !== key),
+        parts: state.parts.map((p) => { if (!p.attrs || !(key in p.attrs)) return p; const { [key]: _, ...rest } = p.attrs; return { ...p, attrs: rest } }),
+      })),
       attributeCatalogue: ATTRIBUTE_CATALOGUE,
       saveAttribute: (a) =>
         set((state) => ({ attributeCatalogue: state.attributeCatalogue.some((x) => x.system === a.system && x.key === a.key) ? state.attributeCatalogue.map((x) => (x.system === a.system && x.key === a.key ? a : x)) : [...state.attributeCatalogue, a] })),

@@ -2065,7 +2065,14 @@ export type DashVisual =
   | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'treemap' | 'radar'
   | 'table' | 'matrix' | 'plannedActual'
 
-export type DashMeasure = 'count' | 'percent' | 'sum' | 'avg' | 'min' | 'max'
+/** count, % of the tile's rows, % of each group's rows that match `where`, or a number field's sum / average / min / max. */
+export type DashMeasure = 'count' | 'percent' | 'pctWhere' | 'sum' | 'avg' | 'min' | 'max'
+
+/**
+ * What one row of a dashboard tile is (client, Dec 22): a part's activity (one part in one activity), a part (with every
+ * activity's status and fields as its columns), or a deviation (raised anywhere, across activities).
+ */
+export type DashSource = 'partActivity' | 'part' | 'deviation'
 
 export interface DashTile {
   id: string
@@ -2073,8 +2080,12 @@ export interface DashTile {
   title: string
   visual: DashVisual
   measure: DashMeasure
-  /** The number field for sum / average / min / max. */
+  /** The number for sum / average / min / max (a field key, or a part measure such as `num:readiness`). */
   field?: string
+  /** pctWhere: the rows that count as "yes" (e.g. Status is Approved → readiness %). */
+  where?: DashFilter[]
+  /** What each row is, for this tile (absent = the dashboard's). */
+  source?: DashSource
   /** Group by (rows / axis / slices). Absent = one value for all parts. */
   rows?: string
   /** Split by (legend / columns). */
@@ -2089,6 +2100,9 @@ export interface DashTile {
   cumulative?: boolean
 }
 
+/** A column added to Part Intake from an Excel / CSV file (its values are kept on each part, PartRecord.attrs[key]). */
+export interface IntakeColumn { key: string; label: string; fileName?: string; addedAt: string }
+
 export interface MyDashboard {
   id: string
   name: string
@@ -2096,6 +2110,8 @@ export interface MyDashboard {
   owner: string
   /** Visible to everyone (else only to its owner). */
   shared: boolean
+  /** What each row is (absent = a part's activity). Tiles may choose another. */
+  source?: DashSource
   /** The activities it reads; empty = every activity (MSIL level). */
   activityIds: string[]
   /** Only this trial / milestone (e.g. 'PP'); absent = all. */

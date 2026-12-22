@@ -3,7 +3,7 @@
  * `source` says which system supplies the field; `core` marks the fields that live on PartRecord itself, every other
  * field is kept in PartRecord.attrs under `key`. `primary` = primary filter, `filter` = needed as a dashboard filter.
  */
-export type IntakeSource = 'Enovia' | 'SAP' | 'System (EPMP)'
+export type IntakeSource = 'Enovia' | 'SAP' | 'System (EPMP)' | 'Excel'
 
 export interface IntakeField {
   key: string

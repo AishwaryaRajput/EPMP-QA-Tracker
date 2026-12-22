@@ -5,16 +5,15 @@
  */
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import type { DashColumn, DashDate, DashFilter, DashMeasure, DashTile, DashVisual, MyDashboard } from '../../domain'
-import type { FilteredInstance } from '../../engine'
-import { computeTile, dashActivities, dashDims, dashFilter, dashFields, dashInstances, dashNumberFields, dashValues } from '../../engine/myDash'
-import type { DashCtx, DashDim } from '../../engine/myDash'
+import type { DashColumn, DashDate, DashFilter, DashMeasure, DashSource, DashTile, DashVisual, MyDashboard } from '../../domain'
+import { computeTile, dashActivities, dashDims, dashFilter, dashFields, dashInstances, dashNumbers, dashRows, dashValues, partNumbers } from '../../engine/myDash'
+import type { DashCtx, DashDim, DashRow } from '../../engine/myDash'
 import { useQAStore } from '../../store/qaStore'
 import { usePersonaStore } from '../../store/personaStore'
 import { partInScope } from '../scope'
 import { Modal } from '../../components'
 import { TileView } from './TileView'
-import { newId, today, useAllInstances } from './data'
+import { newId, today, useAllInstances, usePartAttrs } from './data'
 
 export const VISUALS: { id: DashVisual; label: string; hint: string }[] = [
   { id: 'cards', label: 'Number cards', hint: 'One card per value, plus Total' },
@@ -37,8 +36,9 @@ export const VISUALS: { id: DashVisual; label: string; hint: string }[] = [
   { id: 'plannedActual', label: 'Planned vs Actual', hint: 'By month' },
 ]
 const MEASURES: { id: DashMeasure; label: string }[] = [
-  { id: 'count', label: 'Number of parts' },
-  { id: 'percent', label: '% of parts' },
+  { id: 'count', label: 'Number of rows (parts / deviations)' },
+  { id: 'percent', label: '% of all rows' },
+  { id: 'pctWhere', label: '% of each group where … (e.g. readiness %)' },
   { id: 'sum', label: 'Sum of a number field' },
   { id: 'avg', label: 'Average of a number field' },
   { id: 'min', label: 'Lowest of a number field' },
@@ -53,21 +53,21 @@ const btn = 'rounded-md border border-[var(--color-border)] bg-white px-3 py-1.5
 const primary = 'rounded-md bg-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-white hover:opacity-90'
 
 function DimSelect({ value, dims, onChange, none, label }: { value?: string; dims: DashDim[]; onChange: (v?: string) => void; none?: string; label: string }) {
-  const groups = ['Progress', 'Part', 'Fields', 'Custom'] as const
+  const groups = [...new Set(dims.map((d) => d.group))]
   return (
     <select className={sel} value={value ?? ''} onChange={(e) => onChange(e.target.value || undefined)} aria-label={label}>
       {none !== undefined && <option value="">{none}</option>}
-      {groups.map((g) => { const ds = dims.filter((d) => d.group === g); return ds.length ? <optgroup key={g} label={g === 'Fields' ? 'Activity fields' : g === 'Custom' ? 'Custom columns' : g}>{ds.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</optgroup> : null })}
+      {groups.map((g) => { const ds = dims.filter((d) => d.group === g); return ds.length ? <optgroup key={g} label={g === 'Fields' ? 'Activity fields' : g === 'Custom' ? 'Custom columns' : g === 'Part' ? 'Part (incl. Part Intake columns)' : g}>{ds.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</optgroup> : null })}
     </select>
   )
 }
 
 /** A list of filters: dimension, is / is not, and the values (ticked). */
-function FilterList({ filters, onChange, dims, insts, ctx, add = '+ Add filter' }: { filters: DashFilter[]; onChange: (f: DashFilter[]) => void; dims: DashDim[]; insts: FilteredInstance[]; ctx: DashCtx; add?: string }) {
+function FilterList({ filters, onChange, dims, rows, ctx, add = '+ Add filter' }: { filters: DashFilter[]; onChange: (f: DashFilter[]) => void; dims: DashDim[]; rows: DashRow[]; ctx: DashCtx; add?: string }) {
   return (
     <div className="space-y-2">
       {filters.map((f, i) => {
-        const vals = f.dim ? dashValues(f.dim, insts, ctx) : []
+        const vals = f.dim ? dashValues(f.dim, rows, ctx) : []
         const set = (u: Partial<DashFilter>) => onChange(filters.map((x, j) => (j === i ? { ...x, ...u } : x)))
         return (
           <div key={i} className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2" data-filter-row>
@@ -90,16 +90,21 @@ function FilterList({ filters, onChange, dims, insts, ctx, add = '+ Add filter' 
   )
 }
 
-function TileEditor({ tile, onChange, onClose, onRemove, dims, numberFields, insts, ctx }: {
+function TileEditor({ tile, onChange, onClose, onRemove, dims, numberFields, rows, ctx, defaultSource }: {
   tile: DashTile; onChange: (u: Partial<DashTile>) => void; onClose: () => void; onRemove: () => void
-  dims: DashDim[]; numberFields: { key: string; label: string }[]; insts: FilteredInstance[]; ctx: DashCtx
+  dims: DashDim[]; numberFields: { key: string; label: string }[]; rows: DashRow[]; ctx: DashCtx; defaultSource: DashSource
 }) {
+  const source = tile.source ?? defaultSource
   const needsField = ['sum', 'avg', 'min', 'max'].includes(tile.measure)
   return (
     <Modal open onClose={onClose} title="Tile settings" size="lg"
       footer={<div className="flex w-full justify-between"><button type="button" className="text-sm text-red-600 hover:underline" onClick={onRemove}>Remove tile</button><button type="button" className={primary} onClick={onClose}>Done</button></div>}>
       <div className="space-y-4" data-tile-editor>
         <div><label className={lbl} htmlFor="t-title">Title</label><input id="t-title" className={sel} value={tile.title} onChange={(e) => onChange({ title: e.target.value })} /></div>
+        <div><label className={lbl} htmlFor="t-source">Each row counted is</label>
+          <select id="t-source" className={sel} value={source} onChange={(e) => onChange({ source: e.target.value as DashSource, rows: undefined, cols: undefined, filters: [], where: undefined, ...(['sum', 'avg', 'min', 'max'].includes(tile.measure) ? { measure: 'count' as const, field: undefined } : {}) })}>
+            {SOURCES.map((x) => <option key={x.id} value={x.id}>{x.label} — {x.hint}</option>)}
+          </select></div>
         <div>
           <span className={lbl}>Show as</span>
           <div className="grid grid-cols-3 gap-1.5">
@@ -114,9 +119,10 @@ function TileEditor({ tile, onChange, onClose, onRemove, dims, numberFields, ins
         ) : (
           <div className="grid grid-cols-2 gap-3">
             <div><label className={lbl} htmlFor="t-measure">Value</label>
-              <select id="t-measure" className={sel} value={tile.measure} onChange={(e) => { const m = e.target.value as DashMeasure; onChange({ measure: m, field: ['sum', 'avg', 'min', 'max'].includes(m) ? tile.field ?? numberFields[0]?.key : undefined }) }}>
+              <select id="t-measure" className={sel} value={tile.measure} onChange={(e) => { const m = e.target.value as DashMeasure; onChange({ measure: m, field: ['sum', 'avg', 'min', 'max'].includes(m) ? (numberFields.some((f) => f.key === tile.field) ? tile.field : numberFields[0]?.key) : undefined, where: m === 'pctWhere' ? tile.where ?? [{ dim: dims[0]?.id ?? '', op: 'is', values: [] }] : tile.where }) }}>
                 {MEASURES.map((m) => <option key={m.id} value={m.id} disabled={['sum', 'avg', 'min', 'max'].includes(m.id) && !numberFields.length}>{m.label}{['sum', 'avg', 'min', 'max'].includes(m.id) && !numberFields.length ? ' (no number fields)' : ''}</option>)}
               </select></div>
+            {tile.measure === 'pctWhere' && <div className="col-span-2"><span className={lbl}>Counts as “yes” when</span><FilterList filters={tile.where ?? []} onChange={(where) => onChange({ where })} dims={dims} rows={rows} ctx={ctx} add="+ Add condition (e.g. Status is Approved)" /></div>}
             {needsField && <div><label className={lbl} htmlFor="t-field">Number field</label>
               <select id="t-field" className={sel} value={tile.field ?? ''} onChange={(e) => onChange({ field: e.target.value })}>{numberFields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</select></div>}
             {!NO_GROUP.includes(tile.visual) && <div><span className={lbl}>{tile.visual === 'cards' ? 'One card per' : tile.visual === 'matrix' ? 'Rows' : 'Group by'}</span><DimSelect value={tile.rows} dims={dims} onChange={(rows) => onChange({ rows })} none={tile.visual === 'cards' ? undefined : '— (all parts together)'} label="Group by" /></div>}
@@ -129,7 +135,7 @@ function TileEditor({ tile, onChange, onClose, onRemove, dims, numberFields, ins
         )}
         <div><span className={lbl}>Width</span>
           <div className="flex gap-1.5">{([1, 2, 3, 4] as const).map((n) => <button key={n} type="button" onClick={() => onChange({ size: n })} aria-pressed={tile.size === n} className={`rounded-md border px-3 py-1 text-sm ${tile.size === n ? 'border-[var(--color-primary)] bg-[#eef2ff]' : 'border-[var(--color-border)]'}`}>{['¼', '½', '¾', 'Full'][n - 1]}</button>)}</div></div>
-        <div><span className={lbl}>Only these parts (filters for this tile)</span><FilterList filters={tile.filters} onChange={(filters) => onChange({ filters })} dims={dims} insts={insts} ctx={ctx} /></div>
+        <div><span className={lbl}>Only these parts (filters for this tile)</span><FilterList filters={tile.filters} onChange={(filters) => onChange({ filters })} dims={dims} rows={rows} ctx={ctx} /></div>
       </div>
     </Modal>
   )
@@ -161,7 +167,7 @@ function DateSourceEdit({ value, onChange, label, fields, allowPlanned }: { valu
   )
 }
 
-function ColumnsEdit({ columns, onChange, dims, insts, ctx }: { columns: DashColumn[]; onChange: (c: DashColumn[]) => void; dims: DashDim[]; insts: FilteredInstance[]; ctx: DashCtx }) {
+function ColumnsEdit({ columns, onChange, dims, rows, ctx }: { columns: DashColumn[]; onChange: (c: DashColumn[]) => void; dims: DashDim[]; rows: DashRow[]; ctx: DashCtx }) {
   return (
     <div className="space-y-3">
       {columns.map((c, ci) => {
@@ -178,7 +184,7 @@ function ColumnsEdit({ columns, onChange, dims, insts, ctx }: { columns: DashCol
                   <input className={`${sel} flex-1`} value={r.label} onChange={(e) => set({ rules: c.rules.map((x, j) => (j === ri ? { ...x, label: e.target.value } : x)) })} aria-label={`Rule ${ri + 1} label`} />
                   <button type="button" className="text-[var(--color-muted)] hover:text-red-600" onClick={() => set({ rules: c.rules.filter((_, j) => j !== ri) })} aria-label="Remove rule">✕</button></div>
                 <span className="text-xs text-[var(--color-muted)]">when all of these hold:</span>
-                <FilterList filters={r.when} onChange={(when) => set({ rules: c.rules.map((x, j) => (j === ri ? { ...x, when } : x)) })} dims={own} insts={insts} ctx={ctx} add="+ Add condition" />
+                <FilterList filters={r.when} onChange={(when) => set({ rules: c.rules.map((x, j) => (j === ri ? { ...x, when } : x)) })} dims={own} rows={rows} ctx={ctx} add="+ Add condition" />
               </div>
             ))}
             <button type="button" className="text-sm text-[var(--color-accent)] hover:underline" onClick={() => set({ rules: [...c.rules, { when: [{ dim: own[0]?.id ?? 'status', op: 'is', values: [] }], label: '' }] })}>+ Add rule</button>
@@ -191,10 +197,10 @@ function ColumnsEdit({ columns, onChange, dims, insts, ctx }: { columns: DashCol
   )
 }
 
-function SettingsEditor({ dash, onChange, onClose, insts, ctx }: { dash: MyDashboard; onChange: (u: Partial<MyDashboard>) => void; onClose: () => void; insts: FilteredInstance[]; ctx: DashCtx }) {
+function SettingsEditor({ dash, onChange, onClose, rows, ctx, partAttrs }: { dash: MyDashboard; onChange: (u: Partial<MyDashboard>) => void; onClose: () => void; rows: DashRow[]; ctx: DashCtx; partAttrs: { key: string; label: string }[] }) {
   const activities = useQAStore((s) => s.activities).filter((a) => a.published !== false)
   const acts = dashActivities(dash, activities)
-  const dims = dashDims(acts, dash.columns)
+  const dims = dashDims(acts, dash.columns, dash.source ?? 'partActivity', partAttrs)
   const fields = dashFields(acts)
   const trials = [...new Set(useAllInstances().map((i) => i.row.milestoneId))].sort()
   const [tab, setTab] = useState<'data' | 'columns' | 'dates'>('data')
@@ -216,6 +222,10 @@ function SettingsEditor({ dash, onChange, onClose, insts, ctx }: { dash: MyDashb
               <label key={a.id} className="flex items-center gap-1.5"><input type="checkbox" checked={dash.activityIds.includes(a.id)} onChange={(e) => { const next = e.target.checked ? [...dash.activityIds, a.id] : dash.activityIds.filter((x) => x !== a.id); if (next.length) onChange({ activityIds: next }) }} />{a.name}</label>
             ))}</div>}
           </div>
+          <div><label className={lbl} htmlFor="d-source">Each row counted is (new tiles; each tile can choose its own)</label>
+            <select id="d-source" className={sel} value={dash.source ?? 'partActivity'} onChange={(e) => onChange({ source: e.target.value as DashSource })}>
+              {SOURCES.map((x) => <option key={x.id} value={x.id}>{x.label} — {x.hint}</option>)}
+            </select></div>
           <div><label className={lbl} htmlFor="d-trial">Trial / milestone</label>
             <select id="d-trial" className={sel} value={dash.trial ?? ''} onChange={(e) => onChange({ trial: e.target.value || undefined })}><option value="">All</option>{trials.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
           <div><span className={lbl}>Filters shown at the top for whoever views it</span>
@@ -227,7 +237,7 @@ function SettingsEditor({ dash, onChange, onClose, insts, ctx }: { dash: MyDashb
       {tab === 'columns' && (
         <div>
           <p className="mb-3 text-sm text-[var(--color-muted)]">Make your own grouping from the fields, e.g. “Drawing status” = Available when the Final drawing is Available, else the Spec drawing … Use it in any tile, tab or filter.</p>
-          <ColumnsEdit columns={dash.columns} onChange={(columns) => onChange({ columns })} dims={dims} insts={insts} ctx={ctx} />
+          <ColumnsEdit columns={dash.columns} onChange={(columns) => onChange({ columns })} dims={dims} rows={rows} ctx={ctx} />
         </div>
       )}
       {tab === 'dates' && (
@@ -241,23 +251,31 @@ function SettingsEditor({ dash, onChange, onClose, insts, ctx }: { dash: MyDashb
   )
 }
 
-function DrillList({ title, insts, onClose }: { title: string; insts: FilteredInstance[]; onClose: () => void }) {
+function DrillList({ title, rows, onClose, ctx }: { title: string; rows: DashRow[]; onClose: () => void; ctx: DashCtx }) {
+  const dev = rows.some((r) => r.dev), partRows = rows.length > 0 && rows.every((r) => !r.inst)
+  const head = ['Part no.', 'Part name', 'Model', 'Department', 'Vendor', ...(partRows ? ['Activities approved', 'Readiness'] : ['Activity', dev ? 'Deviation' : 'Status', dev ? 'Deviation status' : 'Planned end'])]
   return (
-    <Modal open onClose={onClose} title={`${title} (${insts.length})`} size="xl">
+    <Modal open onClose={onClose} title={`${title} (${rows.length})`} size="xl">
       <div className="max-h-[60vh] overflow-auto">
         <table className="w-full text-sm">
-          <thead className="sticky top-0 bg-[var(--color-surface)] text-left text-xs text-[var(--color-muted)]"><tr>{['Part no.', 'Part name', 'Model', 'Department', 'Vendor', 'Activity', 'Status', 'Planned end'].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr></thead>
-          <tbody>{insts.slice(0, 500).map((i) => (
-            <tr key={`${i.row.id}|${i.part.partNo}`} className="border-t border-[var(--color-border)]">
-              <td className="px-2 py-1.5"><Link className="text-[var(--color-accent)] hover:underline" to={`/activities/${i.row.id}`}>{i.part.partNo}</Link></td>
-              <td className="px-2 py-1.5">{i.part.partName}</td><td className="px-2 py-1.5">{i.part.model}</td><td className="px-2 py-1.5">{i.part.department}</td>
-              <td className="px-2 py-1.5">{i.part.vendorName}</td><td className="px-2 py-1.5">{i.activity.name}</td>
-              <td className="px-2 py-1.5">{i.notApplicable ? 'Not applicable' : i.status === 'NotStarted' ? 'Not started' : i.status}</td>
-              <td className="px-2 py-1.5">{i.dates.status === 'resolved' ? i.dates.end : 'Awaiting MRD'}</td>
-            </tr>
-          ))}</tbody>
+          <thead className="sticky top-0 bg-[var(--color-surface)] text-left text-xs text-[var(--color-muted)]"><tr>{head.map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr></thead>
+          <tbody>{rows.slice(0, 500).map((r) => {
+            const i = r.inst
+            const n = partRows ? partNumbers(r, ctx) : null
+            return (
+              <tr key={r.id} className="border-t border-[var(--color-border)]">
+                <td className="px-2 py-1.5">{i ? <Link className="text-[var(--color-accent)] hover:underline" to={`/activities/${i.row.id}`}>{r.part.partNo}</Link> : r.part.partNo}</td>
+                <td className="px-2 py-1.5">{r.part.partName}</td><td className="px-2 py-1.5">{r.part.model}</td><td className="px-2 py-1.5">{r.part.department}</td>
+                <td className="px-2 py-1.5">{r.part.vendorName}</td>
+                {n ? <><td className="px-2 py-1.5">{n.done} of {n.applicable}</td><td className="px-2 py-1.5">{n.readiness === null ? '—' : `${n.readiness}%`}</td></>
+                  : <><td className="px-2 py-1.5">{i?.activity.name}</td>
+                    <td className="px-2 py-1.5">{r.dev ? r.dev.title : !i ? '' : i.notApplicable ? 'Not applicable' : i.status === 'NotStarted' ? 'Not started' : i.status}</td>
+                    <td className="px-2 py-1.5">{r.dev ? r.dev.status : i?.dates.status === 'resolved' ? i.dates.end : 'Awaiting MRD'}</td></>}
+              </tr>
+            )
+          })}</tbody>
         </table>
-        {insts.length > 500 && <p className="p-2 text-xs text-[var(--color-muted)]">Showing the first 500.</p>}
+        {rows.length > 500 && <p className="p-2 text-xs text-[var(--color-muted)]">Showing the first 500.</p>}
       </div>
     </Modal>
   )
@@ -271,17 +289,26 @@ export function DashboardMaker({ dash, editing, onChange }: { dash: MyDashboard;
   const persona = usePersonaStore((s) => s.currentPersona)
   const base = useMemo(() => dashInstances(dash, all).filter((i) => persona !== 'Vendor' || partInScope(i.part, persona)), [dash, all, persona])
   const acts = useMemo(() => dashActivities(dash, activities), [dash, activities])
-  const dims = useMemo(() => dashDims(acts, dash.columns), [acts, dash.columns])
-  const numberFields = useMemo(() => dashNumberFields(acts), [acts])
+  const partAttrs = usePartAttrs()
+  const defaultSource: DashSource = dash.source ?? 'partActivity'
+  // The rows of each kind (built when a tile asks for them) and what each kind can be grouped by.
+  const rowsOf = useMemo(() => { const c = new Map<DashSource, DashRow[]>(); return (src: DashSource) => { if (!c.has(src)) c.set(src, dashRows(src, base)); return c.get(src)! } }, [base])
+  const dimsOf = useMemo(() => { const c = new Map<DashSource, DashDim[]>(); return (src: DashSource) => { if (!c.has(src)) c.set(src, dashDims(acts, dash.columns, src, partAttrs)); return c.get(src)! } }, [acts, dash.columns, partAttrs])
+  const dims = dimsOf(defaultSource)
   const ctx: DashCtx = useMemo(() => ({ dash, today }), [dash])
   const [tabId, setTabId] = useState<string | undefined>(dash.tabs[0]?.id)
   const tab = dash.tabs.find((t) => t.id === tabId) ?? dash.tabs[0]
   const [slice, setSlice] = useState<Record<string, string>>({})
   const [edit, setEdit] = useState<string | null>(null)
   const [settings, setSettings] = useState(false)
-  const [drill, setDrill] = useState<{ title: string; insts: FilteredInstance[] } | null>(null)
+  const [drill, setDrill] = useState<{ title: string; rows: DashRow[] } | null>(null)
   const sliceFilters: DashFilter[] = Object.entries(slice).filter(([d, v]) => v && dash.slicers.includes(d)).map(([dim, v]) => ({ dim, op: 'is', values: [v] }))
-  const viewInsts = useMemo(() => dashFilter(base, [...(tab?.filters ?? []), ...sliceFilters], ctx), [base, tab, ctx, JSON.stringify(sliceFilters)])
+  // A tab's filters and the slicers apply to every tile whose kind of row has that column (model, department … always).
+  const viewRows = (src: DashSource) => {
+    const ids = new Set(dimsOf(src).map((d) => d.id))
+    return dashFilter(rowsOf(src), [...(tab?.filters ?? []), ...sliceFilters].filter((f) => ids.has(f.dim)), ctx)
+  }
+  const shownCount = viewRows(defaultSource).length
   const tiles = dash.tiles.filter((t) => t.tab === tab?.id)
   const setTile = (id: string, u: Partial<DashTile>) => onChange({ tiles: dash.tiles.map((t) => (t.id === id ? { ...t, ...u } : t)) })
   const addTile = () => {
@@ -306,12 +333,12 @@ export function DashboardMaker({ dash, editing, onChange }: { dash: MyDashboard;
           {dash.slicers.filter((d) => dims.some((x) => x.id === d)).map((d) => (
             <label key={d} className="text-xs font-semibold text-[var(--color-muted)]">{dimLabel(d)}
               <select className="ml-0 mt-0.5 block min-w-[140px] rounded-md border border-[var(--color-border)] bg-white px-2 py-1 text-sm font-normal text-[var(--color-text)]" value={slice[d] ?? ''} onChange={(e) => setSlice({ ...slice, [d]: e.target.value })} aria-label={`Slicer ${dimLabel(d)}`}>
-                <option value="">All</option>{dashValues(d, base, ctx).map((v) => <option key={v.key} value={v.key}>{v.name}</option>)}
+                <option value="">All</option>{dashValues(d, rowsOf(defaultSource), ctx).map((v) => <option key={v.key} value={v.key}>{v.name}</option>)}
               </select>
             </label>
           ))}
           {editing && <button type="button" className={btn} onClick={() => setSettings(true)} data-dash-settings>⚙ Dashboard settings (data, filters, custom columns, dates)</button>}
-          <span className="ml-auto text-xs text-[var(--color-muted)]">{viewInsts.length} parts · {acts.length === 1 ? acts[0].name : dash.activityIds.length ? `${acts.length} activities` : 'all activities'}{dash.trial ? ` · ${dash.trial}` : ''}</span>
+          <span className="ml-auto text-xs text-[var(--color-muted)]">{shownCount} {defaultSource === 'deviation' ? 'deviations' : defaultSource === 'part' ? 'parts' : "parts' activities"} · {acts.length === 1 ? acts[0].name : dash.activityIds.length ? `${acts.length} activities` : 'all activities'}{dash.trial ? ` · ${dash.trial}` : ''}</span>
         </div>
       )}
       {/* Tabs */}
@@ -329,7 +356,7 @@ export function DashboardMaker({ dash, editing, onChange }: { dash: MyDashboard;
         <div className="rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] p-3">
           <div className="mb-1 flex items-center justify-between text-sm"><b>This tab shows only parts where …</b>
             {dash.tabs.length > 1 && <button type="button" className="text-sm text-red-600 hover:underline" onClick={() => { onChange({ tabs: dash.tabs.filter((x) => x.id !== tab.id), tiles: dash.tiles.filter((x) => x.tab !== tab.id) }); setTabId(dash.tabs.find((x) => x.id !== tab.id)?.id) }}>Delete this tab</button>}</div>
-          <FilterList filters={tab.filters} onChange={(filters) => onChange({ tabs: dash.tabs.map((x) => (x.id === tab.id ? { ...x, filters } : x)) })} dims={dims} insts={base} ctx={ctx} add="+ Add a tab filter (none = all parts)" />
+          <FilterList filters={tab.filters} onChange={(filters) => onChange({ tabs: dash.tabs.map((x) => (x.id === tab.id ? { ...x, filters } : x)) })} dims={dims} rows={rowsOf(defaultSource)} ctx={ctx} add="+ Add a tab filter (none = all rows)" />
         </div>
       )}
       {/* Tiles */}
@@ -344,16 +371,22 @@ export function DashboardMaker({ dash, editing, onChange }: { dash: MyDashboard;
                 <button type="button" className={btn} onClick={() => setEdit(t.id)} data-tile-edit>Edit</button>
               </>}
             </div>
-            <TileView tile={t} data={computeTile(t, viewInsts, ctx)} onDrill={(title, insts) => setDrill({ title, insts })} />
+            <TileView tile={t} data={computeTile(t, viewRows(t.source ?? defaultSource), ctx)} onDrill={(title, rows) => setDrill({ title, rows })} />
           </section>
         ))}
         {editing && <button type="button" onClick={addTile} className="col-span-2 flex min-h-[120px] items-center justify-center rounded-xl border-2 border-dashed border-[var(--color-border)] text-sm text-[var(--color-accent)] hover:bg-[var(--color-surface)]" data-add-tile>+ Add tile</button>}
         {!editing && !tiles.length && <p className="col-span-4 py-10 text-center text-sm text-[var(--color-muted)]">No tiles on this tab yet. Click Edit to add some.</p>}
       </div>
       {editing_tile && <TileEditor tile={editing_tile} onChange={(u) => setTile(editing_tile.id, u)} onClose={() => setEdit(null)} onRemove={() => { onChange({ tiles: dash.tiles.filter((x) => x.id !== editing_tile.id) }); setEdit(null) }}
-        dims={dims} numberFields={numberFields} insts={base} ctx={ctx} />}
-      {settings && <SettingsEditor dash={dash} onChange={onChange} onClose={() => setSettings(false)} insts={base} ctx={ctx} />}
-      {drill && <DrillList title={drill.title} insts={drill.insts} onClose={() => setDrill(null)} />}
+        dims={dimsOf(editing_tile.source ?? defaultSource)} numberFields={dashNumbers(acts, editing_tile.source ?? defaultSource)} rows={rowsOf(editing_tile.source ?? defaultSource)} ctx={ctx} defaultSource={defaultSource} />}
+      {settings && <SettingsEditor dash={dash} onChange={onChange} onClose={() => setSettings(false)} rows={rowsOf(defaultSource)} ctx={ctx} partAttrs={partAttrs} />}
+      {drill && <DrillList title={drill.title} rows={drill.rows} onClose={() => setDrill(null)} ctx={ctx} />}
     </div>
   )
 }
+
+export const SOURCES: { id: DashSource; label: string; hint: string }[] = [
+  { id: 'partActivity', label: "A part's activity", hint: 'One part in one activity: status, on time / late, the activity\'s fields' },
+  { id: 'part', label: 'A part', hint: 'One part, with every activity\'s status and fields as columns; readiness %' },
+  { id: 'deviation', label: 'A deviation', hint: 'Every deviation raised, across all activities' },
+]

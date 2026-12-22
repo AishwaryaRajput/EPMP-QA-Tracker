@@ -8,6 +8,8 @@ import { APP_TODAY } from '../../domain/today'
 import { getFilteredData } from '../../engine'
 import type { FilteredInstance } from '../../engine'
 import { msilStarterDashboards } from '../../mock/dashboardStarters'
+import { INTAKE_FIELDS } from '../../mock/partIntakeFields'
+import type { PartAttr } from '../../engine/myDash'
 import { useQAStore } from '../../store/qaStore'
 
 const ALL = { milestone: 'All', section: 'All', model: 'All', vendor: 'All', type: 'All' } as const
@@ -54,4 +56,13 @@ export function blankDashboard(owner: string): MyDashboard {
     ],
     dates: { planned: { kind: 'planned' }, actual: { kind: 'approved' } }, updatedAt: new Date().toISOString(),
   }
+}
+
+/** The part attributes dashboards can use: Part Intake's columns (from SAP / ENOVIA) and the ones added from Excel. */
+export function usePartAttrs(): PartAttr[] {
+  const extra = useQAStore((s) => s.intakeColumns) ?? []
+  return useMemo(() => [
+    ...INTAKE_FIELDS.filter((f) => !f.core && !f.system && (f.filter || f.display) && !['main_part_number', 'bundling_part_number', 'remarks', 'status'].includes(f.key)).map((f) => ({ key: f.key, label: f.label })),
+    ...extra.map((c) => ({ key: c.key, label: c.label })),
+  ], [extra])
 }
