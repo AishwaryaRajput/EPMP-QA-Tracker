@@ -80,15 +80,21 @@ export function collectBlock(fields: FieldDefinition[], rootKey: string): FieldD
 }
 
 /** Activity settings a built-in block may set; each is set only when the activity has none yet. */
-export type BlockActivityPatch = Partial<Pick<ActivityDefinition, 'sendBackWhen' | 'approveWhen' | 'approveHint' | 'progressSteps' | 'deviation' | 'outsideView'>>
+export type BlockActivityPatch = Partial<Pick<ActivityDefinition,
+  | 'sendBackWhen' | 'approveWhen' | 'approveHint' | 'approveLabel' | 'progressSteps' | 'deviation' | 'outsideView' | 'headline' | 'followVendorPlan'
+  | 'delayPopup' | 'deviationFlow' | 'ryg' | 'allowNotApplicable' | 'canReferenceOtherActivities' | 'lockWhen' | 'showSectionTitles' | 'groupReviews'
+  | 'cascade' | 'validationRules' | 'parameters' | 'showApplicability' | 'flow'>>
 
 /** The patch without the settings the activity already has (and the names of those kept). */
 export function patchIfEmpty(activity: Partial<ActivityDefinition>, patch: BlockActivityPatch): { patch: BlockActivityPatch; kept: string[] } {
   const out: BlockActivityPatch = {}
   const kept: string[] = []
   for (const [k, v] of Object.entries(patch) as [keyof BlockActivityPatch, unknown][]) {
-    const cur = activity[k]
-    if (cur === undefined || (Array.isArray(cur) && cur.length === 0)) (out as Record<string, unknown>)[k] = v
+    const cur = activity[k] as unknown
+    // Not set yet: absent, off (a yes/no setting), an empty list, or a flow with no steps.
+    const empty = cur === undefined || cur === null || cur === false || (Array.isArray(cur) && cur.length === 0) ||
+      (k === 'flow' && !((cur as ActivityDefinition['flow'])?.steps?.length))
+    if (empty) (out as Record<string, unknown>)[k] = v
     else kept.push(k)
   }
   return { patch: out, kept }

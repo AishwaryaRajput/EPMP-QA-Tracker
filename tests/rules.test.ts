@@ -3960,3 +3960,78 @@ t("Dashboard maker: MSIL's comparator — every row reads real fields or MSIL's 
   const m1 = SAMPLE['dmu-status.html'].models[Object.keys(SAMPLE['dmu-status.html'].models)[models.indexOf(first) % 6]]
   assert.equal(dmu.cells[first].lines[0].text, String(Number(m1.app['DMU Applicable Parts'] ?? m1.sum['DMU Applicable Parts'])))
 })
+
+// ── Round patterns ("+ Add rounds", client Dec 23): a whole activity in rounds, exactly like Part inspection / PPVT ──
+t('Round patterns: with the default answers each is its source activity (same fields and settings, renamed keys only)', async () => {
+  const { roundPattern, INSPECTION_PATTERN, CYCLES_PATTERN, ROUND_PATTERN_SOURCES } = await import('../src/mock/roundPatterns')
+  const { renameRefs } = await import('../src/engine/blocks')
+  for (const id of ['inspection', 'cycles'] as const) {
+    const src = SEED_ACTIVITIES.find((a) => a.id === ROUND_PATTERN_SOURCES[id])!
+    const r = id === 'inspection' ? roundPattern(id, [], INSPECTION_PATTERN.defaults) : roundPattern(id, [], CYCLES_PATTERN.defaults)
+    assert.equal(r.fields.length, src.fields.length, id)
+    assert.ok(r.fields.every((f) => f.key.startsWith(id === 'inspection' ? 'insp1_' : 'cyc1_')), id)
+    const inv = Object.fromEntries(Object.entries(r.map).map(([a, b]) => [b, a]))
+    const back = renameRefs({ fields: r.fields, patch: r.patch }, inv)
+    assert.equal(JSON.stringify(back.fields), JSON.stringify(src.fields), `${id}: fields`)
+    for (const [k, v] of Object.entries(back.patch)) assert.equal(JSON.stringify(v), JSON.stringify((src as Record<string, unknown>)[k]), `${id}: ${k}`)
+    for (const k of ['flow', 'sendBackWhen', 'approveWhen', 'progressSteps', 'headline', 'outsideView', 'ryg']) assert.ok(k in r.patch, `${id} carries ${k}`)
+  }
+})
+t('Round patterns: the rebuilt activity works out every prototype record exactly as its source does', async () => {
+  const { roundPattern, INSPECTION_PATTERN, CYCLES_PATTERN, ROUND_PATTERN_SOURCES } = await import('../src/mock/roundPatterns')
+  const { renameRefs } = await import('../src/engine/blocks')
+  const demo = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  for (const id of ['inspection', 'cycles'] as const) {
+    const src = SEED_ACTIVITIES.find((a) => a.id === ROUND_PATTERN_SOURCES[id])!
+    const r = id === 'inspection' ? roundPattern(id, [], INSPECTION_PATTERN.defaults) : roundPattern(id, [], CYCLES_PATTERN.defaults)
+    const inv = Object.fromEntries(Object.entries(r.map).map(([a, b]) => [b, a]))
+    const clone = { ...src, id: 'rebuilt', ...r.patch, fields: r.fields } as ActivityDefinition
+    const key = (k: string, m: Record<string, string>) => { const x = k.match(/^(.*?)(__system|\..*)?$/)!; return (m[x[1]] ?? x[1]) + (x[2] ?? '') }
+    const entries = demo.entries.filter((e) => e.activityId === src.id)
+    assert.ok(entries.length > 20, id)
+    for (const e of entries) {
+      const extra = { mrd: '2026-12-01', today: APP_TODAY }
+      const a = evaluateAll(src, e.values, extra)
+      const input = Object.fromEntries(Object.entries(renameRefs(e.values, r.map)).map(([k, v]) => [key(k, r.map), v]))
+      const b = evaluateAll(clone, input, extra)
+      const back = (o: Record<string, unknown>) => renameRefs(Object.fromEntries(Object.entries(o).map(([k, v]) => [key(k, inv), v])), inv)
+      assert.equal(JSON.stringify(back(b.values)), JSON.stringify(a.values), `${id} ${e.partNo}: values`)
+      assert.equal(JSON.stringify(back(b.states)), JSON.stringify(a.states), `${id} ${e.partNo}: shown / mandatory / locked`)
+      assert.equal(b.deviation, a.deviation, `${id} ${e.partNo}: deviation`)
+      assert.equal(JSON.stringify(renameRefs(b.violations, inv)), JSON.stringify(a.violations), `${id} ${e.partNo}: checks`)
+    }
+  }
+})
+t('Round patterns: the Admin’s names, categories and choices; added twice never clashes; dashboards read the new keys', async () => {
+  const { roundPattern, patternDashboards, patternWords, INSPECTION_PATTERN } = await import('../src/mock/roundPatterns')
+  const o = { ...INSPECTION_PATTERN.defaults, firstLabel: 'First OT check', pointsLabel: 'Non-OT points', recheckLabel: 'Re-OT', headlineLabel: 'OT', categories: ['Tooling', 'Fixture'], raisedBy: 'PIC' as const, deviation: false }
+  const r = roundPattern('inspection', [], o)
+  const s = JSON.stringify(r.fields)
+  assert.ok(!/Re-inspection|First inspection|Correction rounds/.test(s), 'old names gone')
+  assert.ok(s.includes('Re-OT') && s.includes('First OT check') && s.includes('Non-OT points'))
+  assert.equal(r.patch.headline?.label, 'OT')
+  const pts = r.fields.find((f) => f.label === 'Non-OT points')!
+  assert.deepEqual(pts.columns!.find((c) => c.key === 'cat')!.options, ['Tooling', 'Fixture'])
+  assert.deepEqual(pts.addRowsBy, ['PIC'])
+  assert.ok(!r.fields.some((f) => /deviation|e_doc/.test(f.key)) && !r.patch.deviation && !r.patch.deviationFlow, 'no deviation')
+  // Every reference stays inside the pattern (no key of the source left).
+  const own = new Set(r.fields.map((f) => f.key))
+  for (const m of JSON.stringify({ f: r.fields, p: r.patch }).matchAll(/"key":"(insp\d+_[a-z0-9_]+)"/g)) assert.ok(own.has(m[1]), m[1])
+  const again = roundPattern('inspection', r.fields, INSPECTION_PATTERN.defaults)
+  assert.ok(again.fields.every((f) => f.key.startsWith('insp2_')))
+  const c = roundPattern('cycles', [], { checkName: 'Process audit' })
+  const cs = JSON.stringify({ f: c.fields, p: c.patch })
+  assert.ok(!cs.includes('PPVT') && cs.includes('Re-Process audit') && cs.includes('Vendor Process audit'))
+  const d = patternDashboards('inspection', 'act-x', 'OT check', r.map, 'Admin', patternWords('inspection', o))
+  assert.equal(d.length, 2)
+  assert.ok(d.every((x) => x.activityIds.join() === 'act-x' && x.shared && !x.basedOn && x.name.startsWith('OT check')))
+  const ds = JSON.stringify(d)
+  assert.ok(ds.includes(`field:${r.map.inspection_status}`) && !ds.includes('field:inspection_status'))
+})
+t('Blocks: a pattern’s settings fill only what the activity has not set (an empty flow counts as not set)', async () => {
+  const { patchIfEmpty } = await import('../src/engine/blocks')
+  const flow = { steps: [{ stepIndex: 0, role: 'PIC', label: 'PIC', allowedOutcomes: ['Approve'] }] } as ActivityDefinition['flow']
+  assert.ok('flow' in patchIfEmpty({ flow: { steps: [] } }, { flow }).patch)
+  assert.deepEqual(patchIfEmpty({ flow }, { flow }).kept, ['flow'])
+  assert.ok('allowNotApplicable' in patchIfEmpty({ allowNotApplicable: false }, { allowNotApplicable: true }).patch)
+})

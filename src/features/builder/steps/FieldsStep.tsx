@@ -27,6 +27,7 @@ import { ATTRIBUTE_CATALOGUE } from '../../../mock/attributeCatalogue'
 import { canBeListColumn } from '../../listColumns'
 import { SettingsPanel, patchOf, useSettingsCtx } from '../settings/SettingsPanel'
 import { BlocksPanel, useSaveAsBlock } from './BlocksPanel'
+import { RoundsPanel } from './RoundsPanel'
 import { useAdvanced } from '../advanced'
 import { ColumnDateSource, DateSourcePicker, dateRuleText } from './DateSource'
 import { ColumnUsedBy, DraftContext, FieldUsedBy } from './UsedBy'
@@ -120,6 +121,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
   const [optionsInput, setOptionsInput] = useState<Record<string, string>>({})
   // "+ Add block": the panel that inserts the NG points tracker or a saved block; a line saying what was done.
   const [blocksOpen, setBlocksOpen] = useState(false)
+  const [roundsOpen, setRoundsOpen] = useState(false)
   const [blockNote, setBlockNote] = useState('')
   const saveAsBlock = useSaveAsBlock(draft)
 
@@ -256,7 +258,8 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                 Section titles on the form
               </label>
             )}
-            <Button variant="secondary" size="sm" onClick={() => { setBlocksOpen(!blocksOpen); setBlockNote('') }} title="Add a ready set of fields: the NG points tracker or a block you saved">+ Add block</Button>
+            <Button variant="secondary" size="sm" onClick={() => { setRoundsOpen(!roundsOpen); setBlocksOpen(false); setBlockNote('') }} title="Set up an activity that runs in rounds (like Part inspection or PPVT): one round, repeating until closed">+ Add rounds</Button>
+            <Button variant="secondary" size="sm" onClick={() => { setBlocksOpen(!blocksOpen); setRoundsOpen(false); setBlockNote('') }} title="Add a ready set of fields: the NG points tracker or a block you saved">+ Add block</Button>
             <Button variant="secondary" size="sm" onClick={addSection} title="A new section (a titled group on the form) at the end, with its first field">+ Add Section</Button>
             {/* Each row's ⊕ adds a field below it; this button only starts an empty list. */}
             {fields.length === 0 && (
@@ -265,6 +268,10 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
           </div>
         </div>
 
+        {roundsOpen && (
+          <RoundsPanel draft={draft} onChange={onChange} onClose={() => setRoundsOpen(false)}
+            onInserted={(m, first) => { setBlockNote(m); setRoundsOpen(false); if (first) setSelectedKey(first) }} />
+        )}
         {blocksOpen && (
           <BlocksPanel draft={draft} onChange={onChange} onClose={() => setBlocksOpen(false)}
             onInserted={(m, first) => { setBlockNote(m); setBlocksOpen(false); if (first) setSelectedKey(first) }} />
@@ -277,7 +284,8 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
         )}
         {fields.length === 0 ? (
           <div className="text-center py-8 text-[var(--color-muted)] border border-dashed border-[var(--color-border)] rounded text-sm">
-            No fields yet. Click "+ Add Field" to start; then use ⊕ on a row to add a field below it.
+            No fields yet. Click "+ Add Field" to start; then use ⊕ on a row to add a field below it. For an activity that runs in
+            rounds (like Part inspection or PPVT), click "+ Add rounds".
           </div>
         ) : (
           <div className="border border-[var(--color-border)] rounded overflow-hidden">
