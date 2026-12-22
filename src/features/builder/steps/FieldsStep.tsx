@@ -29,6 +29,7 @@ import { SettingsPanel, patchOf, useSettingsCtx } from '../settings/SettingsPane
 import { BlocksPanel, useSaveAsBlock } from './BlocksPanel'
 import { useAdvanced } from '../advanced'
 import { ColumnDateSource, DateSourcePicker, dateRuleText } from './DateSource'
+import { ColumnUsedBy, DraftContext, FieldUsedBy } from './UsedBy'
 import type { ActivityParameter } from '../../../domain'
 
 interface FieldsStepProps {
@@ -235,7 +236,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
   }
 
   return (
-    <div className="space-y-3">
+    <DraftContext.Provider value={draft}><div className="space-y-3">
       {/* Activity fields */}
       <div>
         <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -399,11 +400,14 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                           {FETCHED_SOURCES.includes(field.source) ? (
                             (() => {
                               const cat = ATTRIBUTE_CATALOGUE.filter((a) => a.system === field.source)
-                              const picked = (field as any).fetchedAttributeKey ?? ''
+                              // The attribute it reads: as picked, else the catalogue entry of the same name, else its own name (never a blank box for a field that exists).
+                              const known = cat.find((a) => a.key === `${field.source}_${field.key}` || a.label.toLowerCase() === (field.label || '').toLowerCase())?.key
+                              const picked = (field as any).fetchedAttributeKey ?? known ?? (field.label ? '__current' : '')
                               return (
                                 <select
                                   value={picked}
                                   onChange={(e) => {
+                                    if (e.target.value === '__current') return
                                     const entry = cat.find((a) => a.key === e.target.value)
                                     updateField(field.key, {
                                       fetchedAttributeKey: e.target.value,
@@ -413,6 +417,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                                   className={`${selectCls} ${!picked ? 'border-[#fca5a5]' : ''}`}
                                 >
                                   <option value="">— pick field —</option>
+                                  {picked === '__current' && <option value="__current">{field.label}</option>}
                                   {cat.map((a) => (
                                     <option key={a.key} value={a.key}>{a.label}</option>
                                   ))}
@@ -429,6 +434,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
                             />
                           )}
                           {field.type === 'date' && <div className="mt-0.5 truncate text-[11px] text-[var(--color-muted)]" title={dateRuleText(field, fields)} data-date-rule>{dateRuleText(field, fields)}</div>}
+                          <FieldUsedBy field={field} />
                         </td>
 
                         {/* Type — auto-set for fetched fields (locked), chosen for manual ones */}
@@ -651,7 +657,7 @@ export function FieldsStep({ draft, onChange }: FieldsStepProps) {
         rules={draft.validationRules ?? []}
         onChange={(next) => onChange({ validationRules: next })}
       />
-    </div>
+    </div></DraftContext.Provider>
   )
 }
 /** Builder UI for sum-matching validation rules (e.g. Agree + Disagree = Total). */
@@ -1828,6 +1834,7 @@ function TableColumnsEditor({ field, onUpdate, allFields, parameters }: { field:
                       placeholder="e.g. SOR point"
                       className={`${inputCls} ${!c.label.trim() ? 'border-[#fca5a5]' : ''}`}
                     />
+                    <ColumnUsedBy table={field.key} col={c.key} />
                   </td>
                   <td className="px-1 py-1">
                     <select value={c.type} onChange={(e) => updateCol(c.key, { type: e.target.value as TableColumn['type'] })} className={selectCls}>
