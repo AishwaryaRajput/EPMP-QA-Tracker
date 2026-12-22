@@ -1456,7 +1456,11 @@ export function aggregateWidgetData(
   if (widget.type === 'chart') {
     const chartProps = readChartProps(widget.props)
     const activity = targetActivityId === 'overview' ? undefined : activities.find((a) => a.id === targetActivityId)
-    return chartProps ? computeChart(filteredData, chartProps, activity) : null
+    if (!chartProps) return null
+    // A tile's own filter: only the parts of that group count.
+    const w = chartProps.where
+    const rows = w ? filteredData.filter((inst) => dimensionGroup(w.dim, inst).key === w.value) : filteredData
+    return computeChart(rows, chartProps, activity)
   }
 
   if (widget.type === 'heatMap') {
@@ -1726,12 +1730,14 @@ export function readChartProps(props: Record<string, any>): ChartProps | null {
   const measure = CHART_MEASURES.find((m) => m.id === props?.measure)
   if (!measure || typeof props.groupBy !== 'string' || !props.groupBy) return null
   if (measure.needsField && typeof props.measureField !== 'string') return null
+  const w = props.where
   return {
     measure: measure.id,
     measureField: measure.needsField ? props.measureField : undefined,
     groupBy: props.groupBy,
     splitBy: measure.splittable && typeof props.splitBy === 'string' && props.splitBy !== props.groupBy ? props.splitBy : undefined,
-    display: props.display ?? 'bar'
+    display: props.display ?? 'bar',
+    ...(w && typeof w.dim === 'string' && w.dim && typeof w.value === 'string' ? { where: { dim: w.dim, value: w.value } } : {})
   }
 }
 

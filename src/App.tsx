@@ -35,6 +35,7 @@ const UsageReportPage = page(() => import('./features/usage/UsageReportPage'), '
 const DataEntryLandingPage = page(() => import('./features/dataentry/DataEntryLandingPage'), 'DataEntryLandingPage')
 const MyWorkGridPage = page(() => import('./features/mywork/MyWorkGridPage'), 'MyWorkGridPage')
 const DashboardsPage = page(() => import('./features/dashboard/ClientDashboardsPage'), 'ClientDashboardsPage')
+const ActivityDashboardPage = page(() => import('./features/dashboard/DashboardsPage'), 'DashboardsPage')
 function NotFound() {
   return (
     <div className="flex flex-col items-center justify-center py-24 text-[var(--color-muted)]">
@@ -70,6 +71,7 @@ export default function App() {
           <Route path="builder" element={<Navigate to="/governance?tab=builder" replace />} />
           <Route path="builder/:id" element={<BuilderWizard />} />
           <Route path="dashboards" element={<DashboardsPage />} />
+          <Route path="dashboards/activity" element={<ActivityDashboardPage />} />
           <Route path="models" element={<ModelsPage />} />
           <Route path="template" element={<SectionTemplatePage />} />
           <Route path="pics" element={<PicsPage />} />

@@ -4,6 +4,7 @@ import { BackButton } from '../../components/BackButton'
 import { PART_ATTR_FIELDS } from '../partAttrFilters'
 import { overlayFeed } from '../../mock/feed'
 import { useState, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import GridLayout, { WidthProvider } from 'react-grid-layout/legacy'
 import { useQAStore } from '../../store/qaStore'
 import { useWorkParts } from '../../hooks/useWorkParts'
@@ -62,7 +63,12 @@ export function DashboardsPage() {
   const scope = getPersonaScope(currentPersona)
 
   // Selected Dashboard ID: 'overview' or an activity ID
-  const [selectedActivityId, setSelectedActivityId] = useState<string | 'overview'>('overview')
+  // /dashboards/activity?activity=<id> opens on that activity (the Builder's "Open the full dashboard" link).
+  const [urlParams] = useSearchParams()
+  const [selectedActivityId, setSelectedActivityId] = useState<string | 'overview'>(() => {
+    const id = urlParams.get('activity')
+    return id && activities.some((a) => a.id === id) ? id : 'overview'
+  })
   // When set, a cross-activity dashboard is shown instead of the activity/overview dashboard.
   const [selectedCrossId, setSelectedCrossId] = useState<string | null>(null)
   const [crossCreatorOpen, setCrossCreatorOpen] = useState(false)
@@ -116,7 +122,10 @@ export function DashboardsPage() {
   // The overview and cross-activity dashboards never use this.
   // Activities with a client dashboard open it by default; the configurable dashboard (built from the activity's own
   // fields, including data-only fields fed from SAP) is one click away.
-  const [configurableFor, setConfigurableFor] = useState<string | null>(null)
+  const [configurableFor, setConfigurableFor] = useState<string | null>(() => {
+    const id = urlParams.get('activity')
+    return id && activities.some((a) => a.id === id) ? id : null
+  })
   const useConfigurable = configurableFor === selectedActivityId
   const clientUrl = selectedActivityId === 'overview' ? null : clientDashboardUrl(selectedActivityId)
   const clientDashboardHref = useConfigurable ? null : clientUrl

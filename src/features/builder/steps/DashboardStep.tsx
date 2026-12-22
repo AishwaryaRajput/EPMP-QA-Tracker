@@ -5,6 +5,7 @@
 import { Link } from 'react-router-dom'
 import type { BuilderDraft } from '../../../domain'
 import { DASHBOARD_FEEDS, KIND_LABEL, pagesForActivity } from '../../../mock/dashboardSources'
+import { DashboardTiles } from './DashboardTiles'
 import { CLIENT_DASHBOARD_BY_ACTIVITY } from '../../../mock/clientDashboardMap'
 
 interface Props {
@@ -28,11 +29,19 @@ export function DashboardStep({ draft }: Props) {
       <div>
         <h2 className="m-0 text-lg font-semibold text-[var(--color-text)]">Dashboard</h2>
         <p className="mt-1 text-xs text-[var(--color-muted)]">
-          Where this activity shows up on MSIL’s dashboards, and which of its fields feed each number. The dashboards are built
-          by MSIL; this page shows how they read your form, so you know what a change to a field will affect.
+          Design this activity’s own dashboard: add tiles, choose what each one counts, which field it groups by and how it looks.
+          The numbers come from the form fields of this activity and show straight away. Below it, you can see how MSIL’s own
+          dashboard pages read the same fields.
         </p>
       </div>
 
+      <DashboardTiles activityId={id} />
+
+      <details className="rounded-lg border border-[var(--color-border)] bg-white" open={pages.length > 0 && !draft.sourceId}>
+        <summary className="cursor-pointer px-4 py-2.5 text-sm font-semibold">
+          MSIL dashboard pages that read this activity <span className="font-normal text-[var(--color-muted)]">({pages.length})</span>
+        </summary>
+        <div className="space-y-4 border-t border-[var(--color-border)] p-4">
       {pages.length === 0 ? (
         <p className="rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-8 text-center text-xs text-[var(--color-muted)]">
           {CLIENT_DASHBOARD_BY_ACTIVITY[id]
@@ -93,10 +102,13 @@ export function DashboardStep({ draft }: Props) {
             </section>
           )}
           <p className="text-[11.5px] text-[var(--color-muted)]">
-            Keep these fields (and their options) as they are, or the dashboard numbers change. Choosing different fields for a tile is the next step of this work.
+            MSIL’s own pages are fixed to the fields above: keep these fields (and their options) as they are, or those numbers change.
+            Your own tiles above are free: they use any field you choose.
           </p>
         </>
       )}
+        </div>
+      </details>
     </div>
   )
 }

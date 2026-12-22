@@ -3726,6 +3726,26 @@ t('every field and column the map names exists on its activity; every tracker pa
   assert.ok(pagesForActivity('pp-11').some((p) => p.file === 'part-inspection-deviation-status.html'))
   assert.ok(pagesForActivity('pp-1').some((p) => p.kind === 'summary'), 'a summary activity also shows on the summary pages')
 })
+t('Dashboard tile filter: "only parts where Model is X" counts just those parts; the default tiles are unchanged', async () => {
+  const { aggregateWidgetData, readChartProps, generateDashboardConfig } = await import('../src/engine')
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const F = { milestone: 'All', section: 'All', model: 'All', vendor: 'All', type: 'All' } as any
+  const run = (props: any) => aggregateWidgetData({ id: 'w', type: 'chart', title: 't', grid: { x: 0, y: 0, w: 6, h: 4 }, props }, d.entries, SEED_ACTIVITIES, d.parts, SEED_TEMPLATE_ROWS, SEED_MODELS, F, 'overview')
+  const all = run({ measure: 'count', groupBy: 'model', display: 'bar' })
+  assert.ok(all.groups.length > 1, 'the sample has several models')
+  const one = all.groups[0]
+  const only = run({ measure: 'count', groupBy: 'model', display: 'bar', where: { dim: 'model', value: one.key } })
+  assert.deepEqual(only.groups.map((g: any) => [g.key, g.value]), [[one.key, one.value]], 'only that model, same count')
+  // Another dimension: the total of the filtered tile equals that group's count in the unfiltered tile.
+  const byStatus = run({ measure: 'count', groupBy: 'status', display: 'kpi', where: { dim: 'model', value: one.key } })
+  assert.equal(byStatus.groups.reduce((s: number, g: any) => s + g.value, 0), one.value)
+  // A filter with no value is dropped when read back (the tile then counts everything, and the editor asks for the value).
+  assert.equal(readChartProps({ measure: 'count', groupBy: 'model', where: { dim: 'model' } })?.where, undefined)
+  assert.deepEqual(readChartProps({ measure: 'count', groupBy: 'model', where: { dim: 'model', value: 'X' } })?.where, { dim: 'model', value: 'X' })
+  // Existing tiles carry no filter: unchanged.
+  for (const w of generateDashboardConfig(SEED_ACTIVITIES[0]).widgets.filter((x) => x.type === 'chart')) assert.equal(readChartProps(w.props)?.where, undefined)
+})
+
 
 
 

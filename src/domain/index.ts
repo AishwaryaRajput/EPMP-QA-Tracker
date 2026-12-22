@@ -1901,6 +1901,8 @@ export interface ChartProps {
   /** Splits each group into stacked parts; only for count-like measures. */
   splitBy?: string
   display: ChartDisplay
+  /** Only the parts whose `dim` (a dimension id, as groupBy) is `value` (the group key) count in this chart. Absent = all. */
+  where?: { dim: string; value: string }
 }
 
 export interface DashboardConfig {
