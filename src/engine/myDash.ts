@@ -8,7 +8,7 @@
  * Every kind has the part's own attributes (model, department, vendor, Part Intake columns …). Generic: no activity ids
  * or field keys here.
  */
-import type { ActivityDefinition, DashColumn, DashDate, DashFilter, DashMeasure, DashSource, DashTile, FieldDefinition, MyDashboard, PartRecord } from '../domain'
+import type { ActivityDefinition, DashColumn, DashDate, DashFilter, DashMeasure, DashSource, DashTile, FieldDefinition, KpiExpr, KpiRow, MyDashboard, PartRecord } from '../domain'
 import { dimensionGroup, instanceValues, NOT_ENTERED, type FilteredInstance } from './index'
 
 export interface DashDim { id: string; label: string; group: string }
@@ -113,7 +113,37 @@ export function dashNumbers(acts: ActivityDefinition[], source: DashSource = 'pa
     { key: 'num:deviations', label: 'Open deviations' },
     ...acts.flatMap((a) => a.fields.filter((f) => NUMERIC.includes(f.type) && f.label?.trim()).map((f) => ({ key: `act:${a.id}:${f.key}`, label: `${a.name}: ${f.label}` }))),
   ]
-  return dashFields(acts).filter((f) => NUMERIC.includes(f.type)).map((f) => ({ key: f.key, label: f.label }))
+  return [...dashFields(acts).filter((f) => NUMERIC.includes(f.type)).map((f) => ({ key: f.key, label: f.label })), ...tableNumbers(acts)]
+}
+
+/** A table's numbers: its rows, and each number column's total (`tbl:<table>` / `tbl:<table>:<col>`). */
+export function tableNumbers(acts: ActivityDefinition[]): { key: string; label: string }[] {
+  const seen = new Set<string>(), out: { key: string; label: string }[] = []
+  for (const a of acts) for (const f of a.fields) {
+    if (f.type !== 'table' || seen.has(f.key)) continue
+    seen.add(f.key)
+    const name = f.label || f.key
+    out.push({ key: `tbl:${f.key}`, label: `${name}: number of rows` })
+    for (const c of f.columns ?? []) {
+      if (c.type === 'number') out.push({ key: `tbl:${f.key}:${c.key}`, label: `${name}: total of ${c.label || c.key}` })
+      else if (c.type === 'dropdown' || c.type === 'text') out.push({ key: `tbl:${f.key}:${c.key}`, label: `${name}: rows where ${c.label || c.key} is … (type the value)` })
+    }
+  }
+  return out
+}
+
+/** A table number of one part's activity: rows, a column's total, or the rows whose column holds one of the values. */
+function tableNumber(inst: FilteredInstance, spec: string): number | undefined {
+  const m = spec.match(/^tbl:([^:]+)(?::([^=]+)(?:=(.*))?)?$/)
+  if (!m) return undefined
+  const rows = instanceValues(inst)[m[1]]
+  if (!Array.isArray(rows)) return 0
+  const live = rows.filter((r) => r && typeof r === 'object')
+  if (!m[2]) return live.length
+  if (m[3] !== undefined) { const vals = m[3].split('|'); return live.filter((r) => vals.includes(String(r[m[2]] ?? ''))).length }
+  // A number column adds up; any other column counts the rows that have it filled.
+  const ns = live.map((r) => r[m[2]]).filter((v) => v !== undefined && v !== null && v !== '')
+  return ns.every((v) => num(v) !== undefined) ? ns.reduce((a: number, v) => a + (num(v) ?? 0), 0) : ns.length
 }
 
 const month = (iso: string | undefined) => {
@@ -300,6 +330,7 @@ function rowNumber(row: DashRow, field: string | undefined, ctx: DashCtx): numbe
     const inst = m ? row.insts.find((i) => i.activity.id === m[1]) : undefined
     return inst && m ? num(instanceValues(inst)[m[2]]) : undefined
   }
+  if (field.startsWith('tbl:')) return row.inst ? tableNumber(row.inst, field) : undefined
   return row.inst ? num(instanceValues(row.inst)[field]) : undefined
 }
 
@@ -413,4 +444,73 @@ export function dashRows(source: DashSource, insts: FilteredInstance[]): DashRow
     return out
   }
   return insts.map((i) => ({ id: `${i.row.id}|${i.part.partNo}`, part: i.part, inst: i, insts: [i] }))
+}
+
+// ── Comparator (client, Dec 22: MSIL's "Comparator requirement") ─────────────────────────────────────────────────────
+
+/** MSIL's sample number of a page for a model (comparator rows of activities the tracker does not have yet). */
+export type SampleLookup = (page: string, ref: { tab: string; label: string }, model: string) => string | undefined
+
+export interface KpiCellLine { label?: string; text: string; sample: boolean }
+export interface KpiCell { lines: KpiCellLine[]; rows: DashRow[] }
+export interface ComparatorResult {
+  cols: { key: string; name: string }[]
+  groups: { group: string; rows: { row: KpiRow; cells: Record<string, KpiCell> }[] }[]
+}
+
+function exprValue(e: KpiExpr, rows: DashRow[], devRows: DashRow[], model: string, ctx: DashCtx, sample?: SampleLookup): { v: number | null; pct: boolean; sample: boolean; rows: DashRow[] } {
+  if (e.kind === 'sample') {
+    let total: number | null = null, pct = false
+    for (const r of e.refs) {
+      const t = sample?.(e.page, r, model)
+      if (t === undefined) continue
+      pct = pct || /%\s*$/.test(t)
+      total = (total ?? 0) + (num(t) ?? 0)
+    }
+    return { v: total, pct, sample: true, rows: [] }
+  }
+  const pool = e.kind === 'count' && e.source === 'deviation' ? devRows : rows
+  const kept = dashFilter(pool, e.filters, ctx)
+  if (e.kind === 'count') return { v: kept.length, pct: false, sample: false, rows: kept }
+  let total = 0
+  for (const r of kept) for (const n of e.numbers) {
+    const neg = n.startsWith('-'), key = neg ? n.slice(1) : n
+    total += (neg ? -1 : 1) * (rowNumber(r, key, ctx) ?? 0)
+  }
+  return { v: Math.round(total * 10) / 10, pct: false, sample: false, rows: kept }
+}
+
+/**
+ * The comparator: per row (activity) and column (model), its lines. Counts and sums read the activity's rows of that
+ * model (a part's activity, or its deviations); sample lines read MSIL's sample numbers.
+ */
+export function computeComparator(tile: DashTile, base: DashRow[], devBase: DashRow[], ctx: DashCtx, sample?: SampleLookup, models?: string[]): ComparatorResult {
+  const colDim = tile.cols ?? 'model'
+  const rows = dashFilter(base, tile.filters, ctx)
+  const cols = models ? models.map((m) => ({ key: m, name: m })) : dashValues(colDim, rows, ctx)
+  const groups: ComparatorResult['groups'] = []
+  for (const k of tile.kpis ?? []) {
+    const mine = rows.filter((r) => (!k.activity || r.inst?.activity.id === k.activity) && (!k.trial || r.inst?.row.milestoneId === k.trial))
+    const myDevs = devBase.filter((r) => (!k.activity || r.inst?.activity.id === k.activity) && (!k.trial || r.inst?.row.milestoneId === k.trial))
+    const cells: Record<string, KpiCell> = {}
+    for (const c of cols) {
+      const inCol = mine.filter((r) => dashGroup(colDim, r, ctx).key === c.key)
+      const devCol = myDevs.filter((r) => dashGroup(colDim, r, ctx).key === c.key)
+      const used: DashRow[] = []
+      const lines = k.lines.map((l) => {
+        const a = exprValue(l.num, inCol, devCol, c.name, ctx, sample)
+        const b = l.den ? exprValue(l.den, inCol, devCol, c.name, ctx, sample) : null
+        if (!used.length && a.rows.length) used.push(...a.rows)
+        const f = (x: number | null, pct: boolean) => (x === null ? '—' : `${Number.isInteger(x) ? x : x.toFixed(1)}${pct ? '%' : ''}`)
+        const text = l.show === 'value' || !b ? f(a.v, a.pct)
+          : l.show === 'ratio' ? `${f(a.v, a.pct)} / ${f(b.v, b.pct)}`
+            : a.v === null || !b.v ? '—' : `${Math.round((a.v / b.v) * 1000) / 10}%`
+        return { label: l.label, text, sample: a.sample || !!b?.sample }
+      })
+      cells[c.key] = { lines, rows: used }
+    }
+    const g = groups.find((x) => x.group === k.group) ?? (groups.push({ group: k.group, rows: [] }), groups[groups.length - 1])
+    g.rows.push({ row: k, cells })
+  }
+  return { cols, groups }
 }

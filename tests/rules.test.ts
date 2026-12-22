@@ -3917,3 +3917,46 @@ t('Dashboard maker: MSIL starters use only columns their rows have; Drawing stat
   assert.equal(devs.length, want)
   assert.ok(new Set(devs.map((r) => r.inst!.activity.id)).size >= 1)
 })
+t("Dashboard maker: MSIL's comparator — every row reads real fields or MSIL's sample numbers, and adds up per model", async () => {
+  const { getFilteredData } = await import('../src/engine')
+  const { computeComparator, dashDims, dashNumbers, dashRows, dashInstances, dashGroup } = await import('../src/engine/myDash')
+  const { msilStarterDashboards } = await import('../src/mock/dashboardStarters')
+  const SAMPLE = (await import('../src/mock/comparatorSample.json')).default as any
+  const d = buildDemoData(SEED_ACTIVITIES, SEED_TEMPLATE_ROWS, SEED_MODELS)
+  const all = getFilteredData(d.entries, SEED_ACTIVITIES, d.parts, SEED_TEMPLATE_ROWS, SEED_MODELS, { milestone: 'All', section: 'All', model: 'All', vendor: 'All', type: 'All' }, 'overview', APP_TODAY)
+  const cmp = msilStarterDashboards(new Set(SEED_ACTIVITIES.map((a) => a.id))).find((s) => s.basedOn === 'model-comparator.html')!
+  const tiles = cmp.tiles.filter((t) => t.visual === 'comparator')
+  const rows = tiles.flatMap((t) => t.kpis!)
+  // MSIL's list: 16 PP, 13 MPP (accessory parts dropped), 16 Pilot.
+  assert.deepEqual([tiles[0].kpis!.length, tiles[1].kpis!.length, tiles[2].kpis!.length], [16, 13, 16])
+  for (const k of rows) {
+    const act = SEED_ACTIVITIES.find((a) => a.id === k.activity)
+    if (k.activity) assert.ok(act, k.label)
+    const dims = act ? new Set(dashDims([act], cmp.columns, 'partActivity').map((x) => x.id)) : new Set<string>()
+    const nums = act ? new Set(dashNumbers([act]).map((x) => x.key)) : new Set<string>()
+    for (const l of k.lines) for (const e of [l.num, l.den].filter(Boolean) as any[]) {
+      if (e.kind === 'sample') { for (const r of e.refs) assert.ok(SAMPLE[e.page].models['Model 1'][r.tab][r.label] !== undefined, `${k.label} ${r.label}`) ; continue }
+      assert.ok(act, `${k.label}: counts need an activity`)
+      for (const f of e.filters) assert.ok(dims.has(f.dim), `${k.label}: ${f.dim}`)
+      if (e.kind === 'sum') for (const n of e.numbers) assert.ok(nums.has(n.replace(/^-/, '').split('=')[0]), `${k.label}: ${n}`)
+    }
+  }
+  const ctx = { dash: cmp, today: APP_TODAY }
+  const insts = dashInstances(cmp, all)
+  const pa = dashRows('partActivity', insts), dv = dashRows('deviation', insts)
+  const models = [...new Set(SEED_MODELS.map((m) => m.name))].sort()
+  const sample = (page: string, ref: { tab: string; label: string }, model: string) => { const p = SAMPLE[page]; const keys = Object.keys(p.models); return p.models[keys[Math.max(0, models.indexOf(model)) % keys.length]][ref.tab][ref.label] }
+  const res = computeComparator(tiles[0], pa, dv, ctx, sample)
+  const pdc = res.groups[0].rows.find((r) => r.row.activity === 'pp-1')!
+  for (const c of res.cols) {
+    const mine = pa.filter((r) => r.inst!.activity.id === 'pp-1' && r.inst!.row.milestoneId === 'PP' && r.part.model === c.key)
+    const avail = mine.filter((r) => dashGroup('col:drawing', r, ctx).key === 'Available').length
+    const app = mine.filter((r) => dashGroup('col:drawing', r, ctx).key !== 'Not Applicable').length
+    assert.equal(pdc.cells[c.key].lines[0].text, `${avail} / ${app}`, c.key)
+  }
+  const dmu = res.groups[0].rows.find((r) => r.row.label.startsWith('DMU'))!
+  const first = res.cols[0].key
+  assert.ok(dmu.cells[first].lines.every((l) => l.sample))
+  const m1 = SAMPLE['dmu-status.html'].models[Object.keys(SAMPLE['dmu-status.html'].models)[models.indexOf(first) % 6]]
+  assert.equal(dmu.cells[first].lines[0].text, String(Number(m1.app['DMU Applicable Parts'] ?? m1.sum['DMU Applicable Parts'])))
+})

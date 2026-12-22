@@ -13,6 +13,9 @@ import { usePersonaStore } from '../../store/personaStore'
 import { partInScope } from '../scope'
 import { Modal } from '../../components'
 import { TileView } from './TileView'
+import { ComparatorEditor, ComparatorView } from './Comparator'
+import type { ActivityDefinition } from '../../domain'
+import type { PartAttr } from '../../engine/myDash'
 import { newId, today, useAllInstances, usePartAttrs } from './data'
 
 export const VISUALS: { id: DashVisual; label: string; hint: string }[] = [
@@ -34,6 +37,7 @@ export const VISUALS: { id: DashVisual; label: string; hint: string }[] = [
   { id: 'table', label: 'Table', hint: 'Value per row' },
   { id: 'matrix', label: 'Matrix (pivot)', hint: 'Rows × columns' },
   { id: 'plannedActual', label: 'Planned vs Actual', hint: 'By month' },
+  { id: 'comparator', label: 'Comparator (activities × models)', hint: 'MSIL comparator: one row per activity, its numbers per model' },
 ]
 const MEASURES: { id: DashMeasure; label: string }[] = [
   { id: 'count', label: 'Number of rows (parts / deviations)' },
@@ -90,9 +94,11 @@ function FilterList({ filters, onChange, dims, rows, ctx, add = '+ Add filter' }
   )
 }
 
-function TileEditor({ tile, onChange, onClose, onRemove, dims, numberFields, rows, ctx, defaultSource }: {
+function TileEditor({ tile, onChange, onClose, onRemove, dims, numberFields, rows, ctx, defaultSource, cmp }: {
   tile: DashTile; onChange: (u: Partial<DashTile>) => void; onClose: () => void; onRemove: () => void
   dims: DashDim[]; numberFields: { key: string; label: string }[]; rows: DashRow[]; ctx: DashCtx; defaultSource: DashSource
+  /** What the comparator editor needs. */
+  cmp: { activities: ActivityDefinition[]; columns: DashColumn[]; partAttrs: PartAttr[]; rowsOf: (activityId?: string) => DashRow[]; dims: DashDim[] }
 }) {
   const source = tile.source ?? defaultSource
   const needsField = ['sum', 'avg', 'min', 'max'].includes(tile.measure)
@@ -101,10 +107,10 @@ function TileEditor({ tile, onChange, onClose, onRemove, dims, numberFields, row
       footer={<div className="flex w-full justify-between"><button type="button" className="text-sm text-red-600 hover:underline" onClick={onRemove}>Remove tile</button><button type="button" className={primary} onClick={onClose}>Done</button></div>}>
       <div className="space-y-4" data-tile-editor>
         <div><label className={lbl} htmlFor="t-title">Title</label><input id="t-title" className={sel} value={tile.title} onChange={(e) => onChange({ title: e.target.value })} /></div>
-        <div><label className={lbl} htmlFor="t-source">Each row counted is</label>
+        {tile.visual !== 'comparator' && <div><label className={lbl} htmlFor="t-source">Each row counted is</label>
           <select id="t-source" className={sel} value={source} onChange={(e) => onChange({ source: e.target.value as DashSource, rows: undefined, cols: undefined, filters: [], where: undefined, ...(['sum', 'avg', 'min', 'max'].includes(tile.measure) ? { measure: 'count' as const, field: undefined } : {}) })}>
             {SOURCES.map((x) => <option key={x.id} value={x.id}>{x.label} — {x.hint}</option>)}
-          </select></div>
+          </select></div>}
         <div>
           <span className={lbl}>Show as</span>
           <div className="grid grid-cols-3 gap-1.5">
@@ -114,7 +120,12 @@ function TileEditor({ tile, onChange, onClose, onRemove, dims, numberFields, row
             ))}
           </div>
         </div>
-        {tile.visual === 'plannedActual' ? (
+        {tile.visual === 'comparator' ? (
+          <div className="space-y-3">
+            <div><span className={lbl}>Columns</span><DimSelect value={tile.cols ?? 'model'} dims={cmp.dims} onChange={(cols) => onChange({ cols })} label="Columns" /></div>
+            <ComparatorEditor tile={tile} onChange={onChange} activities={cmp.activities} columns={cmp.columns} partAttrs={cmp.partAttrs} rowsOf={cmp.rowsOf} ctx={ctx} FilterList={FilterList} />
+          </div>
+        ) : tile.visual === 'plannedActual' ? (
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!tile.cumulative} onChange={(e) => onChange({ cumulative: e.target.checked })} />Running totals (lines) instead of monthly bars <span className="text-xs text-[var(--color-muted)]">· the dates come from the dashboard settings</span></label>
         ) : (
           <div className="grid grid-cols-2 gap-3">
@@ -371,14 +382,17 @@ export function DashboardMaker({ dash, editing, onChange }: { dash: MyDashboard;
                 <button type="button" className={btn} onClick={() => setEdit(t.id)} data-tile-edit>Edit</button>
               </>}
             </div>
-            <TileView tile={t} data={computeTile(t, viewRows(t.source ?? defaultSource), ctx)} onDrill={(title, rows) => setDrill({ title, rows })} />
+            {t.visual === 'comparator'
+              ? <ComparatorView tile={t} rows={viewRows('partActivity')} devRows={viewRows('deviation')} ctx={ctx} onDrill={(title, rows) => setDrill({ title, rows })} />
+              : <TileView tile={t} data={computeTile(t, viewRows(t.source ?? defaultSource), ctx)} onDrill={(title, rows) => setDrill({ title, rows })} />}
           </section>
         ))}
         {editing && <button type="button" onClick={addTile} className="col-span-2 flex min-h-[120px] items-center justify-center rounded-xl border-2 border-dashed border-[var(--color-border)] text-sm text-[var(--color-accent)] hover:bg-[var(--color-surface)]" data-add-tile>+ Add tile</button>}
         {!editing && !tiles.length && <p className="col-span-4 py-10 text-center text-sm text-[var(--color-muted)]">No tiles on this tab yet. Click Edit to add some.</p>}
       </div>
       {editing_tile && <TileEditor tile={editing_tile} onChange={(u) => setTile(editing_tile.id, u)} onClose={() => setEdit(null)} onRemove={() => { onChange({ tiles: dash.tiles.filter((x) => x.id !== editing_tile.id) }); setEdit(null) }}
-        dims={dimsOf(editing_tile.source ?? defaultSource)} numberFields={dashNumbers(acts, editing_tile.source ?? defaultSource)} rows={rowsOf(editing_tile.source ?? defaultSource)} ctx={ctx} defaultSource={defaultSource} />}
+        dims={dimsOf(editing_tile.source ?? defaultSource)} numberFields={dashNumbers(acts, editing_tile.source ?? defaultSource)} rows={rowsOf(editing_tile.visual === 'comparator' ? 'partActivity' : editing_tile.source ?? defaultSource)} ctx={ctx} defaultSource={defaultSource}
+        cmp={{ activities: activities.filter((a) => a.published !== false), columns: dash.columns, partAttrs, dims: dimsOf('partActivity'), rowsOf: (id) => rowsOf('partActivity').filter((r) => !id || r.inst?.activity.id === id) }} />}
       {settings && <SettingsEditor dash={dash} onChange={onChange} onClose={() => setSettings(false)} rows={rowsOf(defaultSource)} ctx={ctx} partAttrs={partAttrs} />}
       {drill && <DrillList title={drill.title} rows={drill.rows} onClose={() => setDrill(null)} ctx={ctx} />}
     </div>

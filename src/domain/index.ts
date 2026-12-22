@@ -2063,7 +2063,7 @@ export type DashVisual =
   | 'card' | 'cards' | 'gauge'
   | 'bar' | 'hbar' | 'stacked' | 'stacked100' | 'grouped'
   | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'treemap' | 'radar'
-  | 'table' | 'matrix' | 'plannedActual'
+  | 'table' | 'matrix' | 'plannedActual' | 'comparator'
 
 /** count, % of the tile's rows, % of each group's rows that match `where`, or a number field's sum / average / min / max. */
 export type DashMeasure = 'count' | 'percent' | 'pctWhere' | 'sum' | 'avg' | 'min' | 'max'
@@ -2073,6 +2073,36 @@ export type DashMeasure = 'count' | 'percent' | 'pctWhere' | 'sum' | 'avg' | 'mi
  * activity's status and fields as its columns), or a deviation (raised anywhere, across activities).
  */
 export type DashSource = 'partActivity' | 'part' | 'deviation'
+
+/**
+ * One number of a comparator line (client, Dec 22 — MSIL's "Comparator requirement"):
+ *  - count:  the rows (a part's activity, or deviations) of the line's activity where the filters hold;
+ *  - sum:    the sum over those rows of numbers — a number field key, `tbl:<table>` (its rows), `tbl:<table>:<col>` (a
+ *            column's total) or `tbl:<table>:<col>=<v1>|<v2>` (its rows with those values); a leading "-" subtracts;
+ *  - sample: MSIL's sample number from their prototype (for an activity the tracker does not have yet), summed over refs.
+ */
+export type KpiExpr =
+  | { kind: 'count'; source?: DashSource; filters: DashFilter[] }
+  | { kind: 'sum'; numbers: string[]; filters: DashFilter[] }
+  | { kind: 'sample'; page: string; refs: { tab: string; label: string }[] }
+
+/** One line of a comparator row: a value, "a / b", or a % (a ÷ b). */
+export interface KpiLine { label?: string; num: KpiExpr; den?: KpiExpr; show: 'value' | 'ratio' | 'percent' }
+
+/** One row of a comparator: an activity and the lines shown for it in each model's column. */
+export interface KpiRow {
+  id: string
+  /** The heading it is listed under (e.g. "PP Trial"). */
+  group: string
+  label: string
+  /** The tracker activity its counts and sums read (absent for sample-only rows). */
+  activity?: string
+  /** Only this trial / milestone of it (e.g. 'MPP'). */
+  trial?: string
+  /** The dashboard page clicking the activity opens (MSIL's page file). */
+  page?: string
+  lines: KpiLine[]
+}
 
 export interface DashTile {
   id: string
@@ -2086,6 +2116,8 @@ export interface DashTile {
   where?: DashFilter[]
   /** What each row is, for this tile (absent = the dashboard's). */
   source?: DashSource
+  /** comparator: its rows (activities) and their lines. */
+  kpis?: KpiRow[]
   /** Group by (rows / axis / slices). Absent = one value for all parts. */
   rows?: string
   /** Split by (legend / columns). */

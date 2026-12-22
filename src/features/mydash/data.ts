@@ -9,7 +9,8 @@ import { getFilteredData } from '../../engine'
 import type { FilteredInstance } from '../../engine'
 import { msilStarterDashboards } from '../../mock/dashboardStarters'
 import { INTAKE_FIELDS } from '../../mock/partIntakeFields'
-import type { PartAttr } from '../../engine/myDash'
+import type { PartAttr, SampleLookup } from '../../engine/myDash'
+import COMPARATOR_SAMPLE from '../../mock/comparatorSample.json'
 import { useQAStore } from '../../store/qaStore'
 
 const ALL = { milestone: 'All', section: 'All', model: 'All', vendor: 'All', type: 'All' } as const
@@ -66,3 +67,24 @@ export function usePartAttrs(): PartAttr[] {
     ...extra.map((c) => ({ key: c.key, label: c.label })),
   ], [extra])
 }
+
+/**
+ * MSIL's sample numbers (their prototype's comparator, src/mock/comparatorSample.json) for a tracker model: the
+ * prototype's "Model 1 … 6" are given to the tracker's models in order (A → Z), as their pages do for pictures.
+ */
+export function useSampleLookup(): SampleLookup {
+  const models = useQAStore((s) => s.models)
+  return useMemo(() => {
+    const names = [...new Set(models.map((m) => m.name))].sort()
+    return (page, ref, model) => {
+      const p = (COMPARATOR_SAMPLE as SampleFile)[page]
+      if (!p) return undefined
+      const keys = Object.keys(p.models)
+      const i = names.indexOf(model)
+      const key = keys[(i < 0 ? 0 : i) % keys.length]
+      return p.models[key]?.[ref.tab]?.[ref.label]
+    }
+  }, [models])
+}
+export type SampleFile = Record<string, { tabs: Record<string, string>; models: Record<string, Record<string, Record<string, string>>> }>
+export const SAMPLE_PAGES = COMPARATOR_SAMPLE as SampleFile
