@@ -418,7 +418,8 @@ const CASE_OPEN = eq(F('case_status'), K('Open'))
  */
 export const CARRIED = CARRIED_ROW
 /** Live point rounds (client, Dec 8, as OTOP): see livePoints. */
-const INSP_LIVE = livePoints({ plan: 'plan', date: 'date', overdueKey: 'overdue_row' })
+// Client, Dec 23: a closure MSIL keeps open gets a new plan + target date (reviewed by MSIL), then closes in the next round.
+const INSP_LIVE = livePoints({ plan: 'plan', date: 'date', overdueKey: 'overdue_row', closureOpenNextRound: true })
 const NEEDS_PLAN = INSP_LIVE.NEEDS
 /** A point that holds its round up: not closed by MSIL, and its plan / closure not yet accepted. */
 const UNSETTLED = unsettledRow('plan', 'date', NEEDS_PLAN)
@@ -448,7 +449,7 @@ const POINT_COLS: TableColumn[] = [
   { key: 'cat', label: 'NG category', type: 'dropdown', options: ['Appearance', 'Dimension', 'Material', 'Performance', 'Regulation'], required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   { key: 'obs', label: 'NG observation', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   ...INSP_LIVE.closureCols(),
-  { key: 'date', label: 'Correction timeline', type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
+  { key: 'date', label: 'Correction timeline', altLabel: { when: eq(F('reclosing'), K('Yes')), label: 'New target date' }, type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   // On a carried point the vendor's text is a comment; the accepted plan stays (client, Dec 8).
   { key: 'plan', label: 'Action plan', altLabel: { when: CARRIED, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN,
     tags: [

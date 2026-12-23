@@ -225,10 +225,21 @@ export const pointStage = (): RowReview['stages'][number] => ({
  *    closure, the vendor gives a new plan and date (with the reason for the delay) and the point moves on.
  *  - Each carried point shows at once where it stands (e.g. "Vendor closed"), counted in its round's header.
  */
-export function livePoints(o: { plan: string; date: string; overdueKey: string }) {
+export function livePoints(o: {
+  plan: string; date: string; overdueKey: string
+  /**
+   * Part inspection (client, Dec 23): a closure MSIL keeps open takes a new action plan (vendor comment) and target date
+   * on its row, which MSIL accepts or sends back like any plan; the point is then closed in the NEXT round (round 3 …),
+   * not again on the same row. Off (OT, OTOP — Dec 16): the vendor comments, gives a new date and may close again at once.
+   */
+  closureOpenNextRound?: boolean
+}) {
   const VENDOR_CLOSED = eq(F('vendor_judgment'), K('Closed'))
   /** Client, Dec 16: MSIL left the closure open; the accepted plan stays, the vendor comments, gives a new date, closes again. */
   const RECLOSING = eq(F('reclosing'), K('Yes'))
+  /** Dec 23 (closureOpenNextRound): the kept-open closure's new plan and date, reviewed by MSIL, then on to the next round. */
+  const NEXT_ROUND = !!o.closureOpenNextRound
+  const REOPENED = RECLOSING
   /** A carried point past its date and not closed: a new plan and date are owed. */
   const OVERDUE = AND(CARRIED_ROW, ne(F('vendor_judgment'), K('Closed')), filled(F('pt_due')), gt(TODAY, F('pt_due')))
   /**
@@ -240,7 +251,7 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
   /** The point needs (a new) plan and date. */
   // Client, Dec 9: one way to move a date — Revise date, also once the timeline has passed (tagged "Timeline passed");
   // an overdue point no longer asks for a new plan and date by itself.
-  const NEEDS = OR(blank(F('carried')), eq(F('pic_judgment'), K('Reject')), REVISING)
+  const NEEDS = NEXT_ROUND ? OR(blank(F('carried')), eq(F('pic_judgment'), K('Reject')), REVISING, REOPENED) : OR(blank(F('carried')), eq(F('pic_judgment'), K('Reject')), REVISING)
   /** Sent to MSIL (awaiting or accepted), with its plan and date: ready for the next round. */
   // Client, Dec 8: one step after another — the next round opens as soon as the plan (or, after a closure left Open, the
   // vendor comment) and its date are in, not only once sent. A plan the PIC sent back counts only once it has changed.
@@ -261,6 +272,8 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
       { when: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Accept'))), value: val('Closed late') },
       { when: AND(CARRIED_ROW, eq(F('pic_judgment'), K('Reject'))), value: val('Closure rejected') },
       { when: AND(CARRIED_ROW, VENDOR_CLOSED, ne(F('plan_ok'), K('Accept'))), value: val('Closure awaiting MSIL · plan pending') },
+      // Dec 23 (closureOpenNextRound): its new plan and date accepted, the point is closed in the next round.
+      ...(NEXT_ROUND ? [{ when: AND(CARRIED_ROW, REOPENED, eq(F('pic_decision'), K('Accept'))), value: val('New target date given') }] : []),
       // Client, Dec 16: a closure MSIL left open, not closed again yet.
       { when: AND(CARRIED_ROW, RECLOSING, blank(F('vendor_judgment'))), value: val('Closure rejected') },
       { when: AND(CARRIED_ROW, VENDOR_CLOSED), value: val('Closure awaiting MSIL') },
@@ -287,8 +300,9 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     { key: 'reclosing', label: 'Closure left open by MSIL', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
     // Client, Dec 16: after a closure left open — a vendor comment and a new date (the accepted plan stays); the vendor
     // may close it again in the same submit.
-    { key: 'reclose_comment', label: 'Vendor comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, OR(RECLOSING, filled(F('reclose_comment')))), requiredRule: AND(CARRIED_ROW, RECLOSING), lockRule: CLOSURE_DECIDED },
-    { key: 'new_due', label: 'New target date', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, OR(RECLOSING, filled(F('new_due')))), requiredRule: AND(CARRIED_ROW, RECLOSING), lockRule: CLOSURE_DECIDED },
+    // (closureOpenNextRound: the point's own plan / date columns take the new plan and date instead.)
+    { key: 'reclose_comment', label: 'Vendor comment', type: 'longText', enteredBy: 'Vendor', showRule: NEXT_ROUND ? AND(CARRIED_ROW, filled(F('reclose_comment'))) : AND(CARRIED_ROW, OR(RECLOSING, filled(F('reclose_comment')))), requiredRule: NEXT_ROUND ? undefined : AND(CARRIED_ROW, RECLOSING), lockRule: CLOSURE_DECIDED },
+    { key: 'new_due', label: 'New target date', type: 'date', enteredBy: 'Vendor', showRule: NEXT_ROUND ? AND(CARRIED_ROW, filled(F('new_due'))) : AND(CARRIED_ROW, OR(RECLOSING, filled(F('new_due')))), requiredRule: NEXT_ROUND ? undefined : AND(CARRIED_ROW, RECLOSING), lockRule: CLOSURE_DECIDED },
     // Also once its date has passed (client, Dec 8): the vendor either closes it late (closed-on date and the reason it was
     // late) or gives the reason for delay with a new plan and date; "Overdue" shows until one of the two is given.
     // The action plan the vendor is closing against (from the point's previous round, carry.sync) — client, Dec 8.
@@ -298,7 +312,8 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     // a new plan (vendor comment) and date, so its closure is given in the next round, not here.
     // Client, Dec 9: one "Vendor action" cell — Mark closed, or Revise date beside it (TableColumn.shareCellWith); while
     // the date is being revised, only the pressed Revise date shows.
-    { key: 'vendor_judgment', label: 'Vendor action', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, OR(ne(F('revise'), K('Revise timeline')), filled(F('vendor_judgment')))), lockRule: OR(CLOSURE_DECIDED, AND(blank(F('vendor_judgment')), REVISING), AND(blank(F('vendor_judgment')), OVERDUE, filled(F(o.plan)), filled(F(o.date)))), lockMessage: 'Moved on: closed in the next round, or the timeline is being revised.' },
+    // closureOpenNextRound: no Mark closed on a closure MSIL kept open — it is closed in the next round.
+    { key: 'vendor_judgment', label: 'Vendor action', type: 'dropdown', options: ['Closed'], enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, OR(AND(ne(F('revise'), K('Revise timeline')), ...(NEXT_ROUND ? [ne(F('reclosing'), K('Yes'))] : [])), filled(F('vendor_judgment')))), lockRule: OR(CLOSURE_DECIDED, AND(blank(F('vendor_judgment')), REVISING), AND(blank(F('vendor_judgment')), OVERDUE, filled(F(o.plan)), filled(F(o.date)))), lockMessage: 'Moved on: closed in the next round, or the timeline is being revised.' },
     { key: 'vendor_closure', label: 'Vendor closure comment', type: 'longText', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
     { key: 'closed_on', label: 'Closed on', type: 'date', enteredBy: 'Vendor', showRule: AND(CARRIED_ROW, VENDOR_CLOSED), requiredRule: AND(CARRIED_ROW, VENDOR_CLOSED), lockRule: CLOSURE_DECIDED },
     ...closureCols().filter((c) => c.key === 'late_reason').map((c) => ({ ...c, lockRule: CLOSURE_DECIDED })),
@@ -314,7 +329,8 @@ export function livePoints(o: { plan: string; date: string; overdueKey: string }
     { key: 'plan_ok', label: 'Action plan accepted (previous round)', type: 'text', enteredBy: 'System', visibleTo: ['System'] },
     // The action plan a point carries on: its own plan where it was raised; on a carried point, the one it brought (a
     // later vendor comment never replaces the plan MSIL accepted — client, Dec 8).
-    { key: 'plan_src', label: 'Action plan carried on', type: 'longText', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: CARRIED_ROW, value: { kind: 'operand', operand: F('pt_plan') } }], else: { kind: 'operand', operand: F(o.plan) } } },
+    { key: 'plan_src', label: 'Action plan carried on', type: 'longText', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: NEXT_ROUND ? AND(CARRIED_ROW, ne(F('reclosing'), K('Yes'))) : CARRIED_ROW, value: { kind: 'operand', operand: F('pt_plan') } }], else: { kind: 'operand', operand: F(o.plan) } } },
+    // (closureOpenNextRound: a closure kept open carries its NEW plan — the vendor comment MSIL accepted — into the next round.)
     { key: o.overdueKey, label: 'Overdue', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [{ when: OVERDUE, value: val('Yes') }], else: val('') } },
     // The PIC may decide now: a closure only after the plan it carries is accepted.
     { key: 'decide_ok', label: 'PIC may decide', type: 'text', enteredBy: 'System', visibleTo: ['System'], calc: { rules: [
