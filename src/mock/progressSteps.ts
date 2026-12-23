@@ -10,6 +10,8 @@ import { AND, F, K, OR, anyRow, eq, filled, ge } from '../domain/ruleDsl'
 
 type Steps = NonNullable<ActivityDefinition['progressSteps']>
 const s = (label: string, doneWhen: ConditionNode) => ({ label, doneWhen })
+/** A Yes / No field answered No: it stores N (older entries may hold "No"). */
+const isNo = (key: string) => OR(eq(F(key), K('N')), eq(F(key), K('No')))
 const CLOSED = eq(F('_state'), K('Approved'))
 /** With the SIC or later on a PIC › PIC › SIC › DPM flow; with the DPM or later. */
 const PAST_PIC = OR(ge(F('_step'), K(2)), CLOSED)
@@ -21,8 +23,8 @@ const MSIL_APPROVALS = [s('PIC approval', PAST_PIC), s('SIC approval', PAST_SIC)
 export const PROGRESS_STEPS: Record<string, Steps> = {
   'pp-1': [
     s('Drawing applicability', filled(F('drawing_applicability'))),
-    s('Drawing availability', OR(eq(F('drawing_applicability'), K('No')), AND(filled(F('spec_drawing_availability')), filled(F('final_drawing_availability'))))),
-    s('Part classification', OR(eq(F('drawing_applicability'), K('No')), filled(F('part_classification')))),
+    s('Drawing availability', OR(isNo('drawing_applicability'), AND(filled(F('spec_drawing_availability')), filled(F('final_drawing_availability'))))),
+    s('Part classification', OR(isNo('drawing_applicability'), filled(F('part_classification')))),
     ...MSIL_APPROVALS
   ],
   'pp-2': [
@@ -48,7 +50,7 @@ export const PROGRESS_STEPS: Record<string, Steps> = {
     ...MSIL_APPROVALS
   ],
   'pp-9': [
-    s('Tool go-ahead', OR(filled(F('msil_tool_go_ahead_date')), eq(F('applicability_of_msil_tool_go_ahead'), K('No')))),
+    s('Tool go-ahead', OR(filled(F('msil_tool_go_ahead_date')), isNo('applicability_of_msil_tool_go_ahead'))),
     s('Tool cutting', filled(F('tool_cutting_actual_end_date'))),
     s('Tool assembly', filled(F('tool_assembly_actual_end_date'))),
     s('Tool trial', filled(F('tool_trial_actual_date'))),
@@ -73,8 +75,8 @@ export const PROGRESS_STEPS: Record<string, Steps> = {
   ],
   'mpp-7': [
     s('Applicability', AND(filled(F('homologation_applicable')), filled(F('regulatory_marking_applicable')))),
-    s('Camera', OR(filled(F('camera_available')), eq(F('regulatory_marking_applicable'), K('No')))),
-    s('Implementation verified', OR(eq(F('camera_case_status'), K('Closed')), eq(F('regulatory_marking_applicable'), K('No')), CLOSED))
+    s('Camera', OR(filled(F('camera_available')), isNo('regulatory_marking_applicable'))),
+    s('Implementation verified', OR(eq(F('camera_case_status'), K('Closed')), isNo('regulatory_marking_applicable'), CLOSED))
   ],
   'mpp-12': [
     s('Adherence summary', VENDOR_SENT),

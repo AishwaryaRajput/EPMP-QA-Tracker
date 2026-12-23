@@ -60,6 +60,9 @@ import {
   SEED_VENDOR_INFO,
   SEED_VENDOR_VISITS,
   SEED_ARCHETYPES,
+  DEMO_ACTIVITY,
+  DEMO_OF,
+  DEMO_WBS_ID,
   SEED_PROJECTS,
 } from '../mock'
 import type { Project, InitiateProjectInput, InitiateResult, CloseResult } from '../domain/projects'
@@ -78,6 +81,29 @@ const SEED_BASE: Record<string, ActivityDefinition> = Object.fromEntries(SEED_AC
  * Admin's changes carried over, and the activities the Admin made with their template rows and dashboards); everything
  * else starts again from this version's samples, as before.
  */
+/**
+ * Client, Dec 23: the "Parts drawing demo" activity (a configured copy of Parts drawing confirmation in IBOM, its own
+ * WBS row right under it) is added to a browser that does not have it yet, without touching anything else.
+ */
+export function withDemo<T extends Partial<QAStoreState>>(s: T): T {
+  const acts = s.activities
+  if (!Array.isArray(acts) || acts.some((a) => a.id === DEMO_ACTIVITY.id)) return s
+  const archetypes = Array.isArray(s.archetypes)
+    ? s.archetypes.map((ar) => {
+        if (ar.wbs.some((o) => o.id === DEMO_WBS_ID)) return ar
+        const seedRow = SEED_ARCHETYPES.flatMap((x) => x.wbs).find((o) => o.id === DEMO_WBS_ID)
+        const at = ar.wbs.findIndex((o) => o.activityId === DEMO_OF)
+        if (!seedRow || at < 0) return ar
+        return { ...ar, wbs: [...ar.wbs.slice(0, at + 1), seedRow, ...ar.wbs.slice(at + 1)] }
+      })
+    : s.archetypes
+  const dashboards = Array.isArray(s.dashboards) && !s.dashboards.some((d) => d.activityId === DEMO_ACTIVITY.id)
+    ? [...s.dashboards, withDashboardExtras(generateDashboardConfig(DEMO_ACTIVITY))]
+    : s.dashboards
+  const i = acts.findIndex((a) => a.id === DEMO_OF)
+  const activities = i < 0 ? [...acts, DEMO_ACTIVITY] : [...acts.slice(0, i + 1), DEMO_ACTIVITY, ...acts.slice(i + 1)]
+  return { ...s, activities, archetypes, dashboards }
+}
 export function keepAdminConfig(persisted: unknown, at: string = new Date().toISOString()): Partial<QAStoreState> {
   const p = (persisted ?? {}) as Partial<QAStoreState>
   // Saved blocks are Admin configuration too: kept across versions.
@@ -2382,7 +2408,7 @@ export const useQAStore = create<QAStoreState>()(
       partialize: (s) => ({ ...s, seedBase: editedBases(s.activities, s.seedBase) }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<QAStoreState>
-        return { ...current, ...p, seedBase: { ...current.seedBase, ...(p.seedBase ?? {}) } }
+        return withDemo({ ...current, ...p, seedBase: { ...current.seedBase, ...(p.seedBase ?? {}) } })
       }
     }
   )

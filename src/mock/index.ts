@@ -183,6 +183,11 @@ export const SEED_ARCHETYPE_ID = 'ARC-001'
 const SEED_MS: { id: string; required: boolean }[] = [
   { id: 'PP', required: false }, { id: 'MPP', required: false }, { id: 'SOP', required: true },
 ]
+/** Client, Dec 23: "Parts drawing demo" — Parts drawing confirmation in IBOM fully configured, for live demos in the Builder. */
+export const DEMO_OF = 'pp-1'
+export const DEMO_ID = 'demo-pp-1'
+export const DEMO_WBS_ID = 'wbs-demo-pp-1'
+export const DEMO_NAME = 'Parts drawing demo'
 export const SEED_ARCHETYPES: ProjectArchetype[] = [
   {
     id: SEED_ARCHETYPE_ID,
@@ -197,9 +202,11 @@ export const SEED_ARCHETYPES: ProjectArchetype[] = [
       },
       ...CONFIGURED.map((a, i) => ({ a, i }))
         .filter(({ a }) => (ACTIVITY_MILESTONE[a.id] ?? 'PP') === ms.id)
-        .map(({ a, i }) => ({
+        .flatMap(({ a, i }) => [{
           id: `wbs-${i + 1}`, name: a.name, level: 'Activity' as const, parentId: ms.id, type: 'ActivityBuilder' as const, activityId: a.id,
-        })),
+        },
+        // Client, Dec 23: a ready-made copy right under it, to edit live in front of the client.
+        ...(a.id === DEMO_OF ? [{ id: DEMO_WBS_ID, name: DEMO_NAME, level: 'Activity' as const, parentId: ms.id, type: 'ActivityBuilder' as const, activityId: DEMO_ID }] : [])]),
     ]),
   },
 ]
@@ -222,7 +229,7 @@ export const SEED_PROJECTS: Project[] = BASE_MODELS.map((m, i) => ({
 }))
 
 /** Seed activity definitions: the 14 configured activities (see ./ppActivities), linked to the seed archetype. */
-export const SEED_ACTIVITIES: ActivityDefinition[] = CONFIGURED.map((a) => ({
+const SEED_CONFIGURED: ActivityDefinition[] = CONFIGURED.map((a) => ({
   ...a,
   // Client, Dec 17: the activity's own work stages as its Progress Status.
   ...(PROGRESS_STEPS[a.id] && !a.progressSteps ? { progressSteps: PROGRESS_STEPS[a.id] } : {}),
@@ -232,6 +239,12 @@ export const SEED_ACTIVITIES: ActivityDefinition[] = CONFIGURED.map((a) => ({
   // The planned window the Builder shows (Timeline step) for activities without technical categories.
   ...(a.timelineTemplate?.length ? {} : { defaultWindow: PLAN_OFFSETS[a.id] ?? { startOffset: -2 * M, endOffset: -1 * M } }),
 }))
+/** The demo copy (no parts, no sample data): every setting of its source, its own id, name and WBS row. */
+export const DEMO_ACTIVITY: ActivityDefinition = (() => {
+  const src = SEED_CONFIGURED.find((a) => a.id === DEMO_OF)!
+  return { ...structuredClone(src), id: DEMO_ID, name: DEMO_NAME, wbsObjectId: DEMO_WBS_ID, testScenarios: undefined }
+})()
+export const SEED_ACTIVITIES: ActivityDefinition[] = [...SEED_CONFIGURED, DEMO_ACTIVITY]
 /** Part master: empty. Parts are added by the Department Co-ordinator, a PIC or Admin. */
 export const MOCK_PART_LIST: PartRecord[] = []
 /** No PIC assignments until parts exist. */

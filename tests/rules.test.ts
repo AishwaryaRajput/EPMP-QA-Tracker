@@ -1464,7 +1464,9 @@ t('v59 migration adds SOR Adherence with its MPP template row and archetype obje
 })
 
 t('prototype scope: 14 configured activities, PPVT as the client configured it (Part inspection with all its sub-type rows); v78 drops the rest once with their work, dashboards and WBS objects; Admin-built activities stay', () => {
-  assert.equal(SEED_ACTIVITIES.length, 14)
+  // 14 configured + the "Parts drawing demo" copy (client, Dec 23).
+  assert.equal(SEED_ACTIVITIES.length, 15)
+  assert.ok(SEED_ACTIVITIES.some((a) => a.id === 'demo-pp-1'))
   assert.equal(SEED_TEMPLATE_ROWS.filter((r) => r.activityId === 'pp-11').length, 6)
   assert.ok(!SEED_ACTIVITIES.some((a) => a.id === 'pp-7') && SEED_ACTIVITIES.some((a) => a.id === 'mpp-12'))
   const mine = { ...act('pp-1'), id: 'act-mine', name: 'Mine' }
@@ -1479,14 +1481,14 @@ t('prototype scope: 14 configured activities, PPVT as the client configured it (
   }
   const seeds = { activities: SEED_ACTIVITIES, masterLists: SEED_MASTER_LISTS, templateRows: SEED_TEMPLATE_ROWS, unconfigured: UNCONFIGURED }
   const out = migrateStore(stored, 77, seeds)
-  assert.deepEqual(out.activities.map((a: any) => a.id).sort(), [...SEED_ACTIVITIES.map((a) => a.id), 'act-mine'].sort())
+  assert.deepEqual(out.activities.map((a: any) => a.id).sort(), [...SEED_ACTIVITIES.filter((a) => a.id !== 'demo-pp-1').map((a) => a.id), 'act-mine'].sort(), 'the demo copy is added on load (withDemo), not by this migration')
   assert.deepEqual(out.templateRows.filter((r: any) => r.activityId !== 'sop-9').map((r: any) => r.id), ['tpl-NP1-pp-1-PP', 'tpl-NP1-pp-11-PP-Weld', 'tpl-NP1-pp-11-MPP-Weld', 'tpl-x'])
   assert.deepEqual(out.entries.map((x: any) => x.templateRowId), ['tpl-NP1-pp-1-PP', 'tpl-NP1-pp-11-MPP-Weld', 'tpl-x'])
   assert.deepEqual(out.delayReasons.map((x: any) => x.activityId), ['pp-1'])
   assert.deepEqual(out.dashboards.map((x: any) => x.activityId).slice(0, 2), ['overview', 'pp-1'])
   assert.ok(!out.dashboards.some((x: any) => x.activityId === 'pp-10'))
   assert.ok(!out.dashboards.some((x: any) => x.activityId === 'sop-9'), 'sop-9 is not one of the 14 seeded activities')
-  assert.ok(SEED_ACTIVITIES.every((a) => out.dashboards.some((x: any) => x.activityId === a.id)), 'v84: every activity has a dashboard')
+  assert.ok(SEED_ACTIVITIES.filter((a) => a.id !== 'demo-pp-1').every((a) => out.dashboards.some((x: any) => x.activityId === a.id)), 'v84: every activity has a dashboard')
   assert.equal(out.archetypes[0].wbs.length, 2)
   // Once only: an Admin who later adds a library activity back keeps it.
   assert.ok(migrateStore({ ...stored, activities: [act('pp-10')] }, 78, seeds).activities.some((a: any) => a.id === 'pp-10'))
@@ -4056,4 +4058,25 @@ t('Blocks: a pattern’s settings fill only what the activity has not set (an em
   assert.ok('flow' in patchIfEmpty({ flow: { steps: [] } }, { flow }).patch)
   assert.deepEqual(patchIfEmpty({ flow }, { flow }).kept, ['flow'])
   assert.ok('allowNotApplicable' in patchIfEmpty({ allowNotApplicable: false }, { allowNotApplicable: true }).patch)
+})
+
+t('Parts drawing demo (client, Dec 23): a configured copy of Parts drawing under it in the WBS; added to a browser that lacks it, once', async () => {
+  const { withDemo } = await import('../src/store/qaStore')
+  const { SEED_ARCHETYPES } = await import('../src/mock')
+  const demo = SEED_ACTIVITIES.find((a) => a.id === 'demo-pp-1')!
+  const src = SEED_ACTIVITIES.find((a) => a.id === 'pp-1')!
+  assert.equal(demo.name, 'Parts drawing demo')
+  assert.deepEqual(demo.fields, src.fields, 'every field and rule')
+  assert.deepEqual([demo.flow, demo.progressSteps, demo.deviation], [src.flow, src.progressSteps, src.deviation])
+  const wbs = SEED_ARCHETYPES[0].wbs
+  const at = wbs.findIndex((o) => o.activityId === 'pp-1')
+  assert.deepEqual([wbs[at + 1].activityId, wbs[at + 1].parentId, wbs[at + 1].name], ['demo-pp-1', 'PP', 'Parts drawing demo'])
+  // An older browser: no demo, no demo WBS row, no demo dashboard.
+  const old = { activities: SEED_ACTIVITIES.filter((a) => a.id !== 'demo-pp-1'), archetypes: [{ ...SEED_ARCHETYPES[0], wbs: wbs.filter((o) => o.activityId !== 'demo-pp-1') }], dashboards: [] as any[] }
+  const added = withDemo(old as any)
+  assert.equal(added.activities!.findIndex((a: any) => a.id === 'demo-pp-1'), added.activities!.findIndex((a: any) => a.id === 'pp-1') + 1)
+  const w2 = added.archetypes![0].wbs
+  assert.equal(w2[w2.findIndex((o: any) => o.activityId === 'pp-1') + 1].activityId, 'demo-pp-1')
+  assert.equal(added.dashboards!.filter((d: any) => d.activityId === 'demo-pp-1').length, 1)
+  assert.equal(withDemo(added), added, 'already there: unchanged')
 })
