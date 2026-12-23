@@ -2206,7 +2206,12 @@ export const useQAStore = create<QAStoreState>()(
           }
           transitioned = { ...transitioned, history: foldSave(transitioned.history) }
           if (action === 'Submit' || transitioned.validationState === 'Submitted') {
-            transitioned = { ...transitioned, values: startReview(activity, transitioned.values) }
+            // With the row rules (Dec 23): a point whose plan / date is still missing stays with the vendor, as in the form's
+            // own send — without them a rule-required cell (e.g. the action plan) read as optional and the point went to MSIL.
+            const tRow = state.templateRows.find((r) => r.id === entry.templateRowId)
+            const tModel = part ? state.models.find((m) => m.name === part.model) : undefined
+            const rule = tRow ? rowRuleFor(activity, transitioned.values, ruleContext(activity, tRow, part, transitioned, tModel)) : undefined
+            transitioned = { ...transitioned, values: startReview(activity, transitioned.values, undefined, undefined, undefined, rule) }
           }
           // The Submit started a row its filler must fill (e.g. the Re-PPVT after an NG PPVT): straight back to them.
           let notifications = state.notifications
