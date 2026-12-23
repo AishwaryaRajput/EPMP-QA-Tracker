@@ -66,12 +66,17 @@ function Tile({ widget, activity, data, onChange, onRemove }: { widget: Widget; 
   const whereValues = useMemo(() => {
     if (!open || !chart.where) return []
     const seen = new Map<string, string>()
+    // The field's own choices first (Yes / No, the dropdown options), so a filter can be set before any part has data —
+    // e.g. a new or demo activity (client, Dec 23); values found in the parts' data are added to them.
+    const f = chart.where.dim.startsWith('field:') ? activity?.fields.find((x) => x.key === chart.where!.dim.slice(6)) : undefined
+    if (f?.type === 'yesNo') { seen.set('Y', 'Yes'); seen.set('N', 'No') }
+    else if (f?.type === 'dropdown') for (const o of f.options ?? []) seen.set(o, o)
     for (const inst of getFilteredData(data.entries, data.activities, data.parts, data.templateRows, data.models, EMPTY_FILTERS, data.activityId, DEMO_TODAY)) {
       const g = dimensionGroup(chart.where.dim, inst)
       seen.set(g.key, g.name)
     }
     return [...seen.entries()].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-  }, [open, chart.where, data])
+  }, [open, chart.where, data, activity])
 
   const change = (c: Partial<ChartProps>) => {
     const next = applyChartChange(chart, c, activity)
