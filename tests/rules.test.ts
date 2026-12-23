@@ -324,18 +324,22 @@ t('OTOP (client, Dec 8): the next round opens when the vendor sends the plan; th
   assert.equal(lr.pt_status, 'Closure awaiting MSIL · plan pending')
   const roundDelay = host.columns!.find((c) => c.key === 'reason')!
   assert.equal(rule(roundDelay.showRule!, late.otop_revised[0]), false, 'overdue is asked on the point only, not again as a round delay (no actual yet)')
-  // 5. Client, Dec 16: closure rejected → only the closure goes back (the accepted plan stays): the vendor gives a vendor
-  // comment and a new date and may close again at once; MSIL then reviews the closure only (no new plan, no new round).
+  // 5. Client, Dec 23 (as Part inspection): closure kept open → the vendor gives a new plan (vendor comment) and a New
+  // target date on that row (no Mark closed there); MSIL reviews that plan; the point is closed in the next round.
   const cr = calc({ ...acc, non_otop_reasons: [acc.non_otop_reasons[0], pic(acc.non_otop_reasons[1], 'Reject')] }).non_otop_reasons[1]
   assert.deepEqual([cr.pic_judgment ?? '', cr.vendor_judgment ?? '', cr.reclosing, cr._stage, cr.pt_status], ['', '', 'Yes', -1, 'Closure rejected'])
   const rule5 = rowRule2(def, { ...acc, non_otop_reasons: [acc.non_otop_reasons[0], cr] }, { mrd: MRD, today, part })
-  assert.deepEqual([rule5(col('reclose_comment').requiredRule!, cr), rule5(col('new_due').requiredRule!, cr), rule5(col('action_plan').showRule!, cr), rule5(col('vendor_judgment').lockRule!, cr)], [true, true, false, false])
-  const again = { ...cr, reclose_comment: 'missed the second cavity, fixed', new_due: '2026-11-30', vendor_judgment: 'Closed', vendor_closure: 'both cavities OK', closed_on: '2026-11-29' }
+  assert.deepEqual([rule5(col('action_plan').requiredRule!, cr), rule5(col('revised_otop_date').requiredRule!, cr), rule5(col('vendor_judgment').showRule!, cr), rule5(col('revised_otop_date').altLabel!.when, cr)], [true, true, false, true])
+  const again = { ...cr, action_plan: 'second cavity to be reworked', revised_otop_date: '2026-11-30' }
   const s5 = calc(startReview(def, { ...acc, non_otop_reasons: [acc.non_otop_reasons[0], again] }))
   const r5 = s5.non_otop_reasons[1]
-  assert.deepEqual([r5._stage, r5.pt_due, r5.pt_status, r5.plan_ok], [0, '2026-11-30', 'Closure awaiting MSIL', 'Accept'], 'back with MSIL for the closure, against the new date')
-  assert.deepEqual(rowsToStart(def, s5, extra).map((f) => f.key), [], 'no new round for it')
-  assert.equal(r5.pt_plan, 'rework die', 'the accepted plan stays')
+  assert.equal(r5._stage, 0, 'with MSIL: the new plan')
+  assert.deepEqual(rowsToStart(def, s5, extra).map((f) => f.key), ['otop_revised'], 'the next round opens for it')
+  const ok5 = pic(r5, 'Accept')
+  assert.deepEqual([ok5.pic_judgment ?? '', ok5.vendor_judgment ?? ''], ['', ''], 'accepting the plan does not close the point')
+  const v6 = join(carryRows(def, host, { ...s5, non_otop_reasons: [s5.non_otop_reasons[0], ok5], otop_revised: [...s5.otop_revised, newRowFor(host, 'System', s5)] }, extra))
+  const r3 = v6.non_otop_reasons.filter((r: any) => r.round === 3)
+  assert.deepEqual(r3.map((r: any) => [r.point_no, r.carried, r.pt_due, r.plan_ok, r.pt_plan]), [[1, 2, '2026-11-30', 'Accept', 'second cavity to be reworked']], 'round 3: its new date and plan')
   // The PIC accepts a plan on screen: its closure in the next round can be decided in the same go.
   const { syncCarried } = await import('../src/engine')
   const onScreen = calc(syncCarried(def, { ...s3, non_otop_reasons: [{ ...s3.non_otop_reasons[0], pic_decision: 'Accept' }, s3.non_otop_reasons[1]] }))

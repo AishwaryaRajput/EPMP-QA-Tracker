@@ -230,7 +230,8 @@ export function livePoints(o: {
   /**
    * Part inspection (client, Dec 23): a closure MSIL keeps open takes a new action plan (vendor comment) and target date
    * on its row, which MSIL accepts or sends back like any plan; the point is then closed in the NEXT round (round 3 …),
-   * not again on the same row. Off (OT, OTOP — Dec 16): the vendor comments, gives a new date and may close again at once.
+   * not again on the same row (also OT and OTOP, Dec 23). Off (the Dec 16 rule): the vendor comments, gives a new date and
+   * may close again at once.
    */
   closureOpenNextRound?: boolean
 }) {
@@ -436,7 +437,8 @@ export function closureCalcs(o: {
  * date; the vendor marks a point closed or revises its date whatever MSIL has decided yet; MSIL decides the plan, then
  * the closure.
  */
-const OT_LIVE = livePoints({ plan: 'action_plan', date: 'target_date', overdueKey: 'ot_overdue_row' })
+// Client, Dec 23: as Part inspection — a closure MSIL keeps open gets a new plan + date (reviewed), then closes in the next round.
+const OT_LIVE = livePoints({ plan: 'action_plan', date: 'target_date', overdueKey: 'ot_overdue_row', closureOpenNextRound: true })
 const CURRENT_ROUND = eq(F('round'), F('current_round'))
 /** Every reason of the current round accepted, the latest actual not beyond MRD, and that round's revised OT target date not there yet. */
 // Also after an actual beyond MRD: the OT stays Non-OT, but its reasons still go round until MSIL closes each one.
@@ -599,7 +601,7 @@ const PP9: PpFieldSpec[] = [
       // The action plan the point carries (the one MSIL accepted), shown on each later round — client, Dec 8.
       ...OT_LIVE.closureCols(),
       { key: 'action_plan', label: 'Action plan', altLabel: { when: CARRIED_ROW, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: OT_LIVE.NEEDS, requiredRule: OT_LIVE.NEEDS },
-      { key: 'target_date', label: 'Target date', type: 'date', enteredBy: 'Vendor', showRule: OT_LIVE.NEEDS, requiredRule: OT_LIVE.NEEDS },
+      { key: 'target_date', label: 'Target date', altLabel: { when: eq(F('reclosing'), K('Yes')), label: 'New target date' }, type: 'date', enteredBy: 'Vendor', showRule: OT_LIVE.NEEDS, requiredRule: OT_LIVE.NEEDS },
       ...OT_LIVE.changeCols(),
       pointDecisionCol(OT_LIVE.NEEDS),
       ...OT_LIVE.picClosureCols(),
@@ -865,7 +867,8 @@ const OTOP_REVISED_STATUS_COLS: TableColumn[] = [
  *  - Before its revised OTOP date the vendor can only close a point; once the date has passed without closure, or MSIL
  *    rejects the closure, the vendor gives a new plan and date (with the reason for the delay) and the point moves on.
  */
-const OTOP_LIVE = livePoints({ plan: 'action_plan', date: 'revised_otop_date', overdueKey: 'otop_overdue_row' })
+// Client, Dec 23: as Part inspection — a closure MSIL keeps open gets a new plan + date (reviewed), then closes in the next round.
+const OTOP_LIVE = livePoints({ plan: 'action_plan', date: 'revised_otop_date', overdueKey: 'otop_overdue_row', closureOpenNextRound: true })
 const OTOP_VENDOR_CLOSED = OTOP_LIVE.VENDOR_CLOSED
 const OTOP_NEEDS = OTOP_LIVE.NEEDS
 const OTOP_READY = OTOP_LIVE.READY
@@ -996,7 +999,7 @@ const MPP1: PpFieldSpec[] = [
       ...otopClosureCols(),
       // On a carried point (closure left Open, or overdue) the vendor's text is a comment; the accepted plan stays (client, Dec 8).
       { key: 'action_plan', label: 'Action plan', altLabel: { when: CARRIED_ROW, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
-      { key: 'revised_otop_date', label: 'Revised OTOP date', type: 'date', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
+      { key: 'revised_otop_date', label: 'Revised OTOP date', altLabel: { when: eq(F('reclosing'), K('Yes')), label: 'New target date' }, type: 'date', enteredBy: 'Vendor', showRule: OTOP_NEEDS, requiredRule: OTOP_NEEDS },
       ...OTOP_LIVE.changeCols(),
       // One PIC decision per step: on the action plan and revised OTOP date, or (a point the vendor closed) on the closure.
       pointDecisionCol(OTOP_NEEDS),
