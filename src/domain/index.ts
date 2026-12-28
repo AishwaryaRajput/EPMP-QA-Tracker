@@ -234,6 +234,11 @@ export interface RowReview {
   /** After a send-back to the filler, at least one of these cells must change before the row can go again (client, Dec 8: a rejected action plan is not resent as it was). */
   mustChangeOnResend?: string[]
   /**
+   * With sendEachRow: the filler's Submit sends only the complete rows; it then says how many went and which rows stay
+   * with the filler and what they still need — and is refused when it would send nothing at all (client, Dec 28).
+   */
+  noteOnSubmit?: boolean
+  /**
    * The filler keeps updating its cells on a row that awaits a decision (e.g. the vendor's action plan status while the
    * PIC has not yet approved it); the reviewer decides on the latest values and each update is logged on the row.
    * Once a row is decided (closed) its cells lock as usual.

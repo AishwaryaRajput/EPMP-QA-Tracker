@@ -22,6 +22,7 @@ import {
   overrideOptions,
   overrideRemovesDeviation,
   missingRequiredCells,
+  submitNote,
   resolveInstanceDates,
   resolveTrackedDates,
   getMilestoneMrd,
@@ -591,6 +592,24 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     return true
   }
   /**
+   * RowReview.noteOnSubmit (client, Dec 28): what a Submit sends of the tables sent row by row — how many rows go to MSIL,
+   * which stay with the filler and what they still need; `block` when it would send nothing while rows still wait.
+   */
+  function submitNotes(after: Record<string, any>): { text: string; block: string } {
+    const rule = rowRuleFor(activity, calculatedValues, extra)
+    let text = '', block = ''
+    for (const f of reviewFields(activity)) {
+      const before: Record<string, any>[] = Array.isArray(localValues[f.key]) ? localValues[f.key] : []
+      const rows: Record<string, any>[] = Array.isArray(after[f.key]) ? after[f.key] : []
+      const n = submitNote(f, before, rows, currentPersona, entry?.validationState, rule)
+      if (!n) continue
+      const inReview = rows.some((r) => { const st = rowStage(r, f.rowReview!); return st >= 0 && st < f.rowReview!.stages.length })
+      if (!n.sent && n.kept.length && !inReview) block ||= `Nothing to send yet: ${n.kept.join('; ')}.`
+      if (n.text) text = text ? `${text} ${n.text}` : n.text
+    }
+    return { text, block }
+  }
+  /**
    * The vendor's Submit on a form already with MSIL (staged dates, closures): saved and sent at once, so say so and close
    * the form, as after any submit (nothing on the form itself changes to show it went).
    */
@@ -610,12 +629,13 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       const same = open.filter((r) => unchangedSinceSendBack(f.rowReview!, r)).map((r) => `${f.label} · row ${r._sl ?? rows.indexOf(r) + 1}: update the ${(f.rowReview!.mustChangeOnResend ?? []).map((k) => nameOf(k, r)).join(' / ').toLowerCase()} (sent back)`)
       return [...missingRequiredCells(f, open, currentPersona, entry?.validationState, rowRuleFor(activity, localValues, extra)), ...same]
     })
+    const notes = submitNotes(startReview(activity, localValues, entry?.values, undefined, undefined, rowRuleFor(activity, calculatedValues, extra)))
     if (!handleSave(true)) return
     // E2E, Dec 16: the form came back for its rows (e.g. observations of the PIC's audit sent back) and every row is with
     // MSIL again: it is submitted again (not left "Sent back", with the old send-back banner still up).
     const after = useQAStore.getState().entries.find((e) => e.id === entryId)
     if (after?.validationState === 'Sent back' && reviewEntryState(activity, after.values) === 'Submitted') transitionEntryState(entryId, 'Submit', undefined, currentPersona)
-    toast(`${activity.name} · ${partNo}: submitted to MSIL.${kept.length ? ` Kept with you until filled: ${kept.join('; ')}.` : ''}`)
+    toast(notes.text ? `${activity.name} · ${partNo}: ${notes.text}` : `${activity.name} · ${partNo}: submitted to MSIL.${kept.length ? ` Kept with you until filled: ${kept.join('; ')}.` : ''}`)
     onClose()
   }
   /** Sends the review loops this role fills with the form (GroupReview.separateSubmit off) to their reviewer. */
@@ -772,7 +792,11 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     // The history of each row going (back) to review names what the filler changed since the stored values.
     handOverToFiller()
     // What this role fills is submitted now: those cells stay as submitted (FieldDefinition.lockSubmittedCells).
-    const finalValues = stampSubmittedCells(activity, startReview(activity, localValues, entry?.values, undefined, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona)
+    const reviewed = startReview(activity, localValues, entry?.values, undefined, undefined, rowRuleFor(activity, calculatedValues, extra))
+    // Client, Dec 28: only the complete points go; a Submit that would send none of them (and nothing waits for MSIL) is refused.
+    const notes = submitNotes(reviewed)
+    if (notes.block) { setStoreIssues([notes.block]); return }
+    const finalValues = stampSubmittedCells(activity, reviewed, currentPersona)
     if (!persist(finalValues)) return
     sendLoopsWithForm()
     // E2E, Dec 16: the save itself opened rows this role must fill (e.g. every PPVT action closed → the Re-PPVT round):
@@ -791,6 +815,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       }
     }
     transitionEntryState(entryId, 'Submit', undefined, currentPersona)
+    if (notes.text) toast(`${activity.name} · ${partNo}: ${notes.text}`)
     // One role fills and approves (e.g. Process audit): once it may be approved, its submit closes the activity.
     if (closesOnSubmit) transitionEntryState(entryId, 'Approve', 'Closed by the PIC', currentPersona)
     // The submit opened the next round for this role (e.g. every PPVT action closed): say so, the form stays with it.

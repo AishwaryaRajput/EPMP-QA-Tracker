@@ -269,6 +269,29 @@ export function missingRequiredCells(field: FieldDefinition, rows: Row[], person
   return out
 }
 
+/**
+ * RowReview.noteOnSubmit (client, Dec 28): what the filler's Submit did to a table sent row by row — the rows it sent
+ * (with the filler before, in review after) and the rows kept with the filler with what they still need (by the cell's
+ * name on that row). `before` / `after` are the same rows before and after startReview.
+ */
+export function submitNote(field: FieldDefinition, before: Row[], after: Row[], persona: string, entryState: string | undefined, rule?: RowRule): { sent: number; kept: string[]; text: string } | null {
+  const rv = field.rowReview
+  if (!rv?.noteOnSubmit) return null
+  const noun = field.rowNoun ?? 'row'
+  const nameOf = (c: TableColumn, r: Row) => (c.altLabel && rule && rule(c.altLabel.when, r) ? c.altLabel.label : c.label)
+  const no = (r: Row, i: number) => String(r.point_no ?? r._sl ?? i + 1)
+  let sent = 0
+  const kept: string[] = []
+  after.forEach((r, i) => {
+    if (rowStage(r, rv) >= 0) { if (rowStage(before[i], rv) < 0) sent++; return }
+    const miss = (field.columns ?? []).filter((c) => isRequired(c, r, rule) && (!c.showRule || !rule || rule(c.showRule, r)) && cellEditable(field, c, r, persona, entryState, rule) && isBlank(r[c.key])).map((c) => nameOf(c, r))
+    if (miss.length) kept.push(`${noun} ${no(r, i)} still needs ${miss.join(' and ').toLowerCase()}`)
+  })
+  const plural = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  const text = [sent ? `${plural(sent)} sent to MSIL.` : '', kept.length ? `With you: ${kept.join('; ')}.` : ''].filter(Boolean).join(' ')
+  return { sent, kept, text }
+}
+
 /** True when `persona` can type into an entry cell (not a decision stage's) on some row, e.g. the PIC writing the observations. */
 export function entryCellsOpen(def: Pick<ActivityDefinition, 'fields'>, values: Record<string, any> | undefined, persona: string, entryState: string | undefined): boolean {
   return reviewFields(def).some((f) => {
@@ -707,7 +730,9 @@ export function canSendRow(field: FieldDefinition, row: Row, persona: string, en
  */
 export function halfFilledRow(field: FieldDefinition, rows: Row[], persona: string, entryState: string | undefined, rule?: RowRule): string {
   const rv = field.rowReview
-  if (!rv?.sendEachRow) return ''
+  // RowReview.noteOnSubmit (client, Dec 28): such a row does not hold the Submit up — it stays with the filler, open, and
+  // the Submit's note names what it still needs.
+  if (!rv?.sendEachRow || rv.noteOnSubmit) return ''
   for (const [i, row] of rows.entries()) {
     if (rowStage(row, rv) >= 0) continue
     const own = (field.columns ?? []).filter((c) => columnStage(rv, c.key) < 0 && c.enteredBy !== 'System' && !c.calc && !c.autoFill && cellOwner(field, c, row) === persona && cellEditable(field, c, row, persona, entryState, rule))

@@ -418,8 +418,12 @@ const CASE_OPEN = eq(F('case_status'), K('Open'))
  */
 export const CARRIED = CARRIED_ROW
 /** Live point rounds (client, Dec 8, as OTOP): see livePoints. */
-// Client, Dec 23: a closure MSIL keeps open gets a new plan + target date (reviewed by MSIL), then closes in the next round.
-const INSP_LIVE = livePoints({ plan: 'plan', date: 'date', overdueKey: 'overdue_row', closureOpenNextRound: true })
+// Client, Dec 28 (11 Dec flow): a closure MSIL keeps open is recorded "Closure rejected"; the accepted action plan stays,
+// the vendor gives a vendor comment + new target date on that row, MSIL accepts or sends it back like any plan, and the
+// point is closed in the next round.
+const INSP_LIVE = livePoints({ plan: 'plan', date: 'date', overdueKey: 'overdue_row' })
+/** A closure MSIL kept open (recorded on the row). */
+const CLOSURE_KEPT_OPEN = AND(CARRIED, eq(F('pic_judgment'), K('Reject')))
 const NEEDS_PLAN = INSP_LIVE.NEEDS
 /** A point that holds its round up: not closed by MSIL, and its plan / closure not yet accepted. */
 const UNSETTLED = unsettledRow('plan', 'date', NEEDS_PLAN)
@@ -448,8 +452,9 @@ const POINT_COLS: TableColumn[] = [
   { key: 'raised_by', label: 'NG raised by', type: 'text', enteredBy: 'System', autoFill: { from: 'author' } },
   { key: 'cat', label: 'NG category', type: 'dropdown', options: ['Appearance', 'Dimension', 'Material', 'Performance', 'Regulation'], required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   { key: 'obs', label: 'NG observation', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
-  ...INSP_LIVE.closureCols(),
-  { key: 'date', label: 'Correction timeline', altLabel: { when: eq(F('reclosing'), K('Yes')), label: 'New target date' }, type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
+  // Client, Dec 28: a kept-open closure whose vendor comment and new date MSIL accepted shows "New target date given".
+  ...INSP_LIVE.closureCols().map((c) => (c.key === 'pt_status' && c.calc ? { ...c, calc: { ...c.calc, rules: [...c.calc.rules.slice(0, 2), { when: AND(CLOSURE_KEPT_OPEN, eq(F('pic_decision'), K('Accept'))), value: val('New target date given') }, ...c.calc.rules.slice(2)] } } : c)),
+  { key: 'date', label: 'Correction timeline', altLabel: { when: CLOSURE_KEPT_OPEN, label: 'New target date' }, type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   // On a carried point the vendor's text is a comment; the accepted plan stays (client, Dec 8).
   { key: 'plan', label: 'Action plan', altLabel: { when: CARRIED, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN,
     tags: [
@@ -462,7 +467,8 @@ const POINT_COLS: TableColumn[] = [
   { key: 'mrd_remark', label: 'Beyond MRD remark', type: 'longText', enteredBy: 'Vendor', showRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), requiredRule: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD) , tags: [{ when: AND(NEEDS_PLAN, TIMELINE_BEYOND_MRD), label: 'Beyond MRD', tone: 'danger' }] },
   // One decision column: on a point's action plan and timeline (a new point, or one not closed) or on its closure.
   pointDecisionCol(NEEDS_PLAN),
-  ...INSP_LIVE.picClosureCols(),
+  // Client, Dec 28: one "PIC remark" on a closure — optional when closed, required when kept open (pic_remark, below).
+  ...INSP_LIVE.picClosureCols().map((c) => (c.key === 'pic_closure_comment' ? { ...c, label: 'PIC remark' } : c)),
   { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
 ]
 const PP11: PpFieldSpec[] = [
@@ -552,7 +558,8 @@ const PP11: PpFieldSpec[] = [
     cols: POINT_COLS,
     rowReview: {
       // MSIL accepts each plan and target date; on a carried point the vendor reports closed, its ✓ / ✕ closes it or not.
-      stages: [INSP_LIVE.stage()],
+      // Client, Dec 28 (11 Dec flow): no closureReject — a closure kept open is recorded on the row (pic_judgment Reject).
+      stages: [(({ closureReject: _kept, ...st }) => st)(INSP_LIVE.stage())],
       // Accepted points lead to the re-inspection, not to approval; the PIC adds points at any time.
       approveWhenClosed: false,
       reviewerAddsRows: true,
@@ -560,7 +567,9 @@ const PP11: PpFieldSpec[] = [
       // An action plan sent back goes again only once the vendor has changed it (client, Dec 8).
       mustChangeOnResend: ['plan'],
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
-      fillerEditsWhilePending: false
+      fillerEditsWhilePending: false,
+      // Client, Dec 28: Submit sends the complete points; it says which stay with the vendor (and what they still need).
+      noteOnSubmit: true
     },
     rowStatus: INSP_LIVE.ROW_STATUS,
     frules: [{ when: IS_NG, action: 'show' }, { when: IS_NG, action: 'makeMandatory' }]
