@@ -280,13 +280,15 @@ export function submitNote(field: FieldDefinition, before: Row[], after: Row[], 
   const noun = field.rowNoun ?? 'row'
   const nameOf = (c: TableColumn, r: Row) => (c.altLabel && rule && rule(c.altLabel.when, r) ? c.altLabel.label : c.label)
   const no = (r: Row, i: number) => String(r.point_no ?? r._sl ?? i + 1)
-  let sent = 0
+  // Counted by point (a point's plan and its closure in the next round sent together are one point).
+  const sentPts = new Set<string>()
   const kept: string[] = []
   after.forEach((r, i) => {
-    if (rowStage(r, rv) >= 0) { if (rowStage(before[i], rv) < 0) sent++; return }
+    if (rowStage(r, rv) >= 0) { if (rowStage(before[i], rv) < 0) sentPts.add(no(r, i)); return }
     const miss = (field.columns ?? []).filter((c) => isRequired(c, r, rule) && (!c.showRule || !rule || rule(c.showRule, r)) && cellEditable(field, c, r, persona, entryState, rule) && isBlank(r[c.key])).map((c) => nameOf(c, r))
     if (miss.length) kept.push(`${noun} ${no(r, i)} still needs ${miss.join(' and ').toLowerCase()}`)
   })
+  const sent = sentPts.size
   const plural = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`
   const text = [sent ? `${plural(sent)} sent to MSIL.` : '', kept.length ? `With you: ${kept.join('; ')}.` : ''].filter(Boolean).join(' ')
   return { sent, kept, text }
