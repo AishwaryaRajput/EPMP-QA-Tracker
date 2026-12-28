@@ -468,7 +468,8 @@ const POINT_COLS: TableColumn[] = [
   // One decision column: on a point's action plan and timeline (a new point, or one not closed) or on its closure.
   pointDecisionCol(NEEDS_PLAN),
   // Client, Dec 28: one "PIC remark" on a closure — optional when closed, required when kept open (pic_remark, below).
-  ...INSP_LIVE.picClosureCols().map((c) => (c.key === 'pic_closure_comment' ? { ...c, label: 'PIC remark' } : c)),
+  // Client, Dec 28: … in the same "PIC remark" column (shown in its cell), not a second column of the same name.
+  ...INSP_LIVE.picClosureCols().map((c) => (c.key === 'pic_closure_comment' ? { ...c, label: 'PIC remark', shareCellWith: 'pic_remark' } : c)),
   { key: 'pic_remark', label: 'PIC remark', type: 'longText', enteredBy: 'PIC', showWhen: { column: 'pic_decision', equals: ['Reject'] }, requiredWhen: { column: 'pic_decision', equals: ['Reject'] } }
 ]
 const PP11: PpFieldSpec[] = [
@@ -569,7 +570,9 @@ const PP11: PpFieldSpec[] = [
       // The vendor keeps updating a point (its plan, timeline, status) while it waits for MSIL's decision.
       fillerEditsWhilePending: false,
       // Client, Dec 28: Submit sends the complete points; it says which stay with the vendor (and what they still need).
-      noteOnSubmit: true
+      noteOnSubmit: true,
+      // Client, Dec 28: "PIC closed on" / "PIC remark" columns only where a row uses them.
+      compactStageColumns: true
     },
     rowStatus: INSP_LIVE.ROW_STATUS,
     frules: [{ when: IS_NG, action: 'show' }, { when: IS_NG, action: 'makeMandatory' }]

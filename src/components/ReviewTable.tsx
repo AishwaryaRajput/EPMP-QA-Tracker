@@ -156,7 +156,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       if (visibleItems.some(({ row }) => columnVisible(field, c, row, persona, rowRule) &&
         (!blankCell(row[c.key]) || field.rowStatus?.column === c.key || (!locked && cellEditable(field, c, row, persona, entryState, rowRule))))) return true
       const si = rv ? columnStage(rv, c.key) : -1
-      return si >= 0 && rv!.stages[si].role === persona && visibleItems.some(({ row }) => decisionOpen(rv!, row, si))
+      return si >= 0 && rv!.stages[si].role === persona && (!rv!.compactStageColumns || c.key === rv!.stages[si].decisionColumn) && visibleItems.some(({ row }) => decisionOpen(rv!, row, si))
     })
   }, [cols, groupColumn, visibleItems, field, persona, rv, rowRule, locked, entryState])
 

@@ -239,6 +239,11 @@ export interface RowReview {
    */
   noteOnSubmit?: boolean
   /**
+   * A stage's own cells (remark, date …) get a column only where some row uses them — the decision column stays while
+   * rows await the reviewer; a remark column appears once a row needs one (client, Dec 28: no empty columns).
+   */
+  compactStageColumns?: boolean
+  /**
    * The filler keeps updating its cells on a row that awaits a decision (e.g. the vendor's action plan status while the
    * PIC has not yet approved it); the reviewer decides on the latest values and each update is logged on the row.
    * Once a row is decided (closed) its cells lock as usual.

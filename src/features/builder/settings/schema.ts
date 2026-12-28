@@ -216,6 +216,7 @@ const rowReview: Spec<RowReview> = {
   reviewerAddsRows: b('The reviewers add rows too (the filler completes them)'),
   mustChangeOnResend: k({ t: 'columns' }, 'A row sent back goes again only once one of these changed'),
   noteOnSubmit: b('Submit sends only the complete rows and says which stay with the filler'),
+  compactStageColumns: b('A reviewer remark / date column shows only where a row uses it'),
   fillerEditsWhilePending: b('The filler keeps updating a row awaiting a decision'),
   approveWhenClosed: b('Every row closed approves the form', 'Off: the reviewer approves it.'),
   wholeSet: b('The whole set moves together from step to step'),
