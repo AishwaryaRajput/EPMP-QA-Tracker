@@ -2999,7 +2999,7 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
   const tone = (b) => (['tot', 'ok', 'bad', 'tbc', 'na'].includes(b) ? b : 'tot')
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim()
   const ALT = ['#6E98EE', '#5DBE8C', '#E57C85', '#E0AE4C', '#A5ACB9', '#8B7CF6', '#38BDF8', '#F472B6', '#94A3B8', '#22C55E']
-  const charts = []
+  const charts = new Map(), drawn = new Map()
   const totalTile = (t) => t[2] === 'tot' || /^total\b/i.test(t[1])
   const modelsOf = (p) => C[p.fl.model][0].filter(Boolean)
 
@@ -3034,10 +3034,12 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
   function drawChart(id, spec) {
     const el = document.getElementById(id); if (!el || typeof Chart === 'undefined') return
     const data = spec.parts.map((x) => x.v), any = data.some((v) => v > 0)
-    charts.push(new Chart(el, {
+    const sig = JSON.stringify(data), anim = drawn.get(id) !== sig; drawn.set(id, sig)
+    const old = charts.get(id); if (old) { try { old.destroy() } catch (e) {} }
+    charts.set(id, new Chart(el, {
       type: 'doughnut',
       data: { labels: spec.parts.map((x) => x.t[1]), datasets: [{ data: any ? data : [1], backgroundColor: any ? spec.colors : ['#EEF0F3'], borderWidth: 0, spacing: any && data.filter((v) => v > 0).length > 1 ? 2 : 0 }] },
-      options: { responsive: false, cutout: '74%', animation: { duration: 250 }, plugins: { legend: { display: false }, tooltip: { enabled: any, callbacks: { label: (c) => ` ${c.label}: ${c.raw}` } } } }
+      options: { responsive: false, cutout: '74%', animation: anim ? { duration: 300 } : false, plugins: { legend: { display: false }, tooltip: { enabled: any, callbacks: { label: (c) => ` ${c.label}: ${c.raw}` } } } }
     }))
   }
   // the card's headline: share done (the first green tile of the first tab against its total) and what needs attention
@@ -3062,27 +3064,31 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     return `<div class="c-tabs" role="tablist">${p.tabs.map((t, i) => `<button type="button" role="tab" class="${i === ti ? 'on' : ''}" aria-selected="${i === ti}" data-tab="${esc(p.f)}" data-i="${i}">${esc(t.l)}</button>`).join('')}</div>`
   }
 
-  function card(p, F, idx) {
+  const sid = (f) => 'c-' + f.replace(/[^a-z0-9]/gi, '_')
+  function card(p, F) {
+    const idx = sid(p.f)
     const keep = keepOf(p, F)
     const ti = Math.min(V.tab[p.f] || 0, p.tabs.length - 1)
     const tab = p.tabs[ti]
     const open = V.open === p.f
     const h = headline(p, keep, F)
     if (!open) {
-      const id = `msc-${idx}`, spec = chartSpec(p, tab, keep, F)
+      const id = `${idx}-g`, spec = chartSpec(p, tab, keep, F)
       const body = V.mode === 'graph' ? graphHtml(id, spec) : tilesHtml(p, tab, keep, F, 6)
-      return { html: `<article class="c">${headHtml(p, h, false)}${tabsHtml(p, ti)}<div class="c-b">${body}</div></article>`, draw: V.mode === 'graph' ? [[id, spec]] : [] }
+      const most = Math.max(...p.tabs.map((t) => t.tiles.length))
+      const hgt = V.mode === 'graph' ? Math.max(136, most * 22 + 34) : Math.ceil(Math.min(most, 7) / 2) * 44 + 24
+      return { html: `<article class="c" data-card="${esc(p.f)}">${headHtml(p, h, false)}${tabsHtml(p, ti)}<div class="c-b" style="min-height:${hgt}px">${body}</div></article>`, draw: V.mode === 'graph' ? [[id, spec]] : [] }
     }
     const draw = []
     const groups = p.tabs.map((t, i) => {
-      const id = `msc-${idx}-${i}`, spec = chartSpec(p, t, keep, F)
+      const id = `${idx}-g${i}`, spec = chartSpec(p, t, keep, F)
       if (V.mode === 'graph') draw.push([id, spec])
       return `<div class="x-g"><h4>${esc(t.l)}</h4>${V.mode === 'graph' ? graphHtml(id, spec, true) : tilesHtml(p, t, keep, F)}</div>`
     }).join('')
     const models = modelsOf(p), mt = p.tabs[ti]
     const rows = models.map((md) => { const F2 = { ...F, model: [md] }, k2 = keepOf(p, F2); return `<tr${F.model && F.model.includes(md) ? ' class="sel"' : ''}><td>${esc(md)}</td>${mt.tiles.map((t) => `<td>${fmt(val(mt, t[0], k2, F2))}</td>`).join('')}</tr>` }).join('')
     return {
-      html: `<article class="c open">${headHtml(p, h, true)}<div class="x">${groups}</div><div class="x-m"><div class="x-mh"><h4>Model-wise view</h4>${tabsHtml(p, ti)}</div>` +
+      html: `<article class="c open" data-card="${esc(p.f)}">${headHtml(p, h, true)}<div class="x">${groups}</div><div class="x-m"><div class="x-mh"><h4>Model-wise view</h4>${tabsHtml(p, ti)}</div>` +
         `<div class="x-tw"><table class="x-t"><thead><tr><th>Model</th>${mt.tiles.map((t) => `<th>${esc(t[1])}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div></article>`,
       draw
     }
@@ -3090,7 +3096,8 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
 
   function render() {
     const root = document.getElementById('ms-root'); if (!root) return
-    while (charts.length) { try { charts.pop().destroy() } catch (e) {} }
+    for (const c of charts.values()) { try { c.destroy() } catch (e) {} }
+    charts.clear()
     const F = S.F
     const md = F.model && F.model.length ? F.model.join(', ') : 'All models'
     const counts = TRIALS.map(([k]) => P.filter((p) => p.t === k).length)
@@ -3103,7 +3110,7 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
       const list = P.filter((p) => p.t === k)
       const more = !!V.more[k]
       const shown = more ? list : list.slice(0, TOP)
-      const cards = shown.map((p) => { const c = card(p, F, idx++); draws.push(...c.draw); return c.html }).join('')
+      const cards = shown.map((p) => { const c = card(p, F); draws.push(...c.draw); return c.html }).join('')
       const rest = list.length - TOP
       const att = list.filter((p) => { const h = headline(p, keepOf(p, F), F); return isNum(h.bad) && h.bad > 0 }).length
       html += `<section class="card ms-trial" id="ms-${k.replace(/\W/g, '')}"><div class="t-h"><div><h2>${esc(l)}</h2><p>${list.length} activit${list.length === 1 ? 'y' : 'ies'}${rest > 0 ? (more ? ' · all shown' : ` · top ${TOP} shown`) : ''}</p></div>` +
@@ -3115,11 +3122,19 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     for (const [id, spec] of draws) drawChart(id, spec)
   }
 
+  function renderCard(f) {
+    const el = document.querySelector(`#ms-root [data-card="${CSS.escape(f)}"]`), p = P.find((x) => x.f === f)
+    if (!el || !p) return render()
+    const c = card(p, S.F)
+    for (const [id, ch] of [...charts]) if (id.startsWith(sid(f) + '-')) { try { ch.destroy() } catch (e) {} charts.delete(id) }
+    el.outerHTML = c.html
+    for (const [id, spec] of c.draw) drawChart(id, spec)
+  }
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-view],[data-more],[data-tab],[data-open]'); if (!t || !t.closest('#ms-root')) return
+    if (t.dataset.tab) { V.tab[t.dataset.tab] = +t.dataset.i; renderCard(t.dataset.tab); return }
     if (t.dataset.view) V.mode = t.dataset.view
     else if (t.dataset.more) V.more[t.dataset.more] = !V.more[t.dataset.more]
-    else if (t.dataset.tab) V.tab[t.dataset.tab] = +t.dataset.i
     else if (t.dataset.open) V.open = V.open === t.dataset.open ? null : t.dataset.open
     const y = t.getBoundingClientRect().top
     render()
