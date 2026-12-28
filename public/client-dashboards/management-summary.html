@@ -1581,58 +1581,88 @@ html,body{overflow-x:clip}
 
 .charts.merged.kfree{align-items:start}.charts.merged.kfree .drawer.kia-drawer.kia-inline{contain:none}
 </style>
-<style>/* ===== Management Summary (28 Dec) ===== */
-#ms-root{display:flex;flex-direction:column;gap:16px}
-.ms-bar .card-head{align-items:center}
+<style>/* ===== Management Summary (28 Dec, v2: clean) — one headline per card, colour only for status, equal cards ===== */
+#ms-root{display:flex;flex-direction:column;gap:20px}
+.ms-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;padding:4px 2px 0}
+.ms-top h2{margin:0;font-size:20px;font-weight:700;color:var(--heading);letter-spacing:-.01em}
+.ms-top p{margin:4px 0 0;font-size:13px;color:var(--subtle)}
 .ms-r{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.ms-jump{display:flex;gap:6px}
-.ms-jump a{font-size:13px;font-weight:600;color:var(--brand);background:var(--brand-softer);border:1px solid var(--brand-soft);border-radius:999px;padding:4px 12px;text-decoration:none}
-.ms-jump a:hover{background:var(--brand-soft)}
-.ms-view button{min-width:120px}
-.ms-trial{scroll-margin-top:16px}
-.ms-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:4px 0 0}
-@media (max-width:1180px){.ms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:760px){.ms-grid{grid-template-columns:1fr}}
-.msc{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:14px 14px 12px;display:flex;flex-direction:column;gap:10px;min-width:0;box-shadow:var(--shadow-xs)}
-.msc.open{grid-column:1/-1;border-color:var(--brand-soft);box-shadow:0 0 0 3px var(--brand-softer)}
-.msc-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
-.msc-h h3{margin:0;font-size:15px;font-weight:700;color:var(--heading);line-height:1.3}
-.msc-h .sub{margin:2px 0 0;font-size:12px;color:var(--subtle)}
-.msc-x{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface-2);color:var(--body);font:600 12px Inter,sans-serif;border-radius:8px;padding:4px 8px;cursor:pointer;white-space:nowrap}
-.msc-x:hover{border-color:var(--brand);color:var(--brand)}
-.msc-tabs{display:flex;flex-wrap:wrap;gap:6px}
-.msc-tabs button,.msc-tabs.one span{font:600 12px Inter,sans-serif;border:1px solid var(--border);background:#fff;color:var(--body);border-radius:8px;padding:5px 10px;cursor:pointer}
-.msc-tabs.one span{cursor:default;background:var(--surface-2)}
-.msc-tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff}
-.msc-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
-.msc-tile{border:1px solid var(--tot-bd);background:var(--tot-bg);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;min-height:64px;justify-content:space-between}
-.msc-tl{font-size:11.5px;color:var(--body);line-height:1.25}
-.msc-tv{font-size:20px;font-weight:700;color:var(--tot)}
-.msc-tile.t-ok{border-color:var(--ok-bd);background:var(--ok-bg)}.msc-tile.t-ok .msc-tv{color:var(--ok)}
-.msc-tile.t-bad{border-color:var(--bad-bd);background:var(--bad-bg)}.msc-tile.t-bad .msc-tv{color:var(--bad)}
-.msc-tile.t-tbc{border-color:var(--tbc-bd);background:var(--tbc-bg)}.msc-tile.t-tbc .msc-tv{color:var(--tbc)}
-.msc-tile.t-na{border-color:var(--na-bd);background:var(--na-bg)}.msc-tile.t-na .msc-tv{color:var(--na)}
-.msc-graph{display:flex;flex-direction:column;gap:8px}
-.msc-cv{position:relative;height:170px}
-.msc-hole{position:absolute;left:0;top:0;height:170px;width:170px;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center}
-.msc-hole b{font-size:18px;color:var(--heading)}.msc-hole small{font-size:10px;color:var(--subtle);max-width:80px;line-height:1.2}
-.msc-pct{display:flex;flex-wrap:wrap;gap:6px}
-.msc-pct span{display:flex;gap:6px;align-items:baseline;border:1px solid var(--border);border-radius:8px;padding:3px 8px;background:var(--surface-2)}
-.msc-pct small{font-size:11px;color:var(--body)}.msc-pct b{font-size:13px;color:var(--brand)}
-.msx{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
-.msx-g{border:1px solid var(--border);border-radius:10px;padding:10px;background:var(--surface-2)}
-.msx-g h4,.msx-mh h4{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--heading)}
-.msx-m{border-top:1px solid var(--border);padding-top:10px}
-.msx-mh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-.msx-mh h4{margin:0}
-.msx-tw{overflow:auto}
-.msx-t{width:100%;border-collapse:collapse;font-size:12.5px}
-.msx-t th{background:var(--thead);color:var(--heading);text-align:left;font-weight:600;padding:7px 10px;white-space:nowrap}
-.msx-t td{border-bottom:1px solid var(--border);padding:6px 10px;color:var(--body)}
-.msx-t td:first-child{white-space:nowrap}
-.msx-t tr.sel td{background:var(--brand-softer);font-weight:600;color:var(--heading)}
-.ms-more{margin:12px auto 0;display:flex;align-items:center;gap:6px;font:600 13px Inter,sans-serif;color:var(--brand);background:var(--brand-softer);border:1px solid var(--brand-soft);border-radius:999px;padding:7px 16px;cursor:pointer}
-.ms-more:hover{background:var(--brand-soft)}
+.ms-jump{display:flex;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:3px}
+.ms-jump a{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--body);padding:5px 10px;border-radius:7px;text-decoration:none}
+.ms-jump a span{font-size:11px;font-weight:600;color:var(--subtle);background:var(--surface-2);border-radius:999px;padding:0 6px;line-height:18px}
+.ms-jump a:hover{background:var(--brand-softer);color:var(--brand)}
+.ms-view button{min-width:128px}
+.ms-trial{scroll-margin-top:16px;padding-bottom:18px}
+.t-h{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.t-h h2{margin:0;font-size:17px;font-weight:700;color:var(--heading)}
+.t-h p{margin:2px 0 0;font-size:12.5px;color:var(--subtle)}
+.t-s{display:flex;gap:6px}
+.fl{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap;line-height:18px}
+.fl::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.fl.ok{color:#1A7F52;background:#E9F7F0}
+.fl.bad{color:#C2363D;background:#FDECEC}
+.ms-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media (max-width:1240px){.ms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:780px){.ms-grid{grid-template-columns:1fr}}
+.c{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0;transition:box-shadow .15s,border-color .15s}
+.c:hover{border-color:#D3D9E3;box-shadow:0 2px 10px rgba(16,24,40,.06)}
+.c.open{grid-column:1/-1;border-color:var(--brand-soft);box-shadow:0 0 0 3px var(--brand-softer)}
+.c-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.c-t{min-width:0;flex:1}
+.c-t h3{margin:0;font-size:14.5px;font-weight:700;color:var(--heading);line-height:1.3}
+.c-t p{margin:4px 0 0;font-size:12px;color:var(--subtle);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.c-t p .fl{font-size:11px;padding:1px 8px}
+.c-a{display:flex;align-items:center;gap:4px;flex-shrink:1;min-width:0;max-width:55%}
+.c-a .fl{min-width:0;overflow:hidden;text-overflow:ellipsis;display:inline-block;max-width:100%}
+.c-a .fl::before{display:inline-block;margin-right:5px;vertical-align:middle}
+.c-x{flex-shrink:0}
+.c-x{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid transparent;background:transparent;color:var(--subtle);border-radius:7px;cursor:pointer}
+.c-x:hover{border-color:var(--border);background:var(--surface-2);color:var(--brand)}
+.c-tabs{display:flex;gap:16px;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
+.c-tabs::-webkit-scrollbar{display:none}
+.c-tabs button,.c-tabs.one span{font:600 12px Inter,sans-serif;color:var(--subtle);background:none;border:0;border-bottom:2px solid transparent;padding:4px 0 7px;margin-bottom:-1px;cursor:pointer;white-space:nowrap}
+.c-tabs button:hover{color:var(--heading)}
+.c-tabs button.on{color:var(--brand);border-bottom-color:var(--brand)}
+.c-tabs.one span{cursor:default;color:var(--body)}
+.c-b{min-height:136px;display:flex;flex-direction:column;justify-content:center}
+.gv{display:grid;grid-template-columns:128px 1fr;gap:16px;align-items:center}
+.gv.sm{grid-template-columns:108px 1fr;gap:12px}
+.gv-c{position:relative;width:128px;height:128px}
+.gv.sm .gv-c{width:108px;height:108px}
+.gv.sm canvas{width:108px!important;height:108px!important}
+.gv-h{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+.gv-h b{font-size:20px;font-weight:700;color:var(--heading);line-height:1.1}
+.gv-h small{font-size:10px;color:var(--subtle);max-width:78px;line-height:1.2;margin-top:2px}
+.gv-l{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;min-width:0}
+.gv-l li{display:grid;grid-template-columns:8px 1fr auto;gap:8px;align-items:center;font-size:12px;color:var(--body)}
+.gv-l i{width:8px;height:8px;border-radius:2px}
+.gv-l span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gv-l b{font-weight:600;color:var(--heading);font-variant-numeric:tabular-nums}
+.gv-p{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.gp{display:inline-flex;gap:6px;align-items:baseline;font-size:11.5px;color:var(--body);background:var(--surface-2);border-radius:6px;padding:3px 8px}
+.gp b{color:var(--brand);font-size:12.5px}
+.mk{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}
+.mk-i{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:7px 0;border-bottom:1px solid #F0F2F5}
+.mk-l{font-size:12px;color:var(--body);line-height:1.3}
+.mk-v{font-size:17px;font-weight:700;color:var(--heading);font-variant-numeric:tabular-nums}
+.k-ok .mk-v{color:#1A7F52}.k-bad .mk-v{color:#C2363D}.k-tbc .mk-v{color:#B26A00}.k-tot .mk-v{color:var(--brand)}
+.mk-more{grid-column:1/-1;font-size:11.5px;color:var(--subtle);padding-top:4px}
+.x{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.x-g{border:1px solid var(--border);border-radius:10px;padding:12px}
+.x-g h4,.x-mh h4{margin:0 0 10px;font-size:12.5px;font-weight:700;color:var(--heading)}
+.x-m{border-top:1px solid var(--border);padding-top:12px}
+.x-mh{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.x-mh h4{margin:0}
+.x-mh .c-tabs{border-bottom:0}
+.x-tw{overflow:auto;border:1px solid var(--border);border-radius:10px}
+.x-t{width:100%;border-collapse:collapse;font-size:12.5px}
+.x-t th{background:var(--surface-2);color:var(--subtle);text-align:right;font-weight:600;padding:8px 12px;white-space:nowrap;border-bottom:1px solid var(--border)}
+.x-t td{border-bottom:1px solid var(--border);padding:7px 12px;color:var(--body);text-align:right;font-variant-numeric:tabular-nums}
+.x-t th:first-child,.x-t td:first-child{text-align:left;white-space:nowrap}
+.x-t tr:last-child td{border-bottom:0}
+.x-t tr.sel td{background:var(--brand-softer);font-weight:600;color:var(--heading)}
+.ms-more{margin:16px auto 0;display:flex;align-items:center;gap:6px;font:600 13px Inter,sans-serif;color:var(--brand);background:transparent;border:1px solid var(--brand-soft);border-radius:999px;padding:7px 18px;cursor:pointer}
+.ms-more:hover{background:var(--brand-softer)}
 </style>
 </head>
 <body style="margin:0">
@@ -2944,8 +2974,8 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
   const FK = ['model', 'dept', 'category', 'variant', 'fuel', 'pic', 'trial', 'ptime']
   const TRIALS = [['Pre-PP', 'Pre-PP Trial'], ['PP', 'PP Trial'], ['MPP', 'MPP Trial'], ['Pilot/SOP', 'Pilot/SOP Trial']]
   const TOP = 6
-  const V = { mode: 'card', more: {}, tab: {}, open: null }
-  try { const q = new URLSearchParams(location.search); if (q.get('view') === 'graph') V.mode = 'graph' } catch (e) {}
+  const V = { mode: 'graph', more: {}, tab: {}, open: null }
+  try { const q = new URLSearchParams(location.search); if (q.get('view') === 'card') V.mode = 'card' } catch (e) {}
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
   const inert = (k) => typeof FINERT !== 'undefined' && FINERT.has(k)
   const activeF = (F) => FK.filter((k) => F[k] && F[k].length && !inert(k))
@@ -2973,38 +3003,63 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
   const totalTile = (t) => t[2] === 'tot' || /^total\b/i.test(t[1])
   const modelsOf = (p) => C[p.fl.model][0].filter(Boolean)
 
-  function tilesHtml(p, tab, keep, F) {
-    return `<div class="msc-tiles">` + tab.tiles.map((t) => {
-      const v = val(tab, t[0], keep, F)
-      return `<div class="msc-tile t-${tone(t[2])}"><span class="msc-tl">${esc(t[1])}</span><b class="msc-tv">${fmt(v)}</b></div>`
-    }).join('') + `</div>`
+  const COL = { ok: '#22A06B', bad: '#E5484D', tbc: '#F5A524', na: '#B4BAC5', tot: '#3E7BFA' }
+  const SPARE = ['#3E7BFA', '#8E7CF0', '#2BB3C0', '#F08A4B', '#C46FD8', '#7A8FA6', '#5B6CE0', '#16A3A0']
+  // one colour per slice: status tones keep their meaning; the rest take distinct neutrals-to-blues
+  function colorsFor(items) {
+    const used = new Set(); let j = 0
+    return items.map((x) => { const k = tone(x.t[2]); let c = x.t[2] && COL[k] && !used.has(COL[k]) ? COL[k] : null; while (!c || used.has(c)) { c = SPARE[j++ % SPARE.length]; if (j > 40) break } used.add(c); return c })
+  }
+  function tilesHtml(p, tab, keep, F, cap) {
+    const list = tab.tiles.map((t) => ({ t, v: val(tab, t[0], keep, F) }))
+    const shown = cap ? list.slice(0, cap) : list
+    return `<ul class="mk">` + shown.map((x) => `<li class="mk-i k-${tone(x.t[2])}"><span class="mk-l">${esc(x.t[1])}</span><b class="mk-v">${fmt(x.v)}</b></li>`).join('') +
+      (cap && list.length > cap ? `<li class="mk-more">+${list.length - cap} more in Expand</li>` : '') + `</ul>`
   }
   function chartSpec(p, tab, keep, F) {
     const all = tab.tiles.map((t) => ({ t, v: val(tab, t[0], keep, F) }))
     const nums = all.filter((x) => isNum(x.v))
-    const pcts = all.filter((x) => !isNum(x.v))
-    let parts = nums.filter((x) => !totalTile(x.t))
+    const pcts = all.filter((x) => !isNum(x.v) && x.v !== '—')
     const tot = nums.find((x) => totalTile(x.t))
-    return { parts: parts.length ? parts : nums, tot, pcts }
+    let parts = nums.filter((x) => !totalTile(x.t))
+    if (!parts.length) parts = nums
+    return { parts, tot, pcts, colors: colorsFor(parts) }
   }
-  function graphHtml(id, spec) {
-    return `<div class="msc-graph"><div class="msc-cv"><canvas id="${id}" height="170"></canvas>${spec.tot ? `<div class="msc-hole"><b>${fmt(spec.tot.v)}</b><small>${esc(spec.tot.t[1])}</small></div>` : ''}</div>` +
-      (spec.pcts.length ? `<div class="msc-pct">${spec.pcts.map((x) => `<span><small>${esc(x.t[1])}</small><b>${fmt(x.v)}</b></span>`).join('')}</div>` : '') + `</div>`
+  function graphHtml(id, spec, small) {
+    const centre = spec.tot ? `<b>${fmt(spec.tot.v)}</b><small>${esc(spec.tot.t[1])}</small>` : spec.pcts[0] ? `<b>${fmt(spec.pcts[0].v)}</b><small>${esc(spec.pcts[0].t[1])}</small>` : ''
+    const legend = spec.parts.map((x, i) => `<li><i style="background:${spec.colors[i]}"></i><span>${esc(x.t[1])}</span><b>${fmt(x.v)}</b></li>`).join('')
+    const chips = spec.pcts.slice(spec.tot ? 0 : 1).map((x) => `<span class="gp"><small>${esc(x.t[1])}</small><b>${fmt(x.v)}</b></span>`).join('')
+    return `<div class="gv${small ? ' sm' : ''}"><div class="gv-c"><canvas id="${id}" width="128" height="128"></canvas><div class="gv-h">${centre}</div></div><ul class="gv-l">${legend}</ul></div>` + (chips ? `<div class="gv-p">${chips}</div>` : '')
   }
   function drawChart(id, spec) {
     const el = document.getElementById(id); if (!el || typeof Chart === 'undefined') return
-    const used = {}
-    const colors = spec.parts.map((x, i) => { const k = tone(x.t[2]); used[k] = (used[k] || 0) + 1; const base = css(`--${k}-bar-bd`) || ALT[i % ALT.length]; return used[k] === 1 ? base : ALT[(i + 3) % ALT.length] })
-    const donut = spec.parts.length >= 2 && spec.parts.length <= 8
-    charts.push(new Chart(el, donut ? {
+    const data = spec.parts.map((x) => x.v), any = data.some((v) => v > 0)
+    charts.push(new Chart(el, {
       type: 'doughnut',
-      data: { labels: spec.parts.map((x) => x.t[1]), datasets: [{ data: spec.parts.map((x) => x.v), backgroundColor: colors, borderColor: '#fff', borderWidth: 2 }] },
-      options: { cutout: '62%', maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { boxWidth: 10, font: { size: 11, family: 'Inter' }, generateLabels: (c) => c.data.labels.map((l, i) => ({ text: `${l}  ${c.data.datasets[0].data[i]}`, fillStyle: colors[i], strokeStyle: colors[i], index: i })) } } } }
-    } : {
-      type: 'bar',
-      data: { labels: spec.parts.map((x) => x.t[1]), datasets: [{ data: spec.parts.map((x) => x.v), backgroundColor: colors, borderRadius: 4 }] },
-      options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { color: '#EEF0F3' }, ticks: { font: { size: 10 } } }, y: { grid: { display: false }, ticks: { font: { size: 11 } } } } }
+      data: { labels: spec.parts.map((x) => x.t[1]), datasets: [{ data: any ? data : [1], backgroundColor: any ? spec.colors : ['#EEF0F3'], borderWidth: 0, spacing: any && data.filter((v) => v > 0).length > 1 ? 2 : 0 }] },
+      options: { responsive: false, cutout: '74%', animation: { duration: 250 }, plugins: { legend: { display: false }, tooltip: { enabled: any, callbacks: { label: (c) => ` ${c.label}: ${c.raw}` } } } }
     }))
+  }
+  // the card's headline: share done (the first green tile of the first tab against its total) and what needs attention
+  function headline(p, keep, F) {
+    const t0 = p.tabs[0], totT = t0.tiles.find(totalTile)
+    const tot = totT ? val(t0, totT[0], keep, F) : null
+    const okT = t0.tiles.find((t) => t[2] === 'ok')
+    const badT = t0.tiles.find((t) => t[2] === 'bad')
+    const ok = okT ? val(t0, okT[0], keep, F) : null, bad = badT ? val(t0, badT[0], keep, F) : null
+    const pct = isNum(tot) && tot > 0 && isNum(ok) ? Math.round((ok / tot) * 100) : null
+    return { tot, totT, pct, okT, bad, badT }
+  }
+  function headHtml(p, h, open) {
+    const meta = h.tot != null ? `${fmt(h.tot)} ${esc(h.totT[1].replace(/^total\s*(number of|no\.? of)?\s*/i, '').toLowerCase() || 'parts')}` : ''
+    const flag = isNum(h.bad) && h.bad > 0 ? `<span class="fl bad" title="${esc(h.badT[1])}">${fmt(h.bad)} ${esc(short(h.badT[1]))}</span>` : `<span class="fl ok">On track</span>`
+    return `<header class="c-h"><div class="c-t"><h3>${esc(p.n)}</h3><p>${meta ? `<span>${meta}</span>` : ''}${flag}</p></div><div class="c-a">` +
+      `<button type="button" class="c-x" data-open="${esc(p.f)}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(p.n)}" title="${open ? 'Collapse' : 'Expand: every KPI and model-wise view'}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${open ? '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>' : '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'}</svg></button></div></header>`
+  }
+  const short = (l) => l.replace(/\b(count|cases|parts?)\b/gi, '').replace(/\s+/g, ' ').trim()
+  function tabsHtml(p, ti) {
+    if (p.tabs.length < 2) return `<div class="c-tabs one"><span>${esc(p.tabs[0].l)}</span></div>`
+    return `<div class="c-tabs" role="tablist">${p.tabs.map((t, i) => `<button type="button" role="tab" class="${i === ti ? 'on' : ''}" aria-selected="${i === ti}" data-tab="${esc(p.f)}" data-i="${i}">${esc(t.l)}</button>`).join('')}</div>`
   }
 
   function card(p, F, idx) {
@@ -3012,30 +3067,23 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     const ti = Math.min(V.tab[p.f] || 0, p.tabs.length - 1)
     const tab = p.tabs[ti]
     const open = V.open === p.f
-    const totT = p.tabs[0].tiles.find(totalTile)
-    const tot = totT ? val(p.tabs[0], totT[0], keep, F) : null
-    const head = `<header class="msc-h"><div><h3>${esc(p.n)}</h3>${tot != null ? `<p class="sub">${fmt(tot)} ${esc(totT[1].toLowerCase())}</p>` : ''}</div>` +
-      `<button type="button" class="msc-x" data-open="${esc(p.f)}" aria-expanded="${open}" title="${open ? 'Collapse' : 'Expand for every KPI and the model-wise view'}">${open ? 'Collapse' : 'Expand'}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}" stroke-linecap="round" stroke-linejoin="round"/></svg></button></header>`
+    const h = headline(p, keep, F)
     if (!open) {
-      const tabs = p.tabs.length > 1 ? `<div class="msc-tabs" role="tablist">${p.tabs.map((t, i) => `<button type="button" role="tab" class="${i === ti ? 'on' : ''}" aria-selected="${i === ti}" data-tab="${esc(p.f)}" data-i="${i}">${esc(t.l)}</button>`).join('')}</div>` : `<div class="msc-tabs one"><span>${esc(tab.l)}</span></div>`
-      const id = `msc-${idx}`
-      const body = V.mode === 'graph' ? graphHtml(id, chartSpec(p, tab, keep, F)) : tilesHtml(p, tab, keep, F)
-      return { html: `<article class="msc">${head}${tabs}${body}</article>`, draw: V.mode === 'graph' ? [[id, chartSpec(p, tab, keep, F)]] : [] }
+      const id = `msc-${idx}`, spec = chartSpec(p, tab, keep, F)
+      const body = V.mode === 'graph' ? graphHtml(id, spec) : tilesHtml(p, tab, keep, F, 6)
+      return { html: `<article class="c">${headHtml(p, h, false)}${tabsHtml(p, ti)}<div class="c-b">${body}</div></article>`, draw: V.mode === 'graph' ? [[id, spec]] : [] }
     }
-    // expanded: every KPI tab of the activity side by side, then the model-wise view of the chosen tab
     const draw = []
     const groups = p.tabs.map((t, i) => {
       const id = `msc-${idx}-${i}`, spec = chartSpec(p, t, keep, F)
       if (V.mode === 'graph') draw.push([id, spec])
-      return `<div class="msx-g"><h4>${esc(t.l)}</h4>${V.mode === 'graph' ? graphHtml(id, spec) : tilesHtml(p, t, keep, F)}</div>`
+      return `<div class="x-g"><h4>${esc(t.l)}</h4>${V.mode === 'graph' ? graphHtml(id, spec, true) : tilesHtml(p, t, keep, F)}</div>`
     }).join('')
-    const models = modelsOf(p)
-    const mt = p.tabs[ti]
+    const models = modelsOf(p), mt = p.tabs[ti]
     const rows = models.map((md) => { const F2 = { ...F, model: [md] }, k2 = keepOf(p, F2); return `<tr${F.model && F.model.includes(md) ? ' class="sel"' : ''}><td>${esc(md)}</td>${mt.tiles.map((t) => `<td>${fmt(val(mt, t[0], k2, F2))}</td>`).join('')}</tr>` }).join('')
-    const mtabs = p.tabs.length > 1 ? `<div class="msc-tabs" role="tablist">${p.tabs.map((t, i) => `<button type="button" role="tab" class="${i === ti ? 'on' : ''}" data-tab="${esc(p.f)}" data-i="${i}">${esc(t.l)}</button>`).join('')}</div>` : ''
     return {
-      html: `<article class="msc open">${head}<div class="msx">${groups}</div><div class="msx-m"><div class="msx-mh"><h4>Model-wise · ${esc(mt.l)}</h4>${mtabs}</div>` +
-        `<div class="msx-tw"><table class="msx-t"><thead><tr><th>Model</th>${mt.tiles.map((t) => `<th>${esc(t[1])}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div></article>`,
+      html: `<article class="c open">${headHtml(p, h, true)}<div class="x">${groups}</div><div class="x-m"><div class="x-mh"><h4>Model-wise view</h4>${tabsHtml(p, ti)}</div>` +
+        `<div class="x-tw"><table class="x-t"><thead><tr><th>Model</th>${mt.tiles.map((t) => `<th>${esc(t[1])}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div></article>`,
       draw
     }
   }
@@ -3045,9 +3093,10 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     while (charts.length) { try { charts.pop().destroy() } catch (e) {} }
     const F = S.F
     const md = F.model && F.model.length ? F.model.join(', ') : 'All models'
-    let html = `<section class="card ms-bar"><div class="card-head"><div><h2>Trial-wise Activity Status</h2><p class="sub">${esc(md)} · each activity with its own KPIs · follows your filters</p></div>` +
-      `<div class="ms-r"><nav class="ms-jump" aria-label="Go to trial">${TRIALS.map(([k, l]) => `<a href="#ms-${k.replace(/\W/g, '')}">${esc(k)}</a>`).join('')}</nav>` +
-      `<div class="seg ms-view" role="group" aria-label="View"><button type="button" data-view="card" class="${V.mode === 'card' ? 'on' : ''}">Card View</button><button type="button" data-view="graph" class="${V.mode === 'graph' ? 'on' : ''}">Graphical View</button></div></div></div></section>`
+    const counts = TRIALS.map(([k]) => P.filter((p) => p.t === k).length)
+    let html = `<div class="ms-top"><div><h2>Trial-wise Activity Status</h2><p>${esc(md)} · ${P.length} activities across 4 trials</p></div>` +
+      `<div class="ms-r"><nav class="ms-jump" aria-label="Go to trial">${TRIALS.map(([k], i) => `<a href="#ms-${k.replace(/\W/g, '')}">${esc(k)}<span>${counts[i]}</span></a>`).join('')}</nav>` +
+      `<div class="seg ms-view" role="group" aria-label="View"><button type="button" data-view="graph" class="${V.mode === 'graph' ? 'on' : ''}">Graphical View</button><button type="button" data-view="card" class="${V.mode === 'card' ? 'on' : ''}">Card View</button></div></div></div>`
     const draws = []
     let idx = 0
     for (const [k, l] of TRIALS) {
@@ -3056,7 +3105,9 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
       const shown = more ? list : list.slice(0, TOP)
       const cards = shown.map((p) => { const c = card(p, F, idx++); draws.push(...c.draw); return c.html }).join('')
       const rest = list.length - TOP
-      html += `<section class="card ms-trial" id="ms-${k.replace(/\W/g, '')}"><div class="card-head"><div><h2>${esc(l)}</h2><p class="sub">${list.length} activit${list.length === 1 ? 'y' : 'ies'}${rest > 0 ? (more ? ' · all shown' : ` · top ${TOP} shown`) : ''}</p></div></div>` +
+      const att = list.filter((p) => { const h = headline(p, keepOf(p, F), F); return isNum(h.bad) && h.bad > 0 }).length
+      html += `<section class="card ms-trial" id="ms-${k.replace(/\W/g, '')}"><div class="t-h"><div><h2>${esc(l)}</h2><p>${list.length} activit${list.length === 1 ? 'y' : 'ies'}${rest > 0 ? (more ? ' · all shown' : ` · top ${TOP} shown`) : ''}</p></div>` +
+        `<div class="t-s"><span class="fl ok">${list.length - att} on track</span>${att ? `<span class="fl bad">${att} need attention</span>` : ''}</div></div>` +
         `<div class="ms-grid">${cards}</div>` +
         (rest > 0 ? `<button type="button" class="ms-more" data-more="${esc(k)}" aria-expanded="${more}">${more ? 'Show top 6 only' : `More activities (${rest})`}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${more ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : '') + `</section>`
     }
@@ -3072,7 +3123,7 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     else if (t.dataset.open) V.open = V.open === t.dataset.open ? null : t.dataset.open
     const y = t.getBoundingClientRect().top
     render()
-    if (t.dataset.open) { const a = document.querySelector(`[data-open="${CSS.escape(t.dataset.open)}"]`); if (a) a.closest('.msc').scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }
+    if (t.dataset.open) { const a = document.querySelector(`[data-open="${CSS.escape(t.dataset.open)}"]`); if (a) a.closest('.c').scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }
     else { const a = t.dataset.more ? document.querySelector(`[data-more="${CSS.escape(t.dataset.more)}"]`) : null; if (a) window.scrollBy(0, a.getBoundingClientRect().top - y) }
   })
 
