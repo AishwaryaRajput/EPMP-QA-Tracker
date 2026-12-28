@@ -3746,7 +3746,7 @@ t('every field and column the map names exists on its activity; every tracker pa
     assert.ok(PAGE_BUILDERS[p.file], `${p.file}: has a builder`)
     assert.ok(DASHBOARD_FEEDS[p.activity!]?.length, `${p.file}: ${p.activity} has a field map`)
   }
-  assert.equal(DASHBOARD_PAGES.filter((x) => x.kind === 'summary').length, 4)
+  assert.equal(DASHBOARD_PAGES.filter((x) => x.kind === 'summary').length, 5, 'NPD trials, Management Summary (Dec 28), divisional, department, model comparison')
   assert.ok(pagesForActivity('pp-11').some((p) => p.file === 'part-inspection-deviation-status.html'))
   assert.ok(pagesForActivity('pp-1').some((p) => p.kind === 'summary'), 'a summary activity also shows on the summary pages')
 })

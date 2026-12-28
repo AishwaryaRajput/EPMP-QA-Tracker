@@ -45,6 +45,7 @@ export interface ClientDashboardPage { file: string; code: string; label: string
 export const CLIENT_DASHBOARD_MENU: { group: string; pages: ClientDashboardPage[] }[] = [
   { group: 'Summary Dashboards', pages: [
     { file: 'new-product-development-trials.html', code: 'NPD', label: 'New Product Development Trials' },
+    { file: 'management-summary.html', code: 'MGS', label: 'Management Summary' },
     { file: 'divisional-head-review.html', code: 'DVR', label: 'Divisional Status' },
     { file: 'department-head-review.html', code: 'DHR', label: 'Department Status' },
     { file: 'model-comparator.html', code: 'CMP', label: 'Model Comparison' }
