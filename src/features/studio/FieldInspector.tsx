@@ -411,7 +411,7 @@ function SaveAsBlock({ def, fieldKey, label }: { def: ActivityDefinition; fieldK
   const fields = blockOf(def, fieldKey)
   return (
     <div className="space-y-2 border-t border-[var(--color-border)] pt-3 text-[12px]">
-      <div className="text-[var(--color-muted)]">Saves “{label}”{fields.length > 1 ? ` with the ${fields.length - 1} field${fields.length > 2 ? 's' : ''} that work it` : ''}, to add to other activities from the Field library.</div>
+      <div className="text-[var(--color-muted)]">Saves “{label}”{fields.length === 2 ? ' with the field that works it' : fields.length > 2 ? ` with the ${fields.length - 1} fields that work it` : ''}, to add to other activities from the Field library.</div>
       <input className="h-8 w-full rounded-lg border border-[var(--color-border)] px-2.5 text-[12.5px]" value={name} onChange={(e) => setName(e.target.value)} aria-label="Block name" />
       <div className="flex gap-1.5">
         <Button size="sm" onClick={() => {
