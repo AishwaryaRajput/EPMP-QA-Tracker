@@ -111,6 +111,7 @@ function toField(s0: PpFieldSpec): FieldDefinition {
     lockOnceSubmitted: s.lockOnceSubmitted || undefined,
     requiredOnSubmit: s.requiredOnSubmit || undefined,
     groupRowsBy: s.groupRowsBy,
+    columnGroups: s.columnGroups,
     pointsSummary: s.pointsSummary || undefined,
     workspaceSteps: s.workspaceSteps,
     showUnderGroupsOf: s.showUnderGroupsOf,

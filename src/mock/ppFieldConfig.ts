@@ -69,6 +69,8 @@ export interface PpFieldSpec {
   requiredOnSubmit?: boolean
   /** Table: rows under a heading per value of this column (FieldDefinition.groupRowsBy). */
   groupRowsBy?: string
+  /** Table: its columns in collapsible named groups, round 1 and later rounds (FieldDefinition.columnGroups). */
+  columnGroups?: FieldDefinition['columnGroups']
   /** Table: the read-only points summary above its rounds (FieldDefinition.pointsSummary). */
   pointsSummary?: boolean
   /** Table: the case's steps for the point-by-point view's progress bar (FieldDefinition.workspaceSteps). */
@@ -453,7 +455,11 @@ const POINT_COLS: TableColumn[] = [
   { key: 'cat', label: 'NG category', type: 'dropdown', options: ['Appearance', 'Dimension', 'Material', 'Performance', 'Regulation'], required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   { key: 'obs', label: 'NG observation', type: 'longText', required: true, ownerFrom: 'raised_by', lockRule: CARRIED },
   // Client, Dec 28: a kept-open closure whose vendor comment and new date MSIL accepted shows "New target date given".
-  ...INSP_LIVE.closureCols().map((c) => (c.key === 'pt_status' && c.calc ? { ...c, calc: { ...c.calc, rules: [...c.calc.rules.slice(0, 2), { when: AND(CLOSURE_KEPT_OPEN, eq(F('pic_decision'), K('Accept'))), value: val('New target date given') }, ...c.calc.rules.slice(2)] } } : c)),
+  ...INSP_LIVE.closureCols().map((c) => (c.key === 'pt_status' && c.calc ? { ...c, calc: { ...c.calc, rules: [...c.calc.rules.slice(0, 2), { when: AND(CLOSURE_KEPT_OPEN, eq(F('pic_decision'), K('Accept'))), value: val('New target date given') }, ...c.calc.rules.slice(2)] } } : c))
+    // Client, Dec 29 (display only): a closure MSIL kept open reads as one cell, "Closure rejected by MSIL"; its old
+    // comment, date and late reason are blanked on the row (kept in the history).
+    .map((c) => (c.key === 'vendor_judgment' ? { ...c, readAs: { when: CLOSURE_KEPT_OPEN, text: 'Closure rejected by MSIL', tone: 'danger' as const } }
+      : ['vendor_closure', 'closed_on', 'late_reason'].includes(c.key) ? { ...c, readAs: { when: CLOSURE_KEPT_OPEN } } : c)),
   { key: 'date', label: 'Correction timeline', altLabel: { when: CLOSURE_KEPT_OPEN, label: 'New target date' }, type: 'date', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN },
   // On a carried point the vendor's text is a comment; the accepted plan stays (client, Dec 8).
   { key: 'plan', label: 'Action plan', altLabel: { when: CARRIED, label: 'Vendor comment' }, type: 'longText', enteredBy: 'Vendor', showRule: NEEDS_PLAN, requiredRule: NEEDS_PLAN,
@@ -557,6 +563,24 @@ const PP11: PpFieldSpec[] = [
       { label: 'Closed', doneWhen: eq(F('case_status'), K('Closed')) }
     ],
     cols: POINT_COLS,
+    // Client, Dec 29: the columns in groups the viewer can collapse; from round 2 the order follows the flow — the
+    // vendor's closure, MSIL's review of it (with its date and remark), then the vendor's next step (new date, comment).
+    columnGroups: {
+      first: [
+        { label: 'Point', keys: ['point_no', 'raised_by', 'cat', 'obs'], pinned: ['point_no', 'obs'] },
+        { label: 'Vendor plan', tone: 'vendor', keys: ['date', 'plan', 'mrd_remark'] },
+        { label: 'PIC review', tone: 'pic', keys: ['pic_decision', 'pic_judged_on', 'pic_remark'] },
+        { label: 'History', keys: [], history: true }
+      ],
+      later: [
+        { label: 'Point', keys: ['point_no', 'raised_by', 'cat', 'obs'], pinned: ['point_no', 'obs'] },
+        { label: 'Status & plan', keys: ['pt_status', 'pt_first_due', 'pt_due', 'pt_plan'], summary: ['pt_status'] },
+        { label: 'Vendor closure', tone: 'vendor', keys: ['vendor_judgment', 'vendor_closure', 'closed_on', 'late_reason'] },
+        { label: 'PIC review', tone: 'pic', keys: ['pic_judgment', 'pic_decision', 'pic_judged_on', 'pic_remark'], summary: ['pic_judgment', 'pic_decision'] },
+        { label: 'Vendor next step', tone: 'vendor', keys: ['date', 'plan', 'mrd_remark', 'reclose_comment', 'new_due'] },
+        { label: 'History', keys: [], history: true }
+      ]
+    },
     rowReview: {
       // MSIL accepts each plan and target date; on a carried point the vendor reports closed, its ✓ / ✕ closes it or not.
       // Client, Dec 28 (11 Dec flow): no closureReject — a closure kept open is recorded on the row (pic_judgment Reject).

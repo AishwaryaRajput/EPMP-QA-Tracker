@@ -1655,6 +1655,34 @@ t('Part inspection: point by point — plan + target (PIC ✓), then the vendor\
   assert.equal(sendBackDue(pi, v8, extra), false)
 })
 
+t('Part inspection (client, Dec 29): column groups list every shown column once; a closure kept open reads as one cell (display only)', async () => {
+  const { rowRuleFor, evaluateCalculatedFields } = await import('../src/engine')
+  const pi = PP_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const ng = pi.fields.find((f) => f.key === 'ng_rows')!
+  const keys = ng.columns!.filter((c) => !c.shareCellWith && !(c.visibleTo && c.visibleTo.length === 1 && c.visibleTo[0] === 'System') && c.key !== 'round').map((c) => c.key)
+  for (const [name, gs] of Object.entries(ng.columnGroups!)) {
+    const listed = gs!.flatMap((g) => g.keys)
+    assert.equal(new Set(listed).size, listed.length, `${name}: a column in two groups`)
+    for (const k of listed) assert.ok(ng.columns!.some((c) => c.key === k), `${name}: no column ${k}`)
+    if (name === 'later') assert.deepEqual(keys.filter((k) => !listed.includes(k)), [], 'later rounds: every shown column in a group')
+  }
+  const later = ng.columnGroups!.later!.flatMap((g) => g.keys)
+  const at = (k: string) => later.indexOf(k)
+  assert.ok(at('late_reason') < at('pic_judgment') && at('pic_remark') < at('date') && at('date') < at('plan') && at('plan') < at('mrd_remark'), 'closure → PIC review → new date, vendor comment, beyond MRD')
+  const first = ng.columnGroups!.first.flatMap((g) => g.keys)
+  assert.ok(first.indexOf('plan') < first.indexOf('pic_decision'), 'round 1 keeps plan before its review')
+  const extra = { ...ruleExtra2(pi, {}), mrd: '2026-12-31' }
+  const v = evaluateCalculatedFields(pi, { inspection_applicability: 'Y', first_inspection: [{ vendor_status: 'OK', msil_status: 'NG' }],
+    ng_rows: [{ round: 2, point_no: 1, carried: 1, raised_by: 'PIC', obs: 'x', vendor_judgment: 'Closed', vendor_closure: 'Done', closed_on: '2026-12-20', pic_judgment: 'Reject', pt_first_due: '2026-12-25' }] }, undefined, '2026-12-31', '2026-12-10', extra)
+  const rule = rowRuleFor(pi, v, extra)
+  const r = v.ng_rows[0]
+  const col = (k: string) => ng.columns!.find((c) => c.key === k)!
+  assert.ok(rule(col('vendor_judgment').readAs!.when, r), 'reads "Closure rejected by MSIL"')
+  assert.equal(col('vendor_judgment').readAs!.text, 'Closure rejected by MSIL')
+  assert.ok(rule(col('vendor_closure').readAs!.when, r) && !col('vendor_closure').readAs!.text, 'old comment blanked on screen')
+  assert.equal(r.vendor_closure, 'Done', 'value kept')
+  assert.equal(r.pt_status, 'Closure rejected', 'status unchanged')
+})
 t('Part inspection (client, Dec 28): Submit sends the complete points only; the others stay with the vendor, open, and the note names what they still need', async () => {
   const { startReview, submitNote, rowRuleFor, evaluateCalculatedFields, cellEditable } = await import('../src/engine')
   const pi = PP_ACTIVITIES.find((a) => a.id === 'pp-11')!

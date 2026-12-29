@@ -11,7 +11,7 @@ import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { showDate } from './showDate'
 import { LatestFirst } from './LatestFirst'
 import { jumpToNeedsYou } from './NeedsYouGuide'
-import type { FieldDefinition, RowLogEntry, TableColumn } from '../domain'
+import type { ColumnGroup, FieldDefinition, RowLogEntry, TableColumn } from '../domain'
 import { canAddReviewRows, canSendRow, cellEditable, cellOwner, columnStage, columnVisible, decisionOpen, decisionStatus, earlyDecision, isRequired, unchangedSinceSendBack, isRowHeld, matches, missingRequiredCells, outsideLog, rowLog, rowStage, type Row, type RowRule } from '../engine/rowReview'
 
 export function usesTableRules(field: FieldDefinition): boolean {
@@ -141,7 +141,9 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
   const decisionsTo = field.enteredBy ?? 'Vendor'
 
   // Columns for this persona: those visible on some row, plus the columns of the stage they decide at while rows await them.
-  const shown: TableColumn[] = useMemo(() => {
+  // A cell read as other words (TableColumn.readAs) while it is not being filled; with no words it reads "—" (blank).
+  const readAsOn = (c: TableColumn, r: Row) => !!c.readAs && !!rowRule?.(c.readAs.when, r) && !(!locked && cellEditable(field, c, r, persona, entryState, rowRule))
+  const allShown: TableColumn[] = useMemo(() => {
     return cols.filter((c) => {
       if (c.key === groupColumn) return false
       // A column shown inside another one's cell (TableColumn.shareCellWith) has no column of its own …
@@ -154,7 +156,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
       // status — not a column of "—" taking space (and scrolling) on every row.
       const blankCell = (x: unknown) => x === undefined || x === null || x === '' || (Array.isArray(x) && x.length === 0)
       if (visibleItems.some(({ row }) => columnVisible(field, c, row, persona, rowRule) &&
-        (!blankCell(row[c.key]) || field.rowStatus?.column === c.key || (!locked && cellEditable(field, c, row, persona, entryState, rowRule))))) return true
+        ((!blankCell(row[c.key]) && !(readAsOn(c, row) && !c.readAs!.text)) || (readAsOn(c, row) && !!c.readAs!.text) || field.rowStatus?.column === c.key || (!locked && cellEditable(field, c, row, persona, entryState, rowRule))))) return true
       const si = rv ? columnStage(rv, c.key) : -1
       return si >= 0 && rv!.stages[si].role === persona && (!rv!.compactStageColumns || c.key === rv!.stages[si].decisionColumn) && visibleItems.some(({ row }) => decisionOpen(rv!, row, si))
     })
@@ -214,7 +216,6 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     )
   }
 
-  const colSpan = shown.length + (field.hideRowNumber ? 0 : 1) + (canAddRows || canDeleteRows ? 1 : 0) + (showTrail ? 1 : 0)
 
   /** May the current persona fill this cell now? */
   const canFill = (c: TableColumn, r: Row) => {
@@ -237,6 +238,54 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     // A required cell, or the one action the row asks of this person (e.g. "Mark closed").
     return isRequired(c, r, rowRule) || (c.type === 'dropdown' && c.options?.length === 1 && !c.optionalAction)
   }
+  // Client, Dec 29: the columns in named groups (FieldDefinition.columnGroups) — the first round's order, or the later
+  // rounds' — each under a band the viewer may collapse (remembered per person). A collapsed group keeps its summary and
+  // pinned columns; a group with a cell this person must fill stays open (and says how many).
+  const layoutAll = field.columnGroups
+  const firstGroup = groupColumn ? [...new Set(rows.map((r) => String(r[groupColumn] ?? '').trim()).filter(Boolean))].sort((a, b) => (Number(a) - Number(b)) || a.localeCompare(b))[0] : undefined
+  const useLater = !!layoutAll?.later && onlyGroup !== undefined && onlyGroup !== firstGroup
+  const layout_ = layoutAll ? (useLater ? layoutAll.later! : layoutAll.first) : undefined
+  const storeKey = `epmp.colgroups.${field.key}.${persona}.${useLater ? 'later' : 'first'}`
+  const readStored = (k: string): string[] => { try { const v = JSON.parse(localStorage.getItem(k) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [] } catch { return [] } }
+  const [stored, setStored] = useState<{ k: string; v: string[] }>(() => ({ k: storeKey, v: readStored(storeKey) }))
+  const collapsedNames = stored.k === storeKey ? stored.v : readStored(storeKey)
+  const setCollapsedNames = (v: string[]) => { setStored({ k: storeKey, v }); try { localStorage.setItem(storeKey, JSON.stringify(v)) } catch { /* not kept */ } }
+  type Band = { g: ColumnGroup; cols: TableColumn[]; open: boolean; toFill: number }
+  let bands: Band[] | null = null
+  if (layout_ && visibleItems.length) {
+    const listed = new Set(layout_.flatMap((g) => g.keys))
+    const owed = (c: TableColumn) => visibleItems.reduce((n, { row }) => n + (needsMe(c, row) || cols.some((x) => x.shareCellWith === c.key && needsMe(x, row)) ? 1 : 0), 0)
+    const made: Band[] = []
+    for (const g of layout_) {
+      const all = g.keys.map((k) => allShown.find((c) => c.key === k)).filter((c): c is TableColumn => !!c)
+      if (!g.history && all.length === 0) continue
+      if (g.history && !showTrail) continue
+      const toFill = all.reduce((n, c) => n + owed(c), 0)
+      const open = toFill > 0 || !collapsedNames.includes(g.label)
+      let keep = open ? all : all.filter((c) => g.pinned?.includes(c.key) || (g.summary ? g.summary.includes(c.key) : false))
+      if (!open && !g.summary && all[0] && !keep.includes(all[0])) keep = [all[0], ...keep].sort((a, b) => all.indexOf(a) - all.indexOf(b))
+      if (!open && keep.length === 0 && all[0]) keep = [all[0]]
+      if (g.history) made.push({ g, cols: [], open, toFill: 0 })
+      else made.push({ g, cols: keep, open, toFill })
+    }
+    const rest = allShown.filter((c) => !listed.has(c.key))
+    if (rest.length) {
+      const h = made.findIndex((b) => b.g.history)
+      made.splice(h < 0 ? made.length : h, 0, { g: { label: '', keys: rest.map((c) => c.key) }, cols: rest, open: true, toFill: 0 })
+    }
+    bands = made
+  }
+  const shown: TableColumn[] = bands ? bands.flatMap((b) => b.cols) : allShown
+  const historyBand = bands?.find((b) => b.g.history)
+  const historyOpen = !historyBand || historyBand.open
+  const bandStart = new Set(bands ? bands.filter((b, i) => i > 0 && b.cols.length).map((b) => b.cols[0].key) : [])
+  const toggleBand = (label: string) => setCollapsedNames(collapsedNames.includes(label) ? collapsedNames.filter((x) => x !== label) : [...collapsedNames, label])
+  // (Inline: the app's table style sets every header's background and border, unlayered.)
+  const BAND_TONE: Record<string, { background: string; color: string }> = { neutral: { background: '#eef2f7', color: '#344054' }, vendor: { background: '#ffedd5', color: '#9a3412' }, pic: { background: '#dbe4ff', color: '#1e3a8a' } }
+  const SEP = { borderLeft: '1px solid #dbe2ee' }
+  const sepOf = (k: string) => (bandStart.has(k) ? SEP : undefined)
+  const colSpan = shown.length + (field.hideRowNumber ? 0 : 1) + (canAddRows || canDeleteRows ? 1 : 0) + (showTrail ? 1 : 0)
+
   // The per-row Send button sits in the Status column when there is one, so it stays in view when the table scrolls sideways.
   const sendCol = Math.max(0, shown.findIndex((c) => c.key === field.rowStatus?.column))
   const waiting = visibleItems.filter(({ row }) => shown.some((c) => needsMe(c, row))).length
@@ -249,6 +298,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
     const v = r[c.key]
     const empty = v === undefined || v === null || v === ''
     if (!editable && !columnVisible(field, c, r, persona, rowRule)) return DASH
+    if (!editable && readAsOn(c, r)) return c.readAs!.text ? <span className={`${PILL} ${TONE_CLASS[c.readAs!.tone ?? 'neutral']}`} data-testid="cell-read-as">{c.readAs!.text}</span> : DASH
     // The row's status (FieldDefinition.rowStatus) as a coloured chip.
     if (field.rowStatus?.column === c.key && !empty) {
       return <span className={`${PILL} ${TONE_CLASS[field.rowStatus.tones?.[String(v)] ?? 'neutral']}`} data-testid="row-status">{String(v)}</span>
@@ -449,18 +499,46 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
           Your input is needed on {waiting} {waiting === 1 ? noun : `${noun}s`}: the highlighted cells.
         </div>
       )}
+      {bands && collapsedNames.some((n) => bands!.some((b) => b.g.label === n && !b.open)) && (
+        <div className="flex items-center justify-end gap-2 border-b border-[var(--color-border)] bg-slate-50 px-3 py-1 text-[11px] text-slate-600">
+          <span>Some column groups are collapsed.</span>
+          <button type="button" onClick={() => setCollapsedNames([])} className="font-semibold text-[var(--color-primary)] hover:underline">Expand all</button>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-xs border-collapse">
           <thead>
+            {bands && (
+              <tr data-testid="column-bands">
+                {!field.hideRowNumber && <th />}
+                {bands.map((b) => {
+                  const span = b.g.history ? 1 : b.cols.length
+                  if (!span) return null
+                  return (
+                    <th key={b.g.label || 'other'} colSpan={span} scope="colgroup" className="px-2.5 py-1 text-left text-[10.5px] font-semibold uppercase tracking-wide" style={{ ...BAND_TONE[b.g.tone ?? 'neutral'], ...(bandStart.has(b.cols[0]?.key ?? '') || (b.g.history && shown.length) ? { borderLeft: '2px solid #fff' } : {}) }} data-band={b.g.label}>
+                      <span className="flex items-center justify-between gap-2 whitespace-nowrap">
+                        <span>{b.g.label}</span>
+                        {b.g.label && (b.toFill > 0 ? (
+                          <span className="rounded-full bg-amber-200 px-1.5 py-px text-[10px] normal-case tracking-normal text-amber-900" title="Stays open: a cell here waits for you">{b.toFill} to fill</span>
+                        ) : (
+                          <button type="button" onClick={() => toggleBand(b.g.label)} aria-expanded={b.open} aria-label={`${b.open ? 'Collapse' : 'Expand'} ${b.g.label}`} className="rounded bg-white/70 px-1.5 py-px text-[10.5px] font-semibold normal-case tracking-normal hover:bg-white">{b.open ? 'Collapse' : 'Expand'}</button>
+                        ))}
+                      </span>
+                    </th>
+                  )
+                })}
+                {(canAddRows || canDeleteRows) && <th />}
+              </tr>
+            )}
             <tr className="bg-[var(--color-surface)] text-[var(--color-muted)] font-medium border-b border-[var(--color-border)]">
               {!field.hideRowNumber && <th className="px-2.5 py-2 text-center w-12">Sl</th>}
               {shown.map((c) => (
-                <th key={c.key} className={`px-3 py-2 text-left ${c.type === 'longText' ? 'min-w-[160px]' : 'min-w-[96px]'}`}>
+                <th key={c.key} className={`px-3 py-2 text-left ${c.type === 'longText' ? 'min-w-[160px]' : 'min-w-[96px]'}`} style={sepOf(c.key)}>
                   {labelOf(c)}
                   {bulkFor(c)}
                 </th>
               ))}
-              {showTrail && <th className="px-3 py-2 text-left min-w-[180px]">History</th>}
+              {showTrail && <th className={`px-3 py-2 text-left ${historyOpen ? 'min-w-[180px]' : 'w-16'}`} style={bands ? SEP : undefined}>History</th>}
               {(canAddRows || canDeleteRows) && <th className="w-8" aria-label="Remove row" />}
             </tr>
           </thead>
@@ -486,7 +564,7 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                     <tr key={i} className="hover:bg-slate-50/70 transition-colors align-top">
                       {!field.hideRowNumber && <td className="px-2.5 py-2 text-center font-mono font-medium text-slate-600">{r._sl || i + 1}</td>}
                       {shown.map((c, ci) => (
-                        <td key={c.key} className="px-3 py-2 text-slate-800" data-needs-you={needsMe(c, r) || undefined} data-needs-you-label={needsMe(c, r) ? `${noun.charAt(0).toUpperCase()}${noun.slice(1)} ${r.point_no ?? r._sl ?? i + 1} · ${labelOf(c, r)}` : undefined}>
+                        <td key={c.key} className="px-3 py-2 text-slate-800" style={sepOf(c.key)} data-needs-you={needsMe(c, r) || undefined} data-needs-you-label={needsMe(c, r) ? `${noun.charAt(0).toUpperCase()}${noun.slice(1)} ${r.point_no ?? r._sl ?? i + 1} · ${labelOf(c, r)}` : undefined}>
                           {/* Always the same wrapper (only its class changes): swapping it would re-create the input and lose the cursor while typing. */}
                           {/* Why the cell is asked (TableColumn.tags), e.g. "Beyond MRD" / "Timeline passed" over the reason. */}
                           {(c.tags ?? []).some((tg) => rowRule?.(tg.when, r)) && columnVisible(field, c, r, persona, rowRule) && (
@@ -542,8 +620,8 @@ export function ReviewTable({ field, value, onChange, disabled, currentPersona =
                         </td>
                       ))}
                       {showTrail && (
-                        <td className="px-3 py-2 align-top">
-                          {trailOf(r).length > 0 ? (
+                        <td className="px-3 py-2 align-top" style={bands ? SEP : undefined}>
+                          {!historyOpen ? <span className="text-slate-400">…</span> : trailOf(r).length > 0 ? (
                             // Latest change first, one line each (client, Dec 10: two lines); the rest and the changed cells behind "Show more".
                             <LatestFirst items={trailOf(r)} className="space-y-1 text-[11px] text-slate-600" testId="row-trail" hasDetail={(l) => typeof l !== 'string' && (!!l.changes?.length || !!l.text)} render={(l, _i, open) => (typeof l === 'string' ? l : <TrailEntry e={l} full={open} />)} />
                           ) : DASH}

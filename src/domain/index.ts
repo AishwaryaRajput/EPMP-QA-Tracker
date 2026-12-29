@@ -131,6 +131,12 @@ export interface TableColumn {
    */
   altLabel?: { when: ConditionNode; label: string; optionLabels?: Record<string, string> }
   /**
+   * Display only: on rows where `when` holds and the cell is not being filled, the cell reads `text` (blank = "—") in
+   * place of its value, which stays stored and in the history (e.g. a closure MSIL kept open reads "Closure rejected by
+   * MSIL", its old comment and date blanked).
+   */
+  readAs?: { when: ConditionNode; text?: string; tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'danger' }
+  /**
    * The words shown for this column's stored options (the stored values stay as they are), e.g. a closure decision whose
    * Accept / Reject shows as "Closed" / "Open". `altLabel.optionLabels` replaces them on the rows where its label applies.
    */
@@ -776,6 +782,13 @@ export interface FieldDefinition {
   addRowsBy?: PersonaId[]
   /** For a `table` field: rows are shown under a heading per value of this column (e.g. "Round 1", "Round 2"). */
   groupRowsBy?: string
+  /**
+   * For a table shown round by round (groupRowsBy): its columns in named groups, each with a band above its columns that
+   * the viewer can collapse (remembered per person). `first` for the first round, `later` for the rounds after it (absent
+   * = `first`). A collapsed group keeps its `summary` columns (absent = its first column shown) and its `pinned` ones; a
+   * group holding a cell the viewer must fill stays open. Columns in no group follow, in their own order.
+   */
+  columnGroups?: { first: ColumnGroup[]; later?: ColumnGroup[] }
   /**
    * For a point table worked in rounds (rowReview + point_no): a read-only summary above the rounds (client, Dec 10):
    * counts, quick filters, one line per point with what happened to it, and the recent activity. Changes nothing.
@@ -2167,4 +2180,17 @@ export interface MyDashboard {
   /** MSIL's page this one stands for (its original stays viewable). */
   basedOn?: string
   updatedAt: string
+}
+
+/** A named set of a table's columns (FieldDefinition.columnGroups), in the order shown. */
+export interface ColumnGroup {
+  label: string
+  keys: string[]
+  tone?: 'neutral' | 'vendor' | 'pic'
+  /** Kept while the group is collapsed (absent = its first column shown). */
+  summary?: string[]
+  /** Never hidden, also when collapsed (e.g. the point number and observation). */
+  pinned?: string[]
+  /** The History column (the row's trail) belongs to this group. */
+  history?: boolean
 }

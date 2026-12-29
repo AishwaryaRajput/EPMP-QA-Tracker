@@ -122,6 +122,8 @@ const column: Spec<TableColumn> = {
   shareCellWith: k({ t: 'column' }, 'Shown inside the cell of column'),
   group: tx('Header group', 'Adjacent columns with the same group share one header.'),
   altLabel: obj('altLabel', 'Other header on some rows'),
+  // Client, Dec 29 (Part inspection): set in the activity's config, not in the builder.
+  readAs: null,
   optionLabels: k({ t: 'map', value: { t: 'text' } }, 'Words shown for the options'),
   readLabels: k({ t: 'map', value: { t: 'text' } }, 'Words shown when read-only'),
   emptyText: tx('Shown while blank (read-only)'),
@@ -207,7 +209,8 @@ const field: Spec<FieldDefinition & { fetchedAttributeKey?: string }> = {
   compareWith: k({ t: 'field' }, 'Compare with the row of table'),
   compare: obj('compare', 'Pairs shown side by side'),
   pivotSummary: obj('pivotSummary', 'Summary table settings'),
-  addOwed: null
+  addOwed: null,
+  columnGroups: null
 }
 
 const rowReview: Spec<RowReview> = {
