@@ -1696,6 +1696,46 @@ html,body{overflow-x:clip}
 .x-go{margin:8px 0 0;font-size:12.5px;text-align:right}
 .x-go a{color:var(--brand);font-weight:600;text-decoration:none}
 .x-go a:hover{text-decoration:underline}
+/* ===== Client, Dec 29 (2): numbers that add up, done bar, delay / NG counts, readable at 100% ===== */
+.c-t h3{font-size:16px}
+.c-t p{font-size:13px}
+.c-tabs button,.c-tabs.one span{font-size:13px}
+.gv-l li{font-size:13.5px;gap:10px}
+.gv-l b{font-size:14px}
+.gv-h b{font-size:22px}
+.gv-h small{font-size:11.5px;max-width:88px}
+.gv{grid-template-columns:132px 1fr}
+.gp{font-size:13px}.gp b{font-size:14px}
+.mk-l{font-size:13.5px}.mk-v{font-size:19px}
+.nl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.nl li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0;border-bottom:1px solid #F0F2F5;font-size:13.5px;color:var(--body)}
+.nl li:last-child{border-bottom:0}
+.nl li b{font-size:16px;font-weight:700;color:var(--heading);font-variant-numeric:tabular-nums}
+.nl li.nl-top{font-weight:600;color:var(--heading)}
+.nl li.nl-top b{font-size:20px;color:var(--brand)}
+.nl li.k-ok b{color:#1A7F52}.nl li.k-bad b{color:#C2363D}.nl li.k-tbc b{color:#B26A00}
+.sg-w{display:flex;flex-direction:column;gap:8px}
+.sg-bar{display:flex;flex-direction:column;gap:5px}
+.sg-t{display:flex;justify-content:space-between;font-size:13px;color:var(--body)}
+.sg-t b{font-size:15px;color:var(--heading)}
+.sg-t span:last-child{font-weight:700;color:var(--heading)}
+.sg-track{height:8px;border-radius:999px;background:#F1E4C8;overflow:hidden}
+.sg-track i{display:block;height:100%;background:#22A06B;border-radius:999px}
+.sg-row{display:flex;flex-wrap:wrap;gap:6px}
+.sg{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;border-radius:7px;padding:3px 8px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.sg b{font-size:13.5px}
+.sg-late{color:#9A5B00;background:#FFF4E0}
+.sg-ng{color:#C2363D;background:#FDECEC}
+.sg-0{color:#475467;background:#F2F4F7}
+.sg-na{color:#667085;background:transparent;border:1px dashed #D0D5DD;font-weight:500}
+.x-sg{padding:12px 18px 0}
+.gv-l span{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
+.gv-l li{align-items:start}.gv-l i{margin-top:4px}
+.sg{white-space:normal;line-height:1.3}
+.fl,.c-t p .fl{font-size:12.5px}
+.gv-h small{font-size:12px}
+.c-tr,.x-tag{font-size:12px}
+.t-h p{font-size:13px}
 </style>
 </head>
 <body style="margin:0">
@@ -3064,7 +3104,7 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
   function tilesHtml(p, tab, keep, F, cap) {
     const list = tab.tiles.map((t) => ({ t, v: val(tab, t[0], keep, F) }))
     const shown = cap ? list.slice(0, cap) : list
-    return `<ul class="mk">` + shown.map((x) => `<li class="mk-i k-${tone(x.t[2])}"><span class="mk-l">${esc(x.t[1])}</span><b class="mk-v">${fmt(x.v)}</b></li>`).join('') +
+    return `<ul class="mk">` + shown.map((x) => `<li class="mk-i k-${tone(x.t[2])}"><span class="mk-l" title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><b class="mk-v">${fmt(x.v)}</b></li>`).join('') +
       (cap && list.length > cap ? `<li class="mk-more">+${list.length - cap} more in Expand</li>` : '') + `</ul>`
   }
   function chartSpec(p, tab, keep, F) {
@@ -3074,15 +3114,32 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     const tot = nums.find((x) => totalTile(x.t))
     let parts = nums.filter((x) => !totalTile(x.t))
     if (!parts.length) parts = nums
-    return { parts, tot, pcts, colors: colorsFor(parts) }
+    let centre = tot
+    // Client, Dec 29: a pie only where its slices are one split of the centre number. A slice that is the sum of the
+    // others is their sub-total (DMU: Applicable 54 = Completed 36 + Pending 18): it becomes the centre.
+    const sum = (xs) => Math.round(xs.reduce((a, x) => a + x.v, 0) * 100) / 100
+    if (parts.length >= 3) {
+      const sub = parts.find((x) => x.v > 0 && Math.abs(x.v - (sum(parts) - x.v)) < 0.01)
+      if (sub) { parts = parts.filter((x) => x !== sub); centre = sub }
+    }
+    const adds = parts.length >= 2 && parts.length <= 5 && (!centre || Math.abs(sum(parts) - centre.v) < 0.01)
+    return { parts, tot: centre, pcts, colors: colorsFor(parts), pie: adds }
+  }
+  function listHtml(spec) {
+    const same = (x) => spec.tot && lab(x.t[1]).toLowerCase() === lab(spec.tot.t[1]).toLowerCase() && x.v === spec.tot.v
+    const rows = [...(spec.tot ? [spec.tot] : []), ...spec.parts.filter((x) => !same(x))]
+    return `<ul class="nl">` + rows.map((x, i) => `<li class="${i === 0 && spec.tot ? 'nl-top ' : ''}k-${tone(x.t[2])}"><span title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><b>${fmt(x.v)}</b></li>`).join('') +
+      spec.pcts.map((x) => `<li class="k-tot"><span title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><b>${fmt(x.v)}</b></li>`).join('') + `</ul>`
   }
   function graphHtml(id, spec, small) {
-    const centre = spec.tot ? `<b>${fmt(spec.tot.v)}</b><small>${esc(spec.tot.t[1])}</small>` : spec.pcts[0] ? `<b>${fmt(spec.pcts[0].v)}</b><small>${esc(spec.pcts[0].t[1])}</small>` : ''
-    const legend = spec.parts.map((x, i) => `<li><i style="background:${spec.colors[i]}"></i><span>${esc(x.t[1])}</span><b>${fmt(x.v)}</b></li>`).join('')
-    const chips = spec.pcts.slice(spec.tot ? 0 : 1).map((x) => `<span class="gp"><small>${esc(x.t[1])}</small><b>${fmt(x.v)}</b></span>`).join('')
+    if (!spec.pie) return listHtml(spec)
+    const centre = spec.tot ? `<b>${fmt(spec.tot.v)}</b><small>${esc(lab(spec.tot.t[1]))}</small>` : spec.pcts[0] ? `<b>${fmt(spec.pcts[0].v)}</b><small>${esc(lab(spec.pcts[0].t[1]))}</small>` : ''
+    const legend = spec.parts.map((x, i) => `<li><i style="background:${spec.colors[i]}"></i><span title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><b>${fmt(x.v)}</b></li>`).join('')
+    const chips = spec.pcts.slice(spec.tot ? 0 : 1).map((x) => `<span class="gp"><small title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</small><b>${fmt(x.v)}</b></span>`).join('')
     return `<div class="gv${small ? ' sm' : ''}"><div class="gv-c"><canvas id="${id}" width="128" height="128"></canvas><div class="gv-h">${centre}</div></div><ul class="gv-l">${legend}</ul></div>` + (chips ? `<div class="gv-p">${chips}</div>` : '')
   }
   function drawChart(id, spec) {
+    if (!spec.pie) return
     const el = document.getElementById(id); if (!el || typeof Chart === 'undefined') return
     const data = spec.parts.map((x) => x.v), any = data.some((v) => v > 0)
     const sig = JSON.stringify(data), anim = drawn.get(id) !== sig; drawn.set(id, sig)
@@ -3094,18 +3151,45 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     }))
   }
   // the card's headline: share done (the first green tile of the first tab against its total) and what needs attention
+  // Client, Dec 29: short labels (the full one on hover)
+  function lab(l) {
+    let x = String(l).replace(/^total\s+(number\s+of|no\.?\s+of)\s+/i, '').replace(/^(total|number of|no\.? of|count of)\s+/i, '')
+    x = x.replace(/\s+count$/i, '').replace(/\bavbl\b/gi, 'available').replace(/\bdelayed beyond mrd\b/gi, 'beyond MRD').replace(/\bdelay cases\b/gi, 'delayed')
+      .replace(/^part corrections\b/i, 'Corrections').replace(/\s+/g, ' ').trim()
+    return x
+  }
+  const DONE = /(complet|done|approv|available|received|confirm|closed|submitted|ok\b|implemented|prepared|sent)/i
+  const PEND = /(pending|not done|not available|awaited|not initiated|not received|open\b)/i
+  const LATE = /(delay|beyond mrd|late\b|overdue|after .*trial end)/i
+  const NG = /(\bng\b|reject|concern|disagree)/i
   function headline(p, keep, F) {
+    // done bar: an applicable (or total) count that splits exactly into a done and a pending count, on any tab
+    let prog = null
+    for (const t of p.tabs) {
+      const xs = t.tiles.map((x) => ({ t: x, v: val(t, x[0], keep, F) })).filter((x) => isNum(x.v))
+      const ds = xs.filter((x) => DONE.test(x.t[1]) && !PEND.test(x.t[1]) && !NG.test(x.t[1]) && !/^not\b|camera/i.test(x.t[1])), ps = xs.filter((x) => PEND.test(x.t[1]))
+      const wholes = [...xs.filter((x) => /applicable/i.test(x.t[1]) && !/not applicable/i.test(x.t[1])), ...xs.filter((x) => totalTile(x.t))]
+      for (const w of wholes) { if (w.v <= 0) continue
+        for (const d of ds) for (const pe of ps) if (Math.abs(d.v + pe.v - w.v) < 0.01) { prog = { of: w.v, ofL: lab(w.t[1]), done: d.v, doneL: lab(d.t[1]), pend: pe.v, pendL: lab(pe.t[1]) }; break }
+        if (prog) break }
+      if (prog) break
+    }
+    // delay and NG counts, from the activity's own KPIs (each label once)
+    const seen = new Set(), late = [], ng = []
+    for (const t of p.tabs) for (const x of t.tiles) {
+      const l = x[1], k = l.toLowerCase(); if (seen.has(k)) continue
+      const v = val(t, x[0], keep, F); if (!isNum(v)) continue
+      if (LATE.test(l) && !/on time|before/i.test(l)) { seen.add(k); late.push({ l, v }) }
+      else if (NG.test(l) && !/retest|ok\b|agreed|approved/i.test(l)) { seen.add(k); ng.push({ l, v }) }
+    }
     const t0 = p.tabs[0], totT = t0.tiles.find(totalTile)
     const tot = totT ? val(t0, totT[0], keep, F) : null
-    const okT = t0.tiles.find((t) => t[2] === 'ok')
-    const badT = t0.tiles.find((t) => t[2] === 'bad')
-    const ok = okT ? val(t0, okT[0], keep, F) : null, bad = badT ? val(t0, badT[0], keep, F) : null
-    const pct = isNum(tot) && tot > 0 && isNum(ok) ? Math.round((ok / tot) * 100) : null
-    return { tot, totT, pct, okT, bad, badT }
+    const bad = late.reduce((a, x) => a + x.v, 0) + ng.reduce((a, x) => a + x.v, 0)
+    return { tot, totT, prog, late: late.slice(0, 2), ng: ng.slice(0, 2), bad }
   }
   function headHtml(p, h, open, key) {
-    const meta = h.tot != null ? `${fmt(h.tot)} ${esc(h.totT[1].replace(/^total\s*(number of|no\.? of)?\s*/i, '').toLowerCase() || 'parts')}` : ''
-    const flag = isNum(h.bad) && h.bad > 0 ? `<span class="fl bad" title="${esc(h.badT[1])}">${fmt(h.bad)} ${esc(short(h.badT[1]))}</span>` : `<span class="fl ok">On track</span>`
+    const meta = h.tot != null ? `${fmt(h.tot)} ${esc(lab(h.totT[1]).toLowerCase() || 'parts')}` : ''
+    const flag = ''
     const pinned = V.pins.includes(p.f)
     const pinB = `<button type="button" class="c-x c-pin${pinned ? ' on' : ''}" data-pin="${esc(p.f)}" aria-pressed="${pinned}" aria-label="${pinned ? 'Unpin' : 'Pin'} ${esc(p.n)}" title="${pinned ? 'Unpin' : 'Pin to the top'}">${svg('pin', pinned)}${open ? `<span>${pinned ? 'Pinned' : 'Pin'}</span>` : ''}</button>`
     const xB = open
@@ -3121,6 +3205,13 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     return `<div class="c-tabs" role="tablist">${p.tabs.map((t, i) => `<button type="button" role="tab" class="${i === ti ? 'on' : ''}" aria-selected="${i === ti}" data-tab="${esc(p.f)}" data-i="${i}">${esc(t.l)}</button>`).join('')}</div>`
   }
 
+  function signalHtml(h) {
+    const bar = h.prog ? (() => { const pct = Math.round((h.prog.done / h.prog.of) * 100); return `<div class="sg-bar" title="${esc(h.prog.doneL)} ${h.prog.done} · ${esc(h.prog.pendL)} ${h.prog.pend} · of ${h.prog.of} ${esc(h.prog.ofL)}"><div class="sg-t"><span><b>${fmt(h.prog.done)}</b> of ${fmt(h.prog.of)} · ${esc(h.prog.doneL)}</span><span>${pct}%</span></div><div class="sg-track" role="img" aria-label="${pct}% ${esc(h.prog.doneL)}"><i style="width:${pct}%"></i></div></div>` })() : ''
+    const chip = (kind, list, none) => list.length
+      ? list.map((x) => `<span class="sg ${x.v > 0 ? 'sg-' + kind : 'sg-0'}" title="${esc(x.l)}">${kind === 'late' ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'}<b>${fmt(x.v)}</b> ${esc(lab(x.l))}</span>`).join('')
+      : `<span class="sg sg-na" title="${none}">${kind === 'late' ? 'Delay' : 'NG'}: n/a</span>`
+    return `<div class="sg-w">${bar}<div class="sg-row">${chip('late', h.late, 'This activity has no delay count')}${chip('ng', h.ng, 'This activity has no NG count')}</div></div>`
+  }
   const sid = (f) => 'c-' + f.replace(/[^a-z0-9]/gi, '_')
   function card(p, F, pre) {
     pre = pre || 't'
@@ -3135,8 +3226,8 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
       const id = `${idx}-g`, spec = chartSpec(p, tab, keep, F)
       const body = V.mode === 'graph' ? graphHtml(id, spec) : tilesHtml(p, tab, keep, F, 6)
       const most = Math.max(...p.tabs.map((t) => t.tiles.length))
-      const hgt = V.mode === 'graph' ? Math.max(136, most * 22 + 34) : Math.ceil(Math.min(most, 7) / 2) * 44 + 24
-      return { html: `<article class="c" data-card="${esc(key)}">${headHtml(p, h, false, key)}${tabsHtml(p, ti)}<div class="c-b" style="min-height:${hgt}px">${body}</div></article>`, draw: V.mode === 'graph' ? [[id, spec]] : [] }
+      const hgt = V.mode === 'graph' ? Math.max(150, most * 27 + 30) : Math.ceil(Math.min(most, 7) / 2) * 48 + 24
+      return { html: `<article class="c" data-card="${esc(key)}">${headHtml(p, h, false, key)}${signalHtml(h)}${tabsHtml(p, ti)}<div class="c-b" style="min-height:${hgt}px">${body}</div></article>`, draw: V.mode === 'graph' ? [[id, spec]] : [] }
     }
     const draw = []
     const groups = p.tabs.map((t, i) => {
@@ -3151,7 +3242,7 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     const src = base + (base.includes('?') ? '&' : '?') + 'only=table'
     const fh = TH[p.f] || 520
     return {
-      html: `<article class="c open" data-card="${esc(key)}">${headHtml(p, h, true, key)}<div class="x">${groups}</div>` +
+      html: `<article class="c open" data-card="${esc(key)}">${headHtml(p, h, true, key)}<div class="x-sg">${signalHtml(h)}</div><div class="x">${groups}</div>` +
         `<div class="x-m"><iframe class="x-fr" data-f="${esc(p.f)}" src="${esc(src)}" title="Part-wise table: ${esc(p.n)}" loading="lazy" style="height:${fh}px"></iframe>` +
         `<p class="x-go"><a href="${esc(base)}">Open the full ${esc(p.n)} dashboard ›</a></p></div></article>`,
       draw
@@ -3171,11 +3262,11 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     const draws = []
     let idx = 0
     // Client, Dec 29: why the model is red / amber, worst first — the activities to focus on come before everything else
-    const scored = P.map((p) => { const h = headline(p, keepOf(p, F), F); const share = isNum(h.bad) && h.bad > 0 ? (isNum(h.tot) && h.tot > 0 ? h.bad / h.tot : 0.0001) : 0; return { p, h, share } }).filter((x) => x.share > 0).sort((a, b) => b.share - a.share)
+    const scored = P.map((p) => { const h = headline(p, keepOf(p, F), F); const share = h.bad > 0 ? (isNum(h.tot) && h.tot > 0 ? h.bad / h.tot : 0.0001) : 0; return { p, h, share } }).filter((x) => x.share > 0).sort((a, b) => b.share - a.share)
     const showAtt = scored.length && (V.st === 'bad' || V.st === 'tbc' || !V.st)
     if (showAtt) {
       const lst = V.allAtt ? scored : scored.slice(0, 4)
-      const why = V.st === 'bad' ? `Why ${esc(md)} is red (at risk)` : V.st === 'tbc' ? `Why ${esc(md)} is amber (delayed)` : 'Activities with something past plan or pending'
+      const why = V.st === 'bad' ? `Why ${esc(md)} is red (at risk)` : V.st === 'tbc' ? `Why ${esc(md)} is amber (delayed)` : 'Activities with delays or NG'
       html += `<section class="card ms-att" aria-labelledby="ms-att-h"><div class="t-h"><div><h2 id="ms-att-h"><span class="att-i" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span>Needs attention</h2><p>${why} · worst first</p></div>` +
         `<div class="t-s"><span class="fl bad">${scored.length} activit${scored.length === 1 ? 'y' : 'ies'}</span></div></div>` +
         `<div class="ms-grid">${lst.map(({ p }) => { const c = card(p, F, 'a'); draws.push(...c.draw); return c.html }).join('')}</div>` +
@@ -3190,7 +3281,7 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
       const shown = more ? list : list.slice(0, TOP)
       const cards = shown.map((p) => { const c = card(p, F); draws.push(...c.draw); return c.html }).join('')
       const rest = list.length - TOP
-      const att = list.filter((p) => { const h = headline(p, keepOf(p, F), F); return isNum(h.bad) && h.bad > 0 }).length
+      const att = list.filter((p) => { const h = headline(p, keepOf(p, F), F); return h.bad > 0 }).length
       html += `<section class="card ms-trial ${TCLS[k]}" id="ms-${k.replace(/\W/g, '')}"><div class="t-h"><div><h2>${esc(l)}</h2><p>${list.length} activit${list.length === 1 ? 'y' : 'ies'}${rest > 0 ? (more ? ' · all shown' : ` · top ${TOP} shown`) : ''}</p></div>` +
         `<div class="t-s"><span class="fl ok">${list.length - att} on track</span>${att ? `<span class="fl bad">${att} need attention</span>` : ''}</div></div>` +
         `<div class="ms-grid">${cards}</div>` +
