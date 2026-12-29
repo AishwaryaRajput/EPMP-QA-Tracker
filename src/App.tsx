@@ -8,6 +8,7 @@ const page = <K extends string>(load: () => Promise<Record<K, React.ComponentTyp
 const ActivityUpdatePage = page(() => import('./features/activityupdate/ActivityUpdatePage'), 'ActivityUpdatePage')
 const ActivitiesPage = page(() => import('./features/activities/ActivitiesPage'), 'ActivitiesPage')
 const BuilderWizard = page(() => import('./features/builder/BuilderWizard'), 'BuilderWizard')
+const StudioPage = page(() => import('./features/studio/StudioPage'), 'StudioPage')
 const ModelsPage = page(() => import('./features/models/ModelsPage'), 'ModelsPage')
 const SectionTemplatePage = page(() => import('./features/templates/SectionTemplatePage'), 'SectionTemplatePage')
 const SettingsPage = page(() => import('./features/settings/SettingsPage'), 'SettingsPage')
@@ -69,6 +70,9 @@ export default function App() {
           <Route path="activities/:id" element={<WorkspacePage />} />
           <Route path="builder" element={<Navigate to="/governance?tab=builder" replace />} />
           <Route path="builder/:id" element={<BuilderWizard />} />
+          <Route path="studio" element={<StudioPage />} />
+          <Route path="studio/a/:id" element={<StudioPage />} />
+          <Route path="studio/d/:draftId" element={<StudioPage />} />
           <Route path="dashboards" element={<DashboardsPage />} />
           <Route path="models" element={<ModelsPage />} />
           <Route path="template" element={<SectionTemplatePage />} />

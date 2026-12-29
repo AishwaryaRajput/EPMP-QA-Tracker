@@ -32,6 +32,8 @@ const DIM_LABEL: Record<Dim, string> = { model: 'Model', trial: 'Trial', vendor:
 
 type Ctx = {
   mine: MineKey | null; bucket: WorkBucket | null; stage: 'under' | 'developed' | 'past' | undefined
+  /** The part has at least one NG / rework activity (among those shown): it is an NG part; otherwise an OK part. */
+  partNg: boolean
   /** Returned to the vendor (by the PIC or SIC) / to the PIC by the SIC or DPM; a vendor delay reason waits for review. */
   toVendor: boolean; toPic: boolean; delayReview: boolean
   /** Ever sent back by the SIC / the DPM (whole form or a point): the Approval workflow tiles. */
@@ -62,6 +64,8 @@ const scopeTiles = (group: string, stage: 'under' | 'developed', color: string, 
 ]
 const STATIC_TILES: TileDef[] = [
   { id: 'all', group: 'Scope', title: 'All activities', color: '#2153f5', icon: 'list', detail: 'none', test: () => true },
+  // OK parts: no activity of the part is NG / rework (shown just above the NG parts, so the two read side by side).
+  { id: 'okparts', group: 'Scope', title: 'OK parts', color: WORK_BUCKET_COLORS.Completed, icon: 'check-circle', counts: 'parts', test: (_i, c) => !c.partNg },
   { id: 'ngparts', group: 'Scope', title: 'NG parts', color: WORK_BUCKET_COLORS.NG, icon: 'close-circle', counts: 'parts', test: (_i, c) => c.bucket === 'NG' },
   ...scopeTiles(UNDER, 'under', '#2153f5', true),
   ...scopeTiles(DEV, 'developed', '#10b981', false),
@@ -161,15 +165,18 @@ export function MyScreen({ instances, parts, onOpen, filters = [], trials, delay
   // Open panels kept in the browser: only those of tiles this role sees (a tile hidden from the vendor stays closed).
   const panels = useMemo(() => saved.filter((p) => TILES.some((t) => t.id === p.tile)), [saved, TILES])
   // Status bucket, "who acts next" and the model's development stage per item, once.
-  const tagged = useMemo(() => instances.map((i) => {
+  const tagged = useMemo(() => {
+    const ngNos = new Set(instances.filter((i) => workBucket(i) === 'NG').map((i) => i.part.partNo))
+    return instances.map((i) => {
     const pend = pendencyOf(i, { picAssignments, releases: partReleases, acks: partAcks, today: DEMO_TODAY })
     return { i, ctx: {
-      mine: mineBucket(pend, i.status), bucket: workBucket(i), stage: stageOf.get(i.part.model),
+      mine: mineBucket(pend, i.status), bucket: workBucket(i), stage: stageOf.get(i.part.model), partNg: ngNos.has(i.part.partNo),
       toVendor: isReturnedToVendor(i), toPic: isReturnedToPicBySic(i), backSIC: sentBackBy(i, 'SIC'), backDPM: sentBackBy(i, 'DPM'), delayReview: !!delayKeys?.has(`${i.row.id}|${i.part.partNo}`),
       relOD: !!slaOf.get(i.part.partNo)?.releaseOverdue, ackOD: !!slaOf.get(i.part.partNo)?.ackOverdue,
       planPend: !!slaOf.get(i.part.partNo)?.planPending, planExc: !!slaOf.get(i.part.partNo)?.planExceeded,
     } }
-  }), [instances, picAssignments, partReleases, partAcks, stageOf, delayKeys, slaOf])
+    })
+  }, [instances, picAssignments, partReleases, partAcks, stageOf, delayKeys, slaOf])
   const itemsOf = (tileId: string) => {
     const t = TILES.find((x) => x.id === tileId)
     return t ? tagged.filter((x) => t.test(x.i, x.ctx)).map((x) => x.i) : []

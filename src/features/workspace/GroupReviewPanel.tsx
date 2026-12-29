@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { ActivityDefinition, ActivityEntry, FieldDefinition, GroupCycle, GroupReview, PartRecord } from '../../domain'
+import { FormPreviewContext } from './formPreview'
 import { fmtDate } from '../scope'
 import { useQAStore } from '../../store/qaStore'
 import { Button } from '../../components'
@@ -61,7 +62,11 @@ function CycleView({ c, activity }: { c: GroupCycle; activity: ActivityDefinitio
 
 /** Generic Accept / Reject loop for one field group (C6). Everything it shows comes from the GroupReview config. */
 export function GroupReviewPanel({ g, activity, entry, templateRowId, partNo, persona, localValues, conditionalState, saveValues, part, extra }: Props) {
-  const { submitGroup, decideGroup } = useQAStore()
+  const store = useQAStore()
+  // The Activity Builder's preview of the form: nothing is sent or decided.
+  const preview = useContext(FormPreviewContext)
+  const submitGroup: typeof store.submitGroup = preview ? () => {} : store.submitGroup
+  const decideGroup: typeof store.decideGroup = preview ? () => undefined : store.decideGroup
   const [comment, setComment] = useState('')
   const [err, setErr] = useState('')
   const st = entry?.groupReviews?.[g.id]

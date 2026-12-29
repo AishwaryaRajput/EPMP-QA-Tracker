@@ -387,6 +387,7 @@ const activity: Spec<ActivityDefinition> = {
   fields: { label: 'Fields', kind: { t: 'objs', schema: 'field' }, elsewhere: 'Fields step' },
   timelineTemplate: { label: 'Timeline template', kind: { t: 'json' }, elsewhere: 'Timeline step' },
   testScenarios: { label: 'Saved test cases', kind: { t: 'json' }, elsewhere: 'Live preview' },
+  studio: { label: 'Studio dashboard, versions and notes', kind: { t: 'json' }, elsewhere: 'Activity Configuration Studio' },
   id: null, published: null, retired: null, inactive: null, draftId: null, archetypeId: null, wbsObjectId: null, defaultMilestoneId: null, mergeNotes: null,
   // Retired from the Builder (Dec 21): NG is decided point by point now; kept in the type for old saved data.
   trackNgRounds: null
@@ -394,7 +395,8 @@ const activity: Spec<ActivityDefinition> = {
 const flow: Spec<ApprovalFlow> = { steps: objs('approvalStep', 'Steps', undefined, true) }
 const approvalStep: Spec<ApprovalStep> = {
   stepIndex: n('Step number', undefined, true), role: k({ t: 'role' }, 'Actor', undefined, true), label: tx('Step label', undefined, true),
-  allowedOutcomes: k({ t: 'multi', options: ['Submit', 'Approve', 'Edit', 'Send back'] }, 'Allowed outcomes', undefined, true), skipWhen: cond('Skipped when')
+  allowedOutcomes: k({ t: 'multi', options: ['Submit', 'Approve', 'Edit', 'Send back'] }, 'Allowed outcomes', undefined, true), skipWhen: cond('Skipped when'),
+  tatDays: n('Turnaround time (working days)'), note: tx('What happens at this step')
 }
 const sendBackWhen: Spec<NonNullable<ActivityDefinition['sendBackWhen']>> = { when: cond('When', undefined, true), comment: tx('Comment', undefined, true) }
 const headline: Spec<NonNullable<ActivityDefinition['headline']>> = { field: k({ t: 'field' }, 'Status field', undefined, true), label: tx('Put before it'), bad: k({ t: 'texts' }, 'Red values'), good: k({ t: 'texts' }, 'Green values'), detailField: k({ t: 'field' }, 'Detail after a red status') }

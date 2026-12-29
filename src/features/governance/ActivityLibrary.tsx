@@ -51,6 +51,7 @@ export function ActivityLibrary() {
           ))}
         </div>
         <span className="text-[11.5px] text-[var(--color-muted)]">{library.length} activit{library.length === 1 ? 'y' : 'ies'}</span>
+        <Button size="sm" className="ml-auto" onClick={() => navigate('/studio')}>Open Activity Configuration Studio</Button>
       </div>
       <Card flush className="!overflow-visible">
         <div className="table-scroll cta-pin">
@@ -126,6 +127,7 @@ export function ActivityLibrary() {
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <Button variant="ghost" size="sm" onClick={() => navigate(`/builder/${act.id}?back=library`)}>Edit</Button>
+                        <Button variant="ghost" size="sm" onClick={() => navigate(`/studio/a/${encodeURIComponent(act.id)}`)} title="Edit in the Activity Configuration Studio">Studio</Button>
                         {seed && JSON.stringify(seed.fields) !== JSON.stringify(act.fields) && (
                           <Button variant="secondary" size="sm" onClick={() => {
                             if (window.confirm(`Restore “${act.name}” to its shipped fields? Your edits to this activity’s fields are replaced.`)) restoreActivityDefault(act.id)

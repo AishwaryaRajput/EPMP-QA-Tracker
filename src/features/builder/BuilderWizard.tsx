@@ -15,7 +15,7 @@ import { useParams, useNavigate, Navigate, useSearchParams } from 'react-router-
 import { useQAStore } from '../../store/qaStore'
 import type { BuilderDraft } from '../../domain'
 import { Button } from '../../components'
-import { LivePreviewPanel } from '../../components/LivePreviewPanel'
+import { BuilderPreview, ResizeGrip, usePreviewMode, type PreviewMode } from './BuilderPreview'
 import { BasicsStep } from './steps/BasicsStep'
 import { FieldsStep } from './steps/FieldsStep'
 import { FlowStep } from './steps/FlowStep'
@@ -52,13 +52,29 @@ function emptyDraft(id: string, sourceId: string | null): BuilderDraft {
   }
 }
 
+/** The preview at full size, over the Builder. */
+function ExpandedPreview({ draft, onMode }: { draft: BuilderDraft; onMode: (m: PreviewMode) => void }) {
+  useEffect(() => {
+    // Esc closes the full size view, unless a dialog of the form is open (it closes first).
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) onMode('side') }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [onMode])
+  return (
+    <div className="fixed inset-0 z-[60] flex bg-black/40 p-4 max-sm:p-0" data-preview-overlay>
+      <div className="mx-auto flex h-full w-full max-w-[1400px] min-h-0 flex-col">
+        <BuilderPreview draft={draft} mode="expanded" onMode={onMode} />
+      </div>
+    </div>
+  )
+}
+
 export function BuilderWizard() {
   const { id: routeId } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { activities, drafts, saveDraft, publishDraft } = useQAStore()
-  // Live preview open / collapsed: remembered on this browser across activities.
-  const [previewOpen, setPreviewOpen] = useState(() => { try { return localStorage.getItem('builder-preview') !== 'closed' } catch { return true } })
-  const setPreview = (open: boolean) => { setPreviewOpen(open); try { localStorage.setItem('builder-preview', open ? 'open' : 'closed') } catch { /* storage blocked */ } }
+  // Live preview: a thin strip, a side panel (resizable) or full size; remembered on this browser across activities.
+  const [previewMode, setPreviewMode, previewWidth, setPreviewWidth] = usePreviewMode()
   // Opened from an archetype's WBS row ("Build activity") → go back to that archetype; otherwise the Builder list.
   const [params] = useSearchParams()
   const fromArc = params.get('from')
@@ -240,19 +256,23 @@ export function BuilderWizard() {
           </div>
         </div>
 
-        {/* Live preview panel: collapsible to a thin strip (remembered), giving the step the width. */}
-        {previewOpen ? (
-          <div className="w-72 flex-shrink-0 h-full min-h-0 sticky top-0">
-            <LivePreviewPanel draft={draft} onCollapse={() => setPreview(false)} />
+        {/* Live preview: the real form beside the steps (drag its edge to resize), folded to a thin strip, or full size. */}
+        {previewMode === 'side' ? (
+          <div className="flex h-full min-h-0 flex-shrink-0 sticky top-0" style={{ width: previewWidth }}>
+            <ResizeGrip width={previewWidth} onWidth={setPreviewWidth} />
+            <div className="min-w-0 flex-1"><BuilderPreview draft={draft} mode="side" onMode={setPreviewMode} /></div>
           </div>
         ) : (
-          <button type="button" onClick={() => setPreview(true)} aria-label="Show live preview" title="Show live preview" data-preview-expand
+          <button type="button" onClick={() => setPreviewMode('side')} aria-label="Show live preview" title="Show live preview" data-preview-expand
             className="epmp-card flex w-9 flex-shrink-0 flex-col items-center gap-2 self-stretch py-3 text-[var(--color-muted)] hover:text-[var(--color-accent)]">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 18l-6-6 6-6M19 18l-6-6 6-6" /></svg>
             <span className="text-[10.5px] font-semibold uppercase tracking-wide [writing-mode:vertical-rl] rotate-180">Live preview</span>
           </button>
         )}
       </div>
+
+      {/* Full size: the preview over the Builder (Esc or "Close full size" returns to the side panel). */}
+      {previewMode === 'expanded' && <ExpandedPreview draft={draft} onMode={setPreviewMode} />}
 
       {/* Bottom navigation */}
       <div className="flex items-center justify-between pt-4 mt-4 border-t border-[var(--color-border)] flex-shrink-0">

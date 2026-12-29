@@ -128,7 +128,7 @@ qa-activity-tracker/
 │   │   │   │   ├── FieldsStep.tsx
 │   │   │   │   ├── FlowStep.tsx
 │   │   │   │   └── ReviewStep.tsx
-│   │   │   └── LivePreviewPanel.tsx  # Right-side real-time preview
+│   │   │   └── BuilderPreview.tsx    # Live preview: the real form on a sample part (strip / side / full size)
 │   │   ├── listColumns.ts          # Admin-ticked field columns for the part lists
 │   │   ├── workspace/
 │   │   │   ├── WorkspacePage.tsx    # Part list table with filters

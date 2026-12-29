@@ -924,6 +924,29 @@ export interface ApprovalStep {
    * SIC only when the PIC closed it "OK As It Is"; all PPVTs OK is closed by the PIC alone).
    */
   skipWhen?: ConditionNode
+  /** Studio: turnaround time of this step, in working days (shown on the workflow; absent = not set). */
+  tatDays?: number
+  /** Studio: what happens at this step, in the Admin's words. */
+  note?: string
+}
+
+/** Studio: a published version of an activity's configuration, kept so an Admin can compare and go back to it. */
+export interface ActivityVersion {
+  version: number
+  at: string
+  by: string
+  note: string
+  /** JSON of the activity's configuration at that version (without the version history itself). */
+  snapshot: string
+}
+
+/** Studio: what the Activity Configuration Studio keeps on an activity besides its definition. */
+export interface StudioMeta {
+  /** The dashboard the Admin laid out in the Studio; applied to the activity's dashboard when it is published. */
+  dashboard?: Widget[]
+  versions?: ActivityVersion[]
+  /** Free-text notes by the Admin on the activity's logic (statement id → note). */
+  notes?: Record<string, string>
 }
 
 export interface ApprovalFlow {
@@ -1162,6 +1185,8 @@ export interface ActivityDefinition {
   inactive?: boolean
   /** ID of the draft copy in the builder store while editing */
   draftId?: string
+  /** Activity Configuration Studio: dashboard layout, version history, notes. Ignored by the work screens. */
+  studio?: StudioMeta
   /**
    * Set by a new version (store/configMerge): the Admin's changes the new version replaced because it changed the same
    * setting, with when. Shown in the Activity Library.

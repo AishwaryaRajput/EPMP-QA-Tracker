@@ -116,6 +116,7 @@ import type { FillColumn, FillRow } from '../excel/fillSheet'
 import { downloadBlob } from '../excel/xlsxIO'
 import { excelFillable } from '../excel/cellValues'
 import { delayStateOf, isResubmission, needsVendorReason, vendorHoldsDelay } from '../delay/delay'
+import { FormPreviewContext, PREVIEW_WRITES, type FormPreview } from './formPreview'
 
 interface PartDetailDrawerProps {
   activity: ActivityDefinition
@@ -125,6 +126,11 @@ interface PartDetailDrawerProps {
   onClose: () => void
   /** Render only this tab's content (no frame, header or footer), e.g. inside the Activity Update drawer. */
   embedTab?: string
+  /**
+   * The Activity Builder's preview: the real form on a sample part, as a persona, inside its container (no overlay);
+   * nothing is saved (see ./formPreview).
+   */
+  preview?: FormPreview
 }
 
 type FetchEntry = { loading: boolean; error?: string; lastFetched?: string }
@@ -175,19 +181,23 @@ function typingInBox(): boolean {
   return a.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'range', 'color'].includes((a as HTMLInputElement).type)
 }
 
-export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose, embedTab }: PartDetailDrawerProps) {
-  const { entries, activities, models, templateRows, picAssignments, parts, partReleases, partAcks, delayReasons, saveChecked, submitGroup, transitionEntryState, markEntryNg, logAudit, documents, setNotApplicable, setVendorTimeline, addAction, updateAction, deleteAction, addDeviation, advanceDeviation, masterLists, raiseConfiguredDeviation, setBundleOwn } = useQAStore()
-  const { currentPersona } = usePersonaStore()
+export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose, embedTab, preview }: PartDetailDrawerProps) {
+  const store = useQAStore()
+  const { entries, activities, models, templateRows, picAssignments, parts, partReleases, partAcks, delayReasons, documents, masterLists } = store
+  // The Builder's preview: every write is a no-op (nothing it shows is saved).
+  const { saveChecked, submitGroup, transitionEntryState, markEntryNg, logAudit, setNotApplicable, setVendorTimeline, addAction, updateAction, deleteAction, addDeviation, advanceDeviation, raiseConfiguredDeviation, setBundleOwn } = preview ? PREVIEW_WRITES : store
+  const signedIn = usePersonaStore().currentPersona
+  const currentPersona = preview ? preview.persona : signedIn
 
-  const part = parts.find((p) => p.partNo === partNo)
+  const part = preview ? preview.part : parts.find((p) => p.partNo === partNo)
   const entryId = makeEntryId(row.id, partNo)
   // Bundling: a bundled part shows its main part's data (read-only here) until it is given its own.
-  const mainNo = mainPartOf(part)
-  const ownEntry = entries.find((e) => e.id === entryId)
+  const mainNo = preview ? undefined : mainPartOf(part)
+  const ownEntry = preview ? preview.entry : entries.find((e) => e.id === entryId)
   const following = !!mainNo && !ownEntry?.bundleOwn
   const storedEntry = following ? entries.find((e) => e.id === makeEntryId(row.id, mainNo!)) : ownEntry
   // A main part's bundled parts (the "+" in the header), and the one opened over this form.
-  const bundled = useMemo(() => (part && !mainNo ? bundledPartsOf(part.partNo, parts).filter((b) => b.section === row.section) : []), [part, mainNo, parts, row.section])
+  const bundled = useMemo(() => (part && !mainNo && !preview ? bundledPartsOf(part.partNo, parts).filter((b) => b.section === row.section) : []), [part, mainNo, parts, row.section, preview])
   const [bundleOpen, setBundleOpen] = useState(false)
   const [bundleForm, setBundleForm] = useState<string | null>(null)
   const ownOf = (no: string) => !!entries.find((e) => e.id === makeEntryId(row.id, no))?.bundleOwn
@@ -565,7 +575,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     const unsaved = !following && editedRef.current && !isNotApplicable(entry) && activity.fields
       .filter((f) => !f.dataOnly && (canEditField(f, currentPersona, entry, conditionalState[f.key], inGroupKeys.has(f.key)) || (!!f.rowReview?.fillerEditsWhilePending && f.enteredBy === currentPersona)))
       .some((f) => JSON.stringify(blankToNull(localValues[f.key])) !== JSON.stringify(blankToNull(entry?.values?.[f.key])))
-    if (unsaved) {
+    if (unsaved && !preview) {
       const issues = saveChecked(row.id, partNo, stampFinalCells(activity, submitLateCells(activity, logPendingEdits(activity, localValues, entry?.values, currentPersona), currentPersona, undefined, rowRuleFor(activity, calculatedValues, extra)), currentPersona), currentPersona)
       toast(issues.length === 0 ? `${activity.name} · ${partNo}: your changes were saved as a draft.` : `${activity.name} · ${partNo}: not saved, a rule blocks it (${issues[0].message}).`)
     }
@@ -1052,7 +1062,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       .filter((s): s is PointsSummaryModel => !!s),
     [activity, currentPersona, conditionalState, calculatedValues]
   )
-  const tabs: TabItem[] = [
+  const allTabs: TabItem[] = [
     { id: 'form', label: 'Form' },
     ...(hasSummaryTab ? [{ id: 'summary', label: 'Summary' }] : []),
     ...(activity.trackNgRounds ? [{ id: 'ng', label: `NG rounds (${ngRounds.length})` }] : []),
@@ -1062,6 +1072,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
     ...(activity.canReferenceOtherActivities ? [{ id: 'refs', label: `References (${refs.length})` }] : []),
     { id: 'history', label: `History (${historyFor(entry?.history ?? [], currentPersona).length})` },
   ]
+  // The Builder's preview: the tabs that show the form itself (documents, actions and deviations are the part's own records).
+  const tabs = preview ? allTabs.filter((t) => ['form', 'summary', 'ng', 'history'].includes(t.id)) : allTabs
 
   // ── Excel template for this part's form ──
   const [excelReport, setExcelReport] = useState<UploadSummary | null>(null)
@@ -1814,11 +1826,12 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
   if (embedTab) return <OutsideViewContext.Provider value={{ viewer: currentPersona, othersAs: outsideAs }}><div>{tabBody}</div></OutsideViewContext.Provider>
 
   return (
+    <FormPreviewContext.Provider value={!!preview}>
     <OutsideViewContext.Provider value={{ viewer: currentPersona, othersAs: outsideAs }}>
     <>
-      <div className="fixed inset-0 z-40 bg-black/30" onClick={closeForm} />
+      {!preview && <div className="fixed inset-0 z-40 bg-black/30" onClick={closeForm} />}
 
-      <div className="fixed top-0 right-0 z-50 h-full w-full max-w-5xl lg:w-[75vw] bg-white shadow-2xl flex flex-col max-lg:h-[100dvh] max-lg:overflow-y-auto" data-form-panel>
+      <div className={preview ? 'relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-white' : 'fixed top-0 right-0 z-50 h-full w-full max-w-5xl lg:w-[75vw] bg-white shadow-2xl flex flex-col max-lg:h-[100dvh] max-lg:overflow-y-auto'} data-form-panel data-form-preview={preview ? '' : undefined}>
         {/* Header (mobile: scrolls away with the form): one title row and one meta line. */}
         <div className="relative z-30 border-b border-[var(--color-border)] bg-white px-4 py-2 flex-shrink-0 max-sm:px-3" data-form-header>
           <div className="flex items-center gap-2">
@@ -1877,7 +1890,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                 </button>
               )}
             </h2>
-            <div className="flex flex-shrink-0 items-center gap-2">
+            {/* The Builder's preview has its own Vendor / PIC switch and frame (no sign-in switch, no close). */}
+            {!preview && <div className="flex flex-shrink-0 items-center gap-2">
               <PersonaSwitcher />
               <button
                 onClick={closeForm}
@@ -1887,7 +1901,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
               </button>
-            </div>
+            </div>}
           </div>
           {/* Client, Dec 11: the part's details as a small table, each value under its name (Dec 16: wrapped, never cut off with "…"). */}
           <div className="mt-1.5 overflow-x-auto" data-form-meta>
@@ -1995,7 +2009,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
                   risks={riskReasons} riskOpen={riskOpen} onRiskOpen={setRiskOpen}
                   // Client #242: the planned dates follow the vendor's approved plan; the vendor asks for a change, MSIL decides.
                   // Client, Dec 13 (space): in the status row, not on a line of its own.
-                  aside={(
+                  aside={preview ? undefined : (
                     <PlanChangeRequest
                       activity={activity}
                       templateRowId={row.id}
@@ -2018,8 +2032,9 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               {formToolbar && <div className="flex-none pb-1">{formToolbar}</div>}
             </div>
           </div>
-          {/* Release / recall lives on Part Allocation, not on the form. */}
-          <DelayReasonBlock
+          {/* Release / recall lives on Part Allocation, not on the form. (Not in the Builder's preview: it reads and keeps the
+              part's own delay reasons.) */}
+          {!preview && <DelayReasonBlock
             activity={activity} row={row} partNo={partNo} partName={part?.partName ?? partNo} entry={entry}
             plannedEnd={plannedEnd} ryg={String(rygNow)} notApplicable={naNow} openRequest={delayOpenReq}
             onGiven={() => {
@@ -2027,7 +2042,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               submitAfterReason.current = false
               setTimeout(() => doSubmitRef.current(), 0)
             }}
-          />
+          />}
           {/* Planned timeline (template vs vendor-set) */}
           {vtAllowed && (
             <div className="mb-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3">
@@ -2133,6 +2148,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
 
         {/* Footer */}
         <div className="border-t border-[var(--color-border)] px-4 py-2 flex flex-shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 max-lg:sticky max-lg:bottom-0 max-lg:mt-auto max-lg:bg-white max-sm:px-3" data-form-footer>
+          {/* The Builder's preview shows the buttons but disables them all (a disabled fieldset; display: contents keeps the layout). */}
+          <fieldset disabled={!!preview} className="contents">
           {following && (
             <p className="w-full text-[11px] text-[var(--color-muted)]" data-bundle-footer>
               Follows main part <strong className="font-mono text-[var(--color-text)]">{mainNo}</strong>: work this activity there, or use <strong>Edit for this part</strong> above to give this part its own data.
@@ -2290,6 +2307,8 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
               Read-only — you are viewing as <strong>{currentPersona}</strong>.
             </p>
           )}
+          </fieldset>
+          {preview && <p className="w-full text-[10.5px] text-[var(--color-muted)]" data-preview-note>Preview: the buttons are shown as on the real form; nothing is saved.</p>}
         </div>
       </div>
 
@@ -2366,6 +2385,7 @@ export function PartDetailDrawer({ activity: baseActivity, row, partNo, onClose,
       {formDialogs}
     </>
     </OutsideViewContext.Provider>
+    </FormPreviewContext.Provider>
   )
 }
 
