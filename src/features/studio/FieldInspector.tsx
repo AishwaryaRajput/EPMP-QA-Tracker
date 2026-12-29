@@ -4,6 +4,7 @@
  * the Studio cannot change yet are listed as kept (they are saved exactly as they are).
  */
 import { useState } from 'react'
+import { blockOf } from './blockKit'
 import type { ActivityDefinition, FieldDefinition, TableColumn, ValidationRule } from '../../domain'
 import { Button, Icon } from '../../components'
 import { useQAStore } from '../../store/qaStore'
@@ -354,6 +355,8 @@ export function FieldInspector({ def, setDef, fieldKey, onDeleted, onGoToRule, a
         <KeyBox key={f.key} def={def} setDef={setDef} activityId={activityId} fieldKey={f.key} />
       </Disclosure>
 
+      <SaveAsBlock def={def} fieldKey={f.key} label={f.label} />
+
       <div className="border-t border-[var(--color-border)] pt-3">
         {!confirmDel ? <Button variant="ghost" size="sm" className="!text-[#b42318]" onClick={() => setConfirmDel(true)}>Remove field</Button> : (
           <div className="space-y-2 rounded-lg bg-[#fef3f2] p-2.5 text-[12px] text-[#b42318]">
@@ -385,6 +388,39 @@ function UntilRule({ def, others, onDone, onCancel }: { def: ActivityDefinition;
       <div className="text-[11.5px] font-semibold">Locked until these are filled in</div>
       <RoleChips roles={others.map((x) => x.key)} labelOf={(k) => n.field(k)} value={keys} onChange={setKeys} />
       <div className="flex gap-1.5"><Button size="sm" onClick={() => onDone(keys)} disabled={!keys.length}>Add rule</Button><Button size="sm" variant="secondary" onClick={onCancel}>Cancel</Button></div>
+    </div>
+  )
+}
+
+/**
+ * "Save as block": keeps this field with every field that works it (its counters and statuses) in the block library,
+ * to add to other activities (Field library → Building blocks). A copy: changing it later changes no activity.
+ */
+function SaveAsBlock({ def, fieldKey, label }: { def: ActivityDefinition; fieldKey: string; label: string }) {
+  const saveFieldBlock = useQAStore((s) => s.saveFieldBlock)
+  const [name, setName] = useState<string | null>(null)
+  const [done, setDone] = useState('')
+  if (name === null) {
+    return (
+      <div className="border-t border-[var(--color-border)] pt-3">
+        <Button variant="ghost" size="sm" onClick={() => { setDone(''); setName(label) }}>Save as block</Button>
+        {done && <span className="ml-2 text-[11.5px] text-[#067647]" role="status">{done}</span>}
+      </div>
+    )
+  }
+  const fields = blockOf(def, fieldKey)
+  return (
+    <div className="space-y-2 border-t border-[var(--color-border)] pt-3 text-[12px]">
+      <div className="text-[var(--color-muted)]">Saves “{label}”{fields.length > 1 ? ` with the ${fields.length - 1} field${fields.length > 2 ? 's' : ''} that work it` : ''}, to add to other activities from the Field library.</div>
+      <input className="h-8 w-full rounded-lg border border-[var(--color-border)] px-2.5 text-[12.5px]" value={name} onChange={(e) => setName(e.target.value)} aria-label="Block name" />
+      <div className="flex gap-1.5">
+        <Button size="sm" onClick={() => {
+          const n = name.trim() || label
+          saveFieldBlock({ id: `blk-${Date.now()}`, name: n, fields, fromActivity: def.name || undefined, savedAt: new Date().toISOString() })
+          setName(null); setDone(`Saved “${n}” (${fields.length} field${fields.length === 1 ? '' : 's'}).`)
+        }}>Save</Button>
+        <Button size="sm" variant="secondary" onClick={() => setName(null)}>Cancel</Button>
+      </div>
     </div>
   )
 }

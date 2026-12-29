@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test:rules": "rolldown tests/rules.test.ts --platform node --format esm --no-codeSplitting -o .tmp_tests/rules.test.mjs && node .tmp_tests/rules.test.mjs",
-    "test:studio": "rolldown tests/studio.test.ts --platform node --format esm --no-codeSplitting -o .tmp_tests/studio.test.mjs && node .tmp_tests/studio.test.mjs && rolldown tests/studio-integrity.test.ts --platform node --format esm --no-codeSplitting -o .tmp_tests/studio-integrity.test.mjs && node .tmp_tests/studio-integrity.test.mjs",
+    "test:studio": "rolldown tests/studio.test.ts --platform node --format esm --no-codeSplitting -o .tmp_tests/studio.test.mjs && node .tmp_tests/studio.test.mjs && rolldown tests/studio-integrity.test.ts --platform node --format esm --no-codeSplitting -o .tmp_tests/studio-integrity.test.mjs && node .tmp_tests/studio-integrity.test.mjs && rolldown tests/studio-blocks.test.ts --platform node --format esm --no-codeSplitting -o .tmp_tests/studio-blocks.test.mjs && node .tmp_tests/studio-blocks.test.mjs",
     "build-sheet": "rolldown tests/build-sheet.ts --platform node --format esm --no-codeSplitting -o .tmp_tests/build-sheet.mjs && node .tmp_tests/build-sheet.mjs",
     "preview": "vite preview"
   },

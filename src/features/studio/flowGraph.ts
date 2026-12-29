@@ -158,7 +158,9 @@ export function buildGraph(def: ActivityDefinition): Graph {
   }
   // Arcs below the spine (loops back) and above (detours), stacked by span so they do not overlap.
   let below = 0
-  const arcBelow = (a: GraphNode, b: GraphNode, label: string, statementId?: string, kind: GraphEdge['kind'] = 'back') => {
+  // An arc whose end is not drawn (e.g. a send-back rule while the journey has no steps yet) is left out.
+  const arcBelow = (a: GraphNode | undefined, b: GraphNode | undefined, label: string, statementId?: string, kind: GraphEdge['kind'] = 'back') => {
+    if (!a || !b) return
     const depth = 64 + below * 26
     below++
     const sx = cx(a), sy = a.y + a.h, tx = cx(b), ty = b.y + b.h
@@ -166,7 +168,8 @@ export function buildGraph(def: ActivityDefinition): Graph {
     edges.push({ id: `e${ei++}`, from: a.id, to: b.id, kind, label, statementId, path: `M${sx},${sy} C${sx},${yy} ${tx},${yy} ${tx},${ty}`, lx: (sx + tx) / 2, ly: yy - 6 })
   }
   let above = 0
-  const arcAbove = (a: GraphNode, b: GraphNode, label: string, statementId?: string) => {
+  const arcAbove = (a: GraphNode | undefined, b: GraphNode | undefined, label: string, statementId?: string) => {
+    if (!a || !b) return
     const depth = 58 + above * 26
     above++
     const sx = cx(a), sy = a.y, tx = cx(b), ty = b.y
@@ -188,7 +191,7 @@ export function buildGraph(def: ActivityDefinition): Graph {
     if (after) arcAbove(d, after, 'yes · skip', sk.id)
   }
   // Deviation: "yes" goes through the Deviation process above the spine, then on to the next node.
-  if (deviation) {
+  if (deviation && byId(`d:${deviation.id}`)) {
     const d = byId(`d:${deviation.id}`)
     const idx = spine.findIndex((s) => s.node === d)
     const nxt = spine[idx + 1]?.node

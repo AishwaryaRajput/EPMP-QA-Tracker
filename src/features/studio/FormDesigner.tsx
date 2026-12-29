@@ -17,12 +17,13 @@ import type { PaletteItem } from './fieldKit'
 import { FieldInspector } from './FieldInspector'
 import { readStatements } from './logic'
 import { OptSwitch, Pill, RoleDot, StudioBoundary, Switch } from './ui'
+import { BlockDialog, BlockList, type PickedBlock } from './BlockLibrary'
 
 const GROUPS: { id: PaletteItem['group']; label: string }[] = [{ id: 'basic', label: 'Basic' }, { id: 'choice', label: 'Choices' }, { id: 'repeat', label: 'Structure' }, { id: 'advanced', label: 'Advanced' }]
 const DT_PALETTE = 'application/x-studio-palette'
 const DT_FIELD = 'application/x-studio-field'
 
-function Palette({ onAdd }: { onAdd: (item: PaletteItem) => void }) {
+function Palette({ onAdd, onBlock }: { onAdd: (item: PaletteItem) => void; onBlock: (b: PickedBlock) => void }) {
   const [q, setQ] = useState('')
   const items = PALETTE.filter((p) => !q || `${p.label} ${p.hint}`.toLowerCase().includes(q.toLowerCase()))
   return (
@@ -33,6 +34,8 @@ function Palette({ onAdd }: { onAdd: (item: PaletteItem) => void }) {
         <input type="search" className="h-8 w-full rounded-lg border border-[var(--color-border)] px-2.5 text-[12px]" placeholder="Search fields…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the field library" />
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        {/* Client, Dec 29: ready blocks of fields and rules, taken from activities already in use */}
+        <BlockList query={q} onPick={onBlock} />
         {GROUPS.map((g) => {
           const list = items.filter((p) => p.group === g.id)
           if (!list.length) return null
@@ -123,6 +126,8 @@ export function FormDesigner({ def, setDef, selected, setSelected, onGoToRule, a
   const [persona, setPersona] = useState<PersonaId>('Vendor')
   const [showHidden, setShowHidden] = useState(true)
   const [dragging, setDragging] = useState(false)
+  const [picked, setPicked] = useState<PickedBlock | null>(null)
+  const [blockNote, setBlockNote] = useState('')
   const fields = useMemo(() => withMasterLists(def.fields, masterLists), [def.fields, masterLists])
   const ruleCount = useMemo(() => {
     const m: Record<string, number> = {}
@@ -223,7 +228,9 @@ export function FormDesigner({ def, setDef, selected, setSelected, onGoToRule, a
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[220px_minmax(0,1fr)_340px] gap-3 max-xl:grid-cols-[200px_minmax(0,1fr)_300px] max-lg:grid-cols-1">
-      <section className="epmp-card min-h-0 overflow-hidden" aria-label="Field library"><Palette onAdd={(p) => add(p)} /></section>
+      <section className="epmp-card min-h-0 overflow-hidden" aria-label="Field library"><Palette onAdd={(p) => add(p)} onBlock={setPicked} /></section>
+      {picked && <BlockDialog picked={picked} def={def} afterKey={selected} onCancel={() => setPicked(null)}
+        onAdded={(next, message, first) => { setDef(next); setPicked(null); setBlockNote(message); if (first) setSelected(first) }} />}
 
       <section className="epmp-card flex min-h-0 flex-col overflow-hidden" aria-label="Form preview">
         <div className="flex flex-shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] px-3 py-2">
@@ -237,6 +244,12 @@ export function FormDesigner({ def, setDef, selected, setSelected, onGoToRule, a
             <Button variant="secondary" size="sm" onClick={() => setValues({})}>Clear answers</Button>
           </div>
         </div>
+        {blockNote && (
+          <div role="status" className="flex flex-shrink-0 items-start gap-2 border-b border-[#abefc6] bg-[#ecfdf3] px-3 py-1.5 text-[11.5px] text-[#067647]" data-block-note>
+            <span className="flex-1">{blockNote}</span>
+            <button type="button" onClick={() => setBlockNote('')} aria-label="Dismiss" className="text-[#067647]"><Icon name="close" size={12} /></button>
+          </div>
+        )}
         <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--color-surface)] p-4" onClick={() => setSelected(null)}
           onDragOver={(e) => { if (e.dataTransfer.types.includes(DT_PALETTE)) { e.preventDefault(); setDragging(true) } }}>
           <div className="mx-auto max-w-3xl rounded-xl border border-[var(--color-border)] bg-white p-4 shadow-sm">
