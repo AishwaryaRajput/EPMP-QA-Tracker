@@ -3185,6 +3185,8 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
   const PEND = /(pending|not done|not available|awaited|not initiated|not received|open\b)/i
   const LATE = /(delay|beyond mrd|late\b|overdue|after .*trial end)/i
   const NG = /(\bng\b|reject|concern|disagree)/i
+  // "<cause> Delay" names a reason for delay (a breakup), not how many are late
+  const REASON = /^(?!.*\b(delayed|delay cases|beyond mrd)\b).*\bdelay$/i
   function headline(p, keep, F) {
     // done bar: an applicable (or total) count that splits exactly into a done and a pending count, on any tab
     let prog = null
@@ -3202,13 +3204,16 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     for (const t of p.tabs) for (const x of t.tiles) {
       const l = x[1], k = l.toLowerCase(); if (seen.has(k)) continue
       const v = val(t, x[0], keep, F); if (!isNum(v)) continue
-      if (LATE.test(l) && !/on time|before/i.test(l)) { seen.add(k); late.push({ l, v }) }
+      if (LATE.test(l) && !/on time|before/i.test(l) && !REASON.test(l)) { seen.add(k); late.push({ l, v }) }
       else if (NG.test(l) && !/retest|ok\b|agreed|approved/i.test(l)) { seen.add(k); ng.push({ l, v }) }
     }
     const t0 = p.tabs[0], totT = t0.tiles.find(totalTile)
     const tot = totT ? val(t0, totT[0], keep, F) : null
     const bad = late.reduce((a, x) => a + x.v, 0) + ng.reduce((a, x) => a + x.v, 0)
-    return { tot, totT, prog, late: late.slice(0, 2), ng: ng.slice(0, 2), bad }
+    // Client, Dec 29: only real counts, the main one of each kind (largest), never "n/a" or 0
+    const rank = (x) => (/beyond mrd/i.test(x.l) ? 3 : /incomplete|pending|not done/i.test(x.l) ? 2 : 1)
+    const top = (xs) => xs.filter((x) => x.v > 0).sort((a, b) => rank(b) - rank(a) || b.v - a.v).slice(0, 1)
+    return { tot, totT, prog, late: top(late), ng: top(ng), bad }
   }
   function headHtml(p, h, open, key) {
     const meta = h.tot != null ? `${fmt(h.tot)} ${esc(lab(h.totT[1]).toLowerCase() || 'parts')}` : ''
@@ -3232,8 +3237,9 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     const bar = false ? (() => { const pct = Math.round((h.prog.done / h.prog.of) * 100); return `<div class="sg-bar" title="${esc(h.prog.doneL)} ${h.prog.done} · ${esc(h.prog.pendL)} ${h.prog.pend} · of ${h.prog.of} ${esc(h.prog.ofL)}"><div class="sg-t"><span><b>${fmt(h.prog.done)}</b> of ${fmt(h.prog.of)} · ${esc(h.prog.doneL)}</span><span>${pct}%</span></div><div class="sg-track" role="img" aria-label="${pct}% ${esc(h.prog.doneL)}"><i style="width:${pct}%"></i></div></div>` })() : ''
     const chip = (kind, list, none) => list.length
       ? list.map((x) => `<span class="sg ${x.v > 0 ? 'sg-' + kind : 'sg-0'}" title="${esc(x.l)}">${kind === 'late' ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'}<b>${fmt(x.v)}</b> ${esc(lab(x.l))}</span>`).join('')
-      : `<span class="sg sg-na" title="${none}">${kind === 'late' ? 'Delay' : 'NG'}: n/a</span>`
-    return `<div class="sg-w">${bar}<div class="sg-row">${chip('late', h.late, 'This activity has no delay count')}${chip('ng', h.ng, 'This activity has no NG count')}</div></div>`
+      : ''
+    const row = chip('late', h.late) + chip('ng', h.ng)
+    return row ? `<div class="sg-w"><div class="sg-row">${row}</div></div>` : ''
   }
   const sid = (f) => 'c-' + f.replace(/[^a-z0-9]/gi, '_')
   function card(p, F, pre) {
