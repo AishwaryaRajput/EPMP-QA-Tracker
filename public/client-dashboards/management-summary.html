@@ -1736,6 +1736,18 @@ html,body{overflow-x:clip}
 .gv-h small{font-size:12px}
 .c-tr,.x-tag{font-size:12px}
 .t-h p{font-size:13px}
+/* Client, Dec 29 (3): bars where the counts are not one split of a whole */
+.hb{display:flex;flex-direction:column;gap:8px}
+.hb-h{font-size:13.5px;color:var(--body)}
+.hb-h b{font-size:20px;color:var(--brand);margin-right:4px}
+.hb-r{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.hb-r li{display:grid;grid-template-columns:minmax(0,1fr) minmax(70px,42%) 36px;align-items:center;gap:10px;font-size:13.5px;color:var(--body)}
+.hb-l{line-height:1.3}
+.hb-t{height:10px;background:#EEF1F6;border-radius:999px;overflow:hidden}
+.hb-t i{display:block;height:100%;border-radius:999px;background:#3E7BFA}
+.hb-t i.hb-ok{background:#22A06B}.hb-t i.hb-bad{background:#E5484D}.hb-t i.hb-tbc{background:#F5A524}.hb-t i.hb-na{background:#B4BAC5}
+.hb-r b{text-align:right;font-weight:700;color:var(--heading);font-variant-numeric:tabular-nums;font-size:14px}
+.gp small{font-size:12.5px}
 </style>
 </head>
 <body style="margin:0">
@@ -3131,8 +3143,19 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
     return `<ul class="nl">` + rows.map((x, i) => `<li class="${i === 0 && spec.tot ? 'nl-top ' : ''}k-${tone(x.t[2])}"><span title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><b>${fmt(x.v)}</b></li>`).join('') +
       spec.pcts.map((x) => `<li class="k-tot"><span title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><b>${fmt(x.v)}</b></li>`).join('') + `</ul>`
   }
+  // Client, Dec 29: Graphical view is always a graph. Counts that are not one split of a whole: a bar each, measured
+  // against the total (or the largest count when there is no total); percentages as chips.
+  function barsHtml(spec) {
+    const same = (x) => spec.tot && lab(x.t[1]).toLowerCase() === lab(spec.tot.t[1]).toLowerCase() && x.v === spec.tot.v
+    const items = spec.parts.filter((x) => !same(x))
+    const ref = Math.max(spec.tot && isNum(spec.tot.v) ? spec.tot.v : 0, ...items.map((x) => x.v), 1)
+    const head = spec.tot ? `<div class="hb-h"><b>${fmt(spec.tot.v)}</b> <span title="${esc(spec.tot.t[1])}">${esc(lab(spec.tot.t[1]))}</span></div>` : ''
+    const rows = items.map((x) => { const w = Math.max(x.v > 0 ? 2 : 0, Math.round((x.v / ref) * 100)); return `<li><span class="hb-l" title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><span class="hb-t"><i class="hb-${tone(x.t[2])}" style="width:${w}%"></i></span><b>${fmt(x.v)}</b></li>` }).join('')
+    const chips = spec.pcts.map((x) => `<span class="gp"><small title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</small><b>${fmt(x.v)}</b></span>`).join('')
+    return `<div class="hb">${head}<ul class="hb-r">${rows}</ul>${chips ? `<div class="gv-p">${chips}</div>` : ''}</div>`
+  }
   function graphHtml(id, spec, small) {
-    if (!spec.pie) return listHtml(spec)
+    if (!spec.pie) return barsHtml(spec)
     const centre = spec.tot ? `<b>${fmt(spec.tot.v)}</b><small>${esc(lab(spec.tot.t[1]))}</small>` : spec.pcts[0] ? `<b>${fmt(spec.pcts[0].v)}</b><small>${esc(lab(spec.pcts[0].t[1]))}</small>` : ''
     const legend = spec.parts.map((x, i) => `<li><i style="background:${spec.colors[i]}"></i><span title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><b>${fmt(x.v)}</b></li>`).join('')
     const chips = spec.pcts.slice(spec.tot ? 0 : 1).map((x) => `<span class="gp"><small title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</small><b>${fmt(x.v)}</b></span>`).join('')
@@ -3206,7 +3229,7 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
   }
 
   function signalHtml(h) {
-    const bar = h.prog ? (() => { const pct = Math.round((h.prog.done / h.prog.of) * 100); return `<div class="sg-bar" title="${esc(h.prog.doneL)} ${h.prog.done} · ${esc(h.prog.pendL)} ${h.prog.pend} · of ${h.prog.of} ${esc(h.prog.ofL)}"><div class="sg-t"><span><b>${fmt(h.prog.done)}</b> of ${fmt(h.prog.of)} · ${esc(h.prog.doneL)}</span><span>${pct}%</span></div><div class="sg-track" role="img" aria-label="${pct}% ${esc(h.prog.doneL)}"><i style="width:${pct}%"></i></div></div>` })() : ''
+    const bar = false ? (() => { const pct = Math.round((h.prog.done / h.prog.of) * 100); return `<div class="sg-bar" title="${esc(h.prog.doneL)} ${h.prog.done} · ${esc(h.prog.pendL)} ${h.prog.pend} · of ${h.prog.of} ${esc(h.prog.ofL)}"><div class="sg-t"><span><b>${fmt(h.prog.done)}</b> of ${fmt(h.prog.of)} · ${esc(h.prog.doneL)}</span><span>${pct}%</span></div><div class="sg-track" role="img" aria-label="${pct}% ${esc(h.prog.doneL)}"><i style="width:${pct}%"></i></div></div>` })() : ''
     const chip = (kind, list, none) => list.length
       ? list.map((x) => `<span class="sg ${x.v > 0 ? 'sg-' + kind : 'sg-0'}" title="${esc(x.l)}">${kind === 'late' ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'}<b>${fmt(x.v)}</b> ${esc(lab(x.l))}</span>`).join('')
       : `<span class="sg sg-na" title="${none}">${kind === 'late' ? 'Delay' : 'NG'}: n/a</span>`
