@@ -22,7 +22,7 @@ type Ctx = { rowOf?: string; hostRowOf?: string }
 const YN: Record<string, string> = { Y: 'Yes', N: 'No' }
 const showOpt = (o: string, opts: string[]) => (opts.join() === 'Y,N' ? YN[o] ?? o : o)
 
-const isDateReadable = (r: Readable | undefined) => r?.special === 'latestDate' || r?.column?.type === 'date' || r?.field?.type === 'date'
+const isDateReadable = (r: Readable | undefined) => r?.special === 'latestDate' || r?.special === 'today' || r?.special === 'mrd' || r?.column?.type === 'date' || r?.field?.type === 'date'
 const isNumberReadable = (r: Readable | undefined) => r?.column?.type === 'number' || r?.field?.type === 'number' || r?.field?.type === 'percent'
 
 function opsFor(r: Readable | undefined): Condition['op'][] {
@@ -69,6 +69,7 @@ function CheckRow({ def, ctx, c, onChange, onRemove }: { def: Pick<ActivityDefin
     const n = list.find((x) => x.id === id)
     if (!n) return
     if (n.special === 'rowsExist') return onChange(cond(n.operand, 'filled', undefined, { anyRowOf: n.anyRowOf }))
+    if (n.special === 'mrd') return onChange(cond(n.operand, 'filled'))   // “the MRD is filled / blank” is the usual check
     const d = isDateReadable(n)
     onChange(cond(n.operand, d ? '>' : '=', d ? { kind: 'mrd' } : K(optionsOf(n)?.[0] ?? ''), n.anyRowOf ? { anyRowOf: n.anyRowOf } : undefined))
   }
@@ -103,7 +104,12 @@ function CheckRow({ def, ctx, c, onChange, onRemove }: { def: Pick<ActivityDefin
           {needsValue && c.op === 'oneOf' && !options && <input className={`${inputCls} w-[180px]`} placeholder="values, comma separated" value={(c.list ?? []).join(', ')} onChange={(e) => onChange({ ...c, list: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />}
           {needsValue && c.op !== 'oneOf' && (
             <>
-              <select className={`${selectCls} w-[132px]`} value={rp.kind} aria-label="Compared with" onChange={(e) => setRight(makeRight(e.target.value as RightKind, rp.days, rp.base))}>
+              <select className={`${selectCls} w-[132px]`} value={rp.kind} aria-label="Compared with" onChange={(e) => {
+                // “another field” starts on the first other field, so the check stays a simple check (an empty one became a detailed check)
+                const kind = e.target.value as RightKind
+                const firstOther = fieldList.find((x) => JSON.stringify(x.operand) !== JSON.stringify(c.left))
+                setRight(makeRight(kind, rp.days, rp.base ?? (kind === 'field' ? firstOther?.operand : undefined)))
+              }}>
                 {(date ? DATE_BASES : [{ id: 'value' as RightKind, label: 'a value' }, { id: 'field' as RightKind, label: 'another field' }]).map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
               </select>
               {rp.kind === 'value' && (options
@@ -134,7 +140,7 @@ function CheckRow({ def, ctx, c, onChange, onRemove }: { def: Pick<ActivityDefin
  * number, a review loop's status, the same round of another table …): shown in words, and edited with the detailed
  * controls (the same ones the Classic Builder uses), so it is never only kept.
  */
-function DetailedCheck({ def, ctx, c, onChange, onRemove, onReplace }: { def: Pick<ActivityDefinition, 'fields'>; ctx: Ctx; c: Condition; onChange: (c: Condition) => void; onRemove: () => void; onReplace: () => void }) {
+function DetailedCheck({ def, ctx, c, onChange, onRemove, onReplace, onDone }: { def: Pick<ActivityDefinition, 'fields'>; ctx: Ctx; c: Condition; onChange: (c: Condition) => void; onRemove: () => void; onReplace: () => void; onDone?: () => void }) {
   // A new detailed check (nothing chosen yet) opens at once.
   const [open, setOpen] = useState(c.left.kind === 'field' && !c.left.key)
   const sctx = useSettingsCtx(def.fields, (def as Partial<ActivityDefinition>).parameters, ctx.rowOf ? def.fields.find((f) => f.key === ctx.rowOf)?.columns : undefined)
@@ -142,7 +148,7 @@ function DetailedCheck({ def, ctx, c, onChange, onRemove, onReplace }: { def: Pi
     <div className="rounded-lg border border-[#c7d7fe] bg-[#fcfcfd] px-2 py-1.5 text-[11.5px]" data-detailed-check>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="flex-1 text-[var(--color-ink-muted)]">{conditionWords(c, def, { ...ctx, host: ctx.hostRowOf })}</span>
-        <button type="button" className="text-[11px] font-semibold text-[var(--color-accent)]" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Done' : 'Edit'}</button>
+        <button type="button" className="text-[11px] font-semibold text-[var(--color-accent)]" onClick={() => { if (open) onDone?.(); setOpen(!open) }} aria-expanded={open}>{open ? 'Done' : 'Edit'}</button>
         <button type="button" className="text-[11px] text-[var(--color-muted)] hover:text-[var(--color-accent)]" onClick={onReplace} title="Start again with a simple check">Simple check</button>
         <button type="button" onClick={onRemove} className="rounded p-1 text-[#98a2b3] hover:text-[#b42318]" aria-label="Remove this check"><Icon name="close" size={13} /></button>
       </div>
@@ -159,7 +165,13 @@ function newCheck(def: Pick<ActivityDefinition, 'fields'>, ctx: Ctx): Condition 
 }
 
 function GroupBox({ def, ctx, g, onChange, onRemove, depth }: { def: Pick<ActivityDefinition, 'fields'>; ctx: Ctx; g: ConditionGroup; onChange: (g: ConditionGroup) => void; onRemove?: () => void; depth: number }) {
-  const set = (i: number, n: ConditionNode | null) => onChange({ ...g, items: n === null ? g.items.filter((_, k) => k !== i) : g.items.map((x, k) => (k === i ? n : x)) })
+  // Checks being entered as detailed checks stay in the detailed editor until Done, also once what is typed is simple
+  // (they used to turn into a simple check half-way through).
+  const [detailed, setDetailed] = useState<number[]>([])
+  const set = (i: number, n: ConditionNode | null) => {
+    if (n === null) setDetailed((d) => d.filter((k) => k !== i).map((k) => (k > i ? k - 1 : k)))
+    onChange({ ...g, items: n === null ? g.items.filter((_, k) => k !== i) : g.items.map((x, k) => (k === i ? n : x)) })
+  }
   const add = (n: ConditionNode | null) => { if (n) onChange({ ...g, items: [...g.items, n] }) }
   const word = g.op === 'AND' ? 'and' : 'or'
   return (
@@ -182,9 +194,9 @@ function GroupBox({ def, ctx, g, onChange, onRemove, depth }: { def: Pick<Activi
             {i > 0 && <button type="button" onClick={() => onChange({ ...g, op: g.op === 'AND' ? 'OR' : 'AND' })} title="Switch between and / or" className="my-0.5 ml-2 rounded px-1.5 text-[10.5px] font-bold uppercase text-[#175cd3] hover:bg-[#eff4ff]">{word}</button>}
             {isGroupNode(item)
               ? <GroupBox def={def} ctx={ctx} g={item} depth={depth + 1} onChange={(n) => set(i, n)} onRemove={() => set(i, null)} />
-              : leafEditable(item, def, { ...ctx, host: ctx.hostRowOf })
+              : leafEditable(item, def, { ...ctx, host: ctx.hostRowOf }) && !detailed.includes(i)
                 ? <CheckRow def={def} ctx={ctx} c={item} onChange={(n) => set(i, n)} onRemove={() => set(i, null)} />
-                : <DetailedCheck def={def} ctx={ctx} c={item} onChange={(n) => set(i, n)} onRemove={() => set(i, null)} onReplace={() => set(i, newCheck(def, ctx))} />}
+                : <DetailedCheck def={def} ctx={ctx} c={item} onChange={(n) => set(i, n)} onRemove={() => set(i, null)} onReplace={() => { setDetailed((d) => d.filter((k) => k !== i)); set(i, newCheck(def, ctx)) }} onDone={() => setDetailed((d) => d.filter((k) => k !== i))} />}
           </div>
         ))}
       </div>
@@ -192,7 +204,7 @@ function GroupBox({ def, ctx, g, onChange, onRemove, depth }: { def: Pick<Activi
         <button type="button" onClick={() => add(newCheck(def, ctx))} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--color-accent)]"><Icon name="circle-plus" size={14} />Add a check</button>
         {depth < MAX_GROUP_DEPTH && <button type="button" onClick={() => { const c = newCheck(def, ctx); if (c) add({ op: g.op === 'AND' ? 'OR' : 'AND', items: [c] }) }} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--color-accent)]"><Icon name="circle-plus" size={14} />Add a group</button>}
         <button type="button" title="Compare something the simple check does not offer: an override value, a part attribute, an activity number, a review loop’s status, a row’s review step or state (e.g. _state, _stage) …"
-          onClick={() => add({ left: { kind: 'field', key: '' }, op: 'filled' })} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--color-muted)] hover:text-[var(--color-accent)]"><Icon name="circle-plus" size={14} />Add a detailed check</button>
+          onClick={() => { setDetailed((d) => [...d, g.items.length]); add({ left: { kind: 'field', key: '' }, op: 'filled' }) }} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--color-muted)] hover:text-[var(--color-accent)]"><Icon name="circle-plus" size={14} />Add a detailed check</button>
       </div>
     </div>
   )

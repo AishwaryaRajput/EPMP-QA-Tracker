@@ -50,10 +50,12 @@ export function KeyBox({ def, setDef, activityId, fieldKey, columnKey, onRenamed
   )
 }
 
-export function ColumnSettings({ def, setDef, table, col, first, last, onMove, onRemove, activityId }: {
+export function ColumnSettings({ def, setDef, table, col, first, last, onMove, onRemove, activityId, startOpen = false, onRenamed }: {
   def: ActivityDefinition; setDef: (d: ActivityDefinition) => void; table: FieldDefinition; col: TableColumn; first: boolean; last: boolean; onMove: (d: -1 | 1) => void; onRemove: () => void; activityId?: string
+  /** Open at first (the column was just renamed). */
+  startOpen?: boolean; onRenamed?: (newKey: string) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(startOpen)
   const n = names(def)
   const patch = (fn: (c: TableColumn) => TableColumn) => setDef(setColumn(def, table.key, col.key, fn))
   const set = (p: Partial<TableColumn>) => patch((c) => {
@@ -190,8 +192,8 @@ export function ColumnSettings({ def, setDef, table, col, first, last, onMove, o
           <Disclosure title="How it looks" defaultOpen={COLUMN_LOOK.some((k) => colObj[k] !== undefined)}>
             <SpecRows schema="column" value={colObj} c={{ def, rowOf: table.key }} keys={COLUMN_LOOK} addable labels={COLUMN_LOOK_LABELS} onChange={replace} />
           </Disclosure>
-          <Disclosure title="More column settings">
-            <KeyBox def={def} setDef={setDef} activityId={activityId} fieldKey={table.key} columnKey={col.key} />
+          <Disclosure title="More column settings" defaultOpen={startOpen}>
+            <KeyBox def={def} setDef={setDef} activityId={activityId} fieldKey={table.key} columnKey={col.key} onRenamed={onRenamed} />
             <SpecRows schema="column" value={colObj} c={{ def, rowOf: table.key }} addable exclude={[...COLUMN_DEDICATED, ...COLUMN_LOOK]} onChange={replace} />
           </Disclosure>
 

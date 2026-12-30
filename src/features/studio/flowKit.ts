@@ -50,11 +50,14 @@ export function toggleOutcome(def: ActivityDefinition, i: number, o: Outcome): A
   return next.length ? updateStep(def, i, { allowedOutcomes: next }) : def
 }
 
+/** Steps numbered in order (0, 1, 2 …), as a journey keeps them. */
+const numbered = (steps: ApprovalStep[]): ApprovalStep[] => steps.map((st, i) => ({ ...st, stepIndex: i }))
+
 /** Starting points: what the Admin picks first in a blank activity. */
 export const FLOW_TEMPLATES: { id: string; label: string; hint: string; steps: (owner: PersonaId) => ApprovalStep[] }[] = [
-  { id: 'vendor-pic', label: 'Vendor fills, PIC approves', hint: 'The most common journey.', steps: () => [stepTemplate('fill', 'Vendor'), stepTemplate('review', 'PIC')] },
-  { id: 'vendor-pic-sic', label: 'Vendor fills, PIC reviews, SIC approves', hint: 'Two levels of approval.', steps: () => [stepTemplate('fill', 'Vendor'), stepTemplate('review', 'PIC'), { ...stepTemplate('review', 'SIC'), label: 'SIC approves', allowedOutcomes: ['Approve', 'Send back'] }] },
+  { id: 'vendor-pic', label: 'Vendor fills, PIC approves', hint: 'The most common journey.', steps: () => numbered([stepTemplate('fill', 'Vendor'), stepTemplate('review', 'PIC')]) },
+  { id: 'vendor-pic-sic', label: 'Vendor fills, PIC reviews, SIC approves', hint: 'Two levels of approval.', steps: () => numbered([stepTemplate('fill', 'Vendor'), stepTemplate('review', 'PIC'), { ...stepTemplate('review', 'SIC'), label: 'SIC approves', allowedOutcomes: ['Approve', 'Send back'] }]) },
   // Client, Dec 29: the four-level journey (as SIC and DPM approve in PPVT and SOR)
-  { id: 'vendor-pic-sic-dpm', label: 'Vendor fills, PIC reviews, SIC and DPM approve', hint: 'Three levels of approval.', steps: () => [stepTemplate('fill', 'Vendor'), stepTemplate('review', 'PIC'), { ...stepTemplate('review', 'SIC'), label: 'SIC approves' }, { ...stepTemplate('review', 'DPM'), label: 'DPM approves' }].map((st, i): ApprovalStep => ({ ...st, stepIndex: i })) },
+  { id: 'vendor-pic-sic-dpm', label: 'Vendor fills, PIC reviews, SIC and DPM approve', hint: 'Three levels of approval.', steps: () => numbered([stepTemplate('fill', 'Vendor'), stepTemplate('review', 'PIC'), { ...stepTemplate('review', 'SIC'), label: 'SIC approves' }, { ...stepTemplate('review', 'DPM'), label: 'DPM approves' }]) },
   { id: 'pic-only', label: 'PIC fills and closes', hint: 'No vendor step.', steps: () => [{ stepIndex: 0, role: 'PIC', label: 'PIC enters and confirms', allowedOutcomes: ['Submit', 'Approve'] }] }
 ]

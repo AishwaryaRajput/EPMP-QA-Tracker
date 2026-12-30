@@ -51,6 +51,8 @@ function withPatch<T extends object>(x: T, p: Partial<T>): T {
 function TableSettings({ def, f, patch, setDef, activityId }: { def: ActivityDefinition; f: FieldDefinition; patch: (p: Partial<FieldDefinition>) => void; setDef: (d: ActivityDefinition) => void; activityId: string }) {
   const n = names(def)
   const cols = f.columns ?? []
+  // A column whose saved name just changed keeps its settings open under the new name.
+  const [renamedCol, setRenamedCol] = useState<string | null>(null)
   const setCols = (next: TableColumn[]) => patch({ columns: next })
   const reviewers = f.rowReview?.stages ?? []
   const roles = [...new Set(def.flow.steps.map((s) => s.role))].filter((r) => r !== f.enteredBy && !reviewers.some((s) => s.role === r))
@@ -74,6 +76,7 @@ function TableSettings({ def, f, patch, setDef, activityId }: { def: ActivityDef
         <div className="space-y-1.5">
           {cols.map((c, i) => (
             <ColumnSettings key={c.key} def={def} setDef={setDef} table={f} col={c} first={i === 0} last={i === cols.length - 1} activityId={activityId}
+              startOpen={c.key === renamedCol} onRenamed={setRenamedCol}
               onRemove={() => setCols(cols.filter((x) => x.key !== c.key))}
               onMove={(d) => { const m = [...cols]; const j = i + d; [m[i], m[j]] = [m[j], m[i]]; setCols(m) }} />
           ))}

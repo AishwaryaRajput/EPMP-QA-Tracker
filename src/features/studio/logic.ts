@@ -426,7 +426,7 @@ export const cond = (left: Operand, op: Condition['op'], right?: Operand, extra?
 export const allOf = (...items: ConditionNode[]): ConditionNode => (items.length === 1 ? items[0] : { op: 'AND', items })
 
 /** The fields a condition can read, for the pickers: plain fields, and the columns of each table ("any row"). */
-export interface Readable { id: string; label: string; group: string; operand: Operand; anyRowOf?: string; field?: FieldDefinition; column?: TableColumn; special?: 'rowsExist' | 'latestDate' }
+export interface Readable { id: string; label: string; group: string; operand: Operand; anyRowOf?: string; field?: FieldDefinition; column?: TableColumn; special?: 'rowsExist' | 'latestDate' | 'today' | 'mrd' }
 
 /**
  * What a condition can read, grouped for the picker: the form's fields (by section), the values the system works out
@@ -452,6 +452,8 @@ export function readables(def: Pick<ActivityDefinition, 'fields'>, opts: { rowOf
   }
   const withDates = def.fields.some((f) => f.type === 'date' || (f.columns ?? []).some((c) => c.type === 'date'))
   if (withDates) out.push({ id: 'special:latestDate', label: 'The latest date entered on the form', group: 'Dates', operand: { kind: 'latestDate' }, special: 'latestDate' })
+  // Today and the part's MRD can be checked too (“Today is later than the target date”, “the MRD is blank”)
+  if (withDates) out.push({ id: 'special:today', label: 'Today', group: 'Dates', operand: { kind: 'today' }, special: 'today' }, { id: 'special:mrd', label: 'The MRD', group: 'Dates', operand: { kind: 'mrd' }, special: 'mrd' })
   for (const t of def.fields.filter((x) => x.type === 'table' && (x.columns ?? []).length && x.key !== opts.rowOf)) {
     const tn = n.field(t.key)
     out.push({ id: `rows:${t.key}`, label: `“${tn}” has at least one entry`, group: `Table “${tn}”`, operand: F(t.columns![0].key), anyRowOf: t.key, special: 'rowsExist' })
@@ -466,6 +468,7 @@ export function readables(def: Pick<ActivityDefinition, 'fields'>, opts: { rowOf
 /** Which readable a single condition is about. */
 export function readableOf(c: Condition, list: Readable[]): Readable | undefined {
   if (c.left.kind === 'latestDate') return list.find((r) => r.special === 'latestDate')
+  if (c.left.kind === 'today' || c.left.kind === 'mrd') return list.find((r) => r.special === c.left.kind)
   if (c.left.kind !== 'field') return undefined
   const key = c.left.key
   if (c.anyRowOf) {

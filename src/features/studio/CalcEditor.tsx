@@ -19,7 +19,8 @@ import { shownValue, typedValue } from './typedValues'
 type Ctx = { rowOf?: string }
 
 function OperandPicker({ def, ctx, value, onChange, allowNumber = true, label }: { def: Pick<ActivityDefinition, 'fields'>; ctx: Ctx; value: Operand; onChange: (o: Operand) => void; allowNumber?: boolean; label: string }) {
-  const list = readables(def, ctx).filter((x) => !x.anyRowOf)
+  // Today and the MRD have their own entries below
+  const list = readables(def, ctx).filter((x) => !x.anyRowOf && x.special !== 'today' && x.special !== 'mrd')
   const groups = [...new Set(list.map((x) => x.group))]
   const id = value.kind === 'const' ? '__number' : value.kind === 'field' ? list.find((x) => x.operand.kind === 'field' && x.operand.key === value.key)?.id ?? '' : value.kind === 'latestDate' ? 'special:latestDate' : `__${value.kind}`
   return (
