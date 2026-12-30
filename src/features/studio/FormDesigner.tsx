@@ -298,7 +298,7 @@ export function FormDesigner({ def, setDef, selected, setSelected, onGoToRule, a
         <div className="flex-shrink-0 border-b border-[var(--color-border)] px-3 py-2"><h3 className="m-0 text-[12.5px] font-semibold">{selected ? 'Field settings' : 'Activity details'}</h3></div>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {selected && def.fields.some((f) => f.key === selected)
-            ? <FieldInspector key={selected} def={def} setDef={setDef} fieldKey={selected} activityId={activityId} onDeleted={() => setSelected(null)} onGoToRule={onGoToRule} sample={{ answers: values, extra: { mrd } }} />
+            ? <FieldInspector key={selected} def={def} setDef={setDef} fieldKey={selected} activityId={activityId} onDeleted={() => setSelected(null)} onRenamed={(k) => setSelected(k)} onGoToRule={onGoToRule} sample={{ answers: values, extra: { mrd } }} />
             : <ActivityDetails def={def} setDef={setDef} />}
         </div>
       </section>

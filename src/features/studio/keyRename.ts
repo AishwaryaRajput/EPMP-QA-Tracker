@@ -20,9 +20,32 @@ export function keyLockReason(def: ActivityDefinition, published: ActivityDefini
     ? { ...def, fields: def.fields.map((f) => (f.key === fieldKey ? { ...f, columns: (f.columns ?? []).filter((c) => c.key !== columnKey) } : f)) }
     : { ...def, fields: def.fields.filter((f) => f.key !== fieldKey) }
   // Other fields' and columns' own names are left out: tables may share column names (e.g. "vendor_date" in two tables).
-  const refs = JSON.stringify(rest, function (this: Record<string, unknown>, k, v) { return k === 'key' && 'label' in this && 'type' in this ? undefined : v })
-  if (refs.includes(`"${key}"`) || (columnKey && refs.includes(`.${key}"`))) return 'Something else in the activity already uses it.'
+  // Only texts that can name a field or column count: not setting names (the activity's “description”) nor kinds,
+  // operators, roles or wording (a field of the kind “date” does not use a column saved as “date”).
+  const refs = referenceTexts(rest)
+  if (refs.has(key) || (columnKey && [...refs].some((r) => r.endsWith(`.${key}`)))) return 'Something else in the activity already uses it.'
   return ''
+}
+
+/** Settings whose text values are never a field or column name. */
+const NOT_A_NAME = new Set(['type', 'kind', 'op', 'source', 'enteredBy', 'ownerPersona', 'scope', 'role', 'roles', 'label', 'name', 'message', 'title',
+  'description', 'hint', 'help', 'placeholder', 'unit', 'rowNoun', 'lockMessage', 'altLabel', 'emptyText', 'note', 'text', 'value', 'fn', 'tone', 'kpiRole', 'allowedOutcomes', 'id'])
+
+function referenceTexts(x: unknown): Set<string> {
+  const out = new Set<string>()
+  const walk = (v: unknown, prop: string, holder: Record<string, unknown> | null) => {
+    if (typeof v === 'string') { if (!NOT_A_NAME.has(prop)) out.add(v); return }
+    if (Array.isArray(v)) { for (const y of v) walk(y, prop, holder); return }
+    if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>
+      for (const [k, y] of Object.entries(o)) {
+        if (k === 'key' && 'label' in o && 'type' in o) continue   // a field's or column's own name
+        walk(y, k, o)
+      }
+    }
+  }
+  walk(x, '', null)
+  return out
 }
 
 export function renameKey(def: ActivityDefinition, fieldKey: string, next: string, columnKey?: string): { def: ActivityDefinition; error?: string } {

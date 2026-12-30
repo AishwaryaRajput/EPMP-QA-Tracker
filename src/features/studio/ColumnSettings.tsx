@@ -31,7 +31,7 @@ function OptionsBox({ value, onChange }: { value: string[]; onChange: (v: string
 }
 
 /** The saved name of a field or column: settable while new, then fixed (records and rules depend on it). */
-export function KeyBox({ def, setDef, activityId, fieldKey, columnKey }: { def: ActivityDefinition; setDef: (d: ActivityDefinition) => void; activityId?: string; fieldKey: string; columnKey?: string }) {
+export function KeyBox({ def, setDef, activityId, fieldKey, columnKey, onRenamed }: { def: ActivityDefinition; setDef: (d: ActivityDefinition) => void; activityId?: string; fieldKey: string; columnKey?: string; onRenamed?: (newKey: string) => void }) {
   const published = useQAStore((s) => s.activities.find((a) => a.id === activityId))
   const hasData = useQAStore((s) => s.entries.some((e) => e.activityId === activityId && e.values && e.values[fieldKey] !== undefined && e.values[fieldKey] !== ''))
   const key = columnKey ?? fieldKey
@@ -43,7 +43,7 @@ export function KeyBox({ def, setDef, activityId, fieldKey, columnKey }: { def: 
     <div>
       <span className="mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Saved as</span>
       <input className={`${inputCls} font-mono`} value={text} aria-label="Saved name" onChange={(e) => { setText(e.target.value); setErr('') }}
-        onBlur={() => { if (text === key) return; const r = renameKey(def, fieldKey, text.trim(), columnKey); if (r.error) setErr(r.error); else setDef(r.def) }} />
+        onBlur={() => { if (text === key) return; const r = renameKey(def, fieldKey, text.trim(), columnKey); if (r.error) setErr(r.error); else { setDef(r.def); onRenamed?.(text.trim()) } }} />
       <div className="mt-0.5 text-[10.5px] text-[var(--color-muted)]">Can be set while it is new and unused; fixed once published or used.</div>
       {err && <div className="text-[11px] text-[#b42318]">{err}</div>}
     </div>
@@ -65,7 +65,11 @@ export function ColumnSettings({ def, setDef, table, col, first, last, onMove, o
   const system = col.enteredBy === 'System'
   const others = (table.columns ?? []).filter((c) => c.key !== col.key)
   const untilKeys = untilFilledKeys(col.lockRule)
-  const lockMode: 'never' | 'until' | 'while' = !col.lockRule || conditionUnset(col.lockRule) ? 'never' : untilKeys ? 'until' : 'while'
+  // “While a condition holds” stays chosen while its condition is still empty: an empty condition is not saved
+  // (it would count as always true and lock the column for good), so the choice is remembered here until a check is added.
+  const [lockWhile, setLockWhile] = useState(false)
+  const savedMode: 'never' | 'until' | 'while' = !col.lockRule || conditionUnset(col.lockRule) ? 'never' : untilKeys ? 'until' : 'while'
+  const lockMode: 'never' | 'until' | 'while' = savedMode === 'never' && lockWhile ? 'while' : savedMode
   const kept = keptColumnSettings(col)
   const colObj = col as unknown as Record<string, unknown>
   const replace = (v: Record<string, unknown>) => setDef(setColumn(def, table.key, col.key, () => v as unknown as TableColumn))
@@ -141,9 +145,10 @@ export function ColumnSettings({ def, setDef, table, col, first, last, onMove, o
             <Field label="Locked">
               <select className={selectCls} value={lockMode} onChange={(e) => {
                 const m = e.target.value
+                setLockWhile(m === 'while')
                 if (m === 'never') set({ lockRule: undefined, lockMessage: undefined })
                 else if (m === 'until') set({ lockRule: lockedUntilFilled([others[0]?.key ?? '']), lockMessage: col.lockMessage ?? `Opens once “${others[0] ? n.column(table.key, others[0].key) : '…'}” is filled in.` })
-                else set({ lockRule: { op: 'AND', items: [] } })
+                else set({ lockRule: undefined })
               }}>
                 <option value="never">Never (open to its owner)</option><option value="until">Until another cell is filled in</option><option value="while">While a condition holds</option>
               </select>
@@ -152,7 +157,7 @@ export function ColumnSettings({ def, setDef, table, col, first, last, onMove, o
               <RoleChips roles={[...others.map((c) => c.key), ...def.fields.filter((f) => f.type !== 'table').map((f) => f.key).filter((k) => !others.some((c) => c.key === k))]}
                 labelOf={(k) => (others.some((c) => c.key === k) ? n.column(table.key, k) : n.field(k))} value={untilKeys} onChange={(ks) => set({ lockRule: ks.length ? lockedUntilFilled(ks) : undefined })} />
             )}
-            {lockMode === 'while' && <ConditionEditor def={def} rowOf={table.key} value={col.lockRule} onChange={(w) => set({ lockRule: w })} />}
+            {lockMode === 'while' && <ConditionEditor def={def} rowOf={table.key} value={conditionUnset(col.lockRule) ? undefined : col.lockRule} onChange={(w) => set({ lockRule: conditionUnset(w) ? undefined : w })} />}
             {lockMode !== 'never' && <Field label="Message shown while locked"><input className={inputCls} value={col.lockMessage ?? ''} placeholder="e.g. Fill the inspection date first" onChange={(e) => set({ lockMessage: e.target.value || undefined })} /></Field>}
             <OptSwitch value={col.fillAfterSubmit} onChange={(v) => set({ fillAfterSubmit: v })} label="Can still be filled in after the row is submitted" hint="e.g. a closure date given later." />
             <OptSwitch value={col.openInEarlierRows} onChange={(v) => set({ openInEarlierRows: v })} label="Stays editable in earlier rounds" />

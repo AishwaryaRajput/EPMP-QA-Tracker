@@ -31,6 +31,12 @@ export interface CarryConfig {
   fromColumn?: string
 }
 
+/** The carry-forward a table gets when it is picked: its round column, the cells people fill in, and its “carried” column. */
+export function newCarry(t: FieldDefinition): CarryConfig {
+  const cols = t.columns ?? []
+  return { table: t.key, roundColumn: cols.find((c) => c.key === 'round')?.key ?? cols.find((c) => c.type === 'number')?.key ?? '', keep: cols.filter((c) => c.enteredBy !== 'System' && !c.autoFill).map((c) => c.key), fromColumn: cols.find((c) => c.key === 'carried')?.key }
+}
+
 export type Then =
   | { type: 'field'; action: FieldAction; target: Target; message?: string }
   | { type: 'sendBack'; comment: string }

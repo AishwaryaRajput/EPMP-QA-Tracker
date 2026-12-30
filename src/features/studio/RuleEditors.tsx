@@ -6,7 +6,7 @@ import { conditionUnset } from '../../engine/rules'
 import type { PersonaId } from '../../store/personaStore'
 import { moveStep, removeStep, toggleOutcome, updateStep } from './flowKit'
 import type { Outcome } from './flowKit'
-import { KIND_LABEL, readStatements, removeStatement, replaceStatement, roleLabel, sentence, setRejectRoute, stepName } from './logic'
+import { KIND_LABEL, newCarry, readStatements, removeStatement, replaceStatement, roleLabel, sentence, setRejectRoute, stepName } from './logic'
 import type { FieldAction, LogicIssue, Statement, Then } from './logic'
 import { ConditionEditor, Disclosure, Field, Pill, RoleSelect, inputCls, selectCls } from './ui'
 import { parseSentence } from './sentenceParser'
@@ -149,7 +149,7 @@ function ThenEditor({ def, then, onChange, setDef }: { def: ActivityDefinition; 
           <Field label="Carry forward rows of" hint="Rows still open when the round ends are copied into the next round.">
             <select className={selectCls} value={then.carry?.table ?? ''} onChange={(e) => {
               const t = tables.find((x) => x.key === e.target.value)
-              onChange({ ...then, carry: t ? { table: t.key, roundColumn: t.columns?.find((c) => c.key === 'round')?.key ?? t.columns?.find((c) => c.type === 'number')?.key ?? '', keep: (t.columns ?? []).filter((c) => c.enteredBy !== 'System' && !c.autoFill).map((c) => c.key), fromColumn: t.columns?.find((c) => c.key === 'carried')?.key } : undefined })
+              onChange({ ...then, carry: t ? newCarry(t) : undefined })
             }}>
               <option value="">Nothing (start an empty round)</option>
               {tables.filter((t) => t.key !== then.host).map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}

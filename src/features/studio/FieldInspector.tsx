@@ -179,8 +179,10 @@ function TableSettings({ def, f, patch, setDef, activityId }: { def: ActivityDef
   )
 }
 
-export function FieldInspector({ def, setDef, fieldKey, onDeleted, onGoToRule, activityId, sample }: {
+export function FieldInspector({ def, setDef, fieldKey, onDeleted, onGoToRule, activityId, sample, onRenamed }: {
   def: ActivityDefinition; setDef: (d: ActivityDefinition) => void; fieldKey: string; onDeleted: () => void; onGoToRule: (id: string) => void; activityId: string
+  /** The field's saved name changed: keep it selected under its new name. */
+  onRenamed?: (newKey: string) => void
   /** The answers typed into the form preview, to try calculations on. */
   sample?: { answers: Record<string, any>; extra?: RuleExtra }
 }) {
@@ -352,7 +354,7 @@ export function FieldInspector({ def, setDef, fieldKey, onDeleted, onGoToRule, a
         <SpecRows schema="field" value={f as unknown as Record<string, unknown>} c={{ def, rowOf: f.type === 'table' ? f.key : undefined }} addable
           exclude={[...FIELD_DEDICATED, ...TABLE_DEDICATED, ...TABLE_DISPLAY]} onChange={replaceField} />
         {kept.length > 0 && <KeptNote>{kept.join(', ')}. These are saved exactly as they are.</KeptNote>}
-        <KeyBox key={f.key} def={def} setDef={setDef} activityId={activityId} fieldKey={f.key} />
+        <KeyBox key={f.key} def={def} setDef={setDef} activityId={activityId} fieldKey={f.key} onRenamed={onRenamed} />
       </Disclosure>
 
       <SaveAsBlock def={def} fieldKey={f.key} label={f.label} />

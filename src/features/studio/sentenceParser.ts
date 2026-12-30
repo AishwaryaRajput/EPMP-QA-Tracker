@@ -7,7 +7,7 @@
 import type { ActivityDefinition, ConditionNode } from '../../domain'
 import { PERSONAS } from '../../store/personaStore'
 import type { PersonaId } from '../../store/personaStore'
-import { addStatement, setRejectRoute } from './logic'
+import { addStatement, newCarry, setRejectRoute } from './logic'
 import type { Applied, FieldAction, Statement, Target, Then } from './logic'
 import { names, normQuotes, parseConditionWords } from './words'
 
@@ -86,7 +86,11 @@ function parseThen(def: ActivityDefinition, raw: string): { then?: Then; notes?:
     const host = roundHost()
     if (!host) return { error: 'Add a table for the rounds first (a table where each row is one round), or use “Run in rounds” in a table’s settings.' }
     const c = host.nextRow?.carry
-    return { then: { type: 'nextRound', host: host.key, ...(host.nextRow?.sendBack ? { sendBack: host.nextRow.sendBack } : {}), carry: c ? { table: c.table, roundColumn: c.roundColumn, when: c.when, keep: c.keep, fromColumn: c.fromColumn } : undefined } }
+    // “… and carry the open rows of “X” forward”: the table named, set up as it is when picked in the rule (when none is set yet)
+    const cq = /carry\s+(?:the\s+)?(?:open\s+)?rows\s+of\s+“([^”]+)”/i.exec(t)
+    const named = !c && cq ? def.fields.find((f) => f.type === 'table' && f.key !== host.key && low(names(def).field(f.key)) === low(cq[1])) : undefined
+    const carry = c ? { table: c.table, roundColumn: c.roundColumn, when: c.when, keep: c.keep, fromColumn: c.fromColumn } : named ? newCarry(named) : undefined
+    return { then: { type: 'nextRound', host: host.key, ...(host.nextRow?.sendBack ? { sendBack: host.nextRow.sendBack } : {}), carry } }
   }
   return { error: `I do not know how to “${raw.trim()}”. Try: show / hide / make … required / make … optional / make … read-only; send it back to the Vendor; start the Deviation process; skip a step; start the next round; allow Approve; lock the form.` }
 }

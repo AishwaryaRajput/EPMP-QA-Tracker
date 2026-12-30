@@ -12,6 +12,9 @@ import { buildGraph } from '../src/features/studio/flowGraph'
 import { BASE_BLOCKS, blockDefaults } from '../src/mock/baseBlocks'
 import { ngPointsTracker, NG_TRACKER_DEFAULTS } from '../src/mock/fieldBlocks'
 import { SEED_ACTIVITIES } from '../src/mock'
+import { keyLockReason } from '../src/features/studio/keyRename'
+import { parseSentence } from '../src/features/studio/sentenceParser'
+import { readStatements, sentence } from '../src/features/studio/logic'
 
 let failed = 0
 const ok = (cond: unknown, msg: string) => { if (!cond) { failed++; console.error('  ✗', msg) } else console.log('  ✓', msg) }
@@ -151,6 +154,29 @@ console.log('Every block together, on an activity started from scratch')
   ok(issues.length === 0, `all blocks + the 4-level journey: nothing to check (${issues.map((i) => i.message).join(' | ')})`)
   try { buildGraph(withFlow) } catch { drew = false }
   ok(drew, 'the journey drawing works with all blocks and the 4-level journey')
+}
+
+console.log('Saved names: only real references lock them')
+{
+  const tbl = (cols: string[]): FieldDefinition => ({ key: 't', label: 'T', type: 'table', enteredBy: 'Vendor', columns: cols.map((k) => ({ key: k, label: k, type: 'text', enteredBy: 'Vendor' })) } as FieldDefinition)
+  const d0: ActivityDefinition = { id: 'x', name: 'X', description: '', scope: 'Both', ownerPersona: 'PIC', fields: [{ key: 'when', label: 'When', type: 'date', enteredBy: 'Vendor' } as FieldDefinition, tbl(['description', 'date'])], flow: { steps: [] }, published: false }
+  ok(keyLockReason(d0, undefined, false, 't', 'description') === '', 'a new table’s “Description” column can be renamed (the activity’s own description setting is not a reference)')
+  ok(keyLockReason(d0, undefined, false, 't', 'date') === '', 'a column saved as “date” can be renamed (a field of the kind “date” is not a reference)')
+  const d1 = { ...d0, fields: [d0.fields[0], { ...d0.fields[1], columns: [...d0.fields[1].columns!, { key: 'late', label: 'Late', type: 'text', enteredBy: 'Vendor', showRule: { left: { kind: 'field', key: 'date' }, op: 'filled' } }] }] } as ActivityDefinition
+  ok(keyLockReason(d1, undefined, false, 't', 'date') !== '', 'a column a rule refers to stays fixed')
+  const d2 = { ...d0, fields: [{ ...d0.fields[0], rules: [{ action: 'show', when: { left: { kind: 'field', key: 't.date' }, op: 'filled' } }] }, d0.fields[1]] } as ActivityDefinition
+  ok(keyLockReason(d2, undefined, false, 't', 'date') !== '', 'a column referred to as table.column stays fixed')
+}
+
+console.log('A typed “start the next round … and carry the open rows of … forward” sets up the carry-forward')
+{
+  const pi = SEED_ACTIVITIES.find((a) => a.id === 'pp-11')!
+  const st = readStatements(pi).find((x) => x.then.type === 'nextRound')!
+  const x = sentence(st, pi)
+  const bare = { ...pi, fields: pi.fields.map((f) => (f.nextRow ? { ...f, nextRow: undefined } : f)) } as ActivityDefinition
+  const p: any = parseSentence(bare, `IF ${x.ifText}, THEN ${x.thenText}`)
+  ok(p.ok && p.candidate.then.type === 'nextRound' && p.candidate.then.carry?.table === 'ng_rows', 'the carried table is the one named in the sentence')
+  ok(p.ok && p.candidate.then.carry?.roundColumn === 'round' && p.candidate.then.carry?.fromColumn === 'carried', 'with its round and “carried” columns, as when picked in the rule')
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')

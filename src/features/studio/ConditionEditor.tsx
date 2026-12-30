@@ -14,6 +14,9 @@ import type { Readable } from './logic'
 import { inputCls, selectCls } from './styles'
 import { DATE_OP_WORDS, OP_WORDS, conditionWords, leafEditable } from './words'
 
+// Groups can go 5 levels deep: the deepest conditions of the configured activities need 5 (Part inspection's point counts).
+const MAX_GROUP_DEPTH = 5
+
 type Ctx = { rowOf?: string; hostRowOf?: string }
 
 const YN: Record<string, string> = { Y: 'Yes', N: 'No' }
@@ -187,7 +190,7 @@ function GroupBox({ def, ctx, g, onChange, onRemove, depth }: { def: Pick<Activi
       </div>
       <div className="mt-1.5 flex flex-wrap gap-3">
         <button type="button" onClick={() => add(newCheck(def, ctx))} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--color-accent)]"><Icon name="circle-plus" size={14} />Add a check</button>
-        {depth < 3 && <button type="button" onClick={() => { const c = newCheck(def, ctx); if (c) add({ op: g.op === 'AND' ? 'OR' : 'AND', items: [c] }) }} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--color-accent)]"><Icon name="circle-plus" size={14} />Add a group</button>}
+        {depth < MAX_GROUP_DEPTH && <button type="button" onClick={() => { const c = newCheck(def, ctx); if (c) add({ op: g.op === 'AND' ? 'OR' : 'AND', items: [c] }) }} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--color-accent)]"><Icon name="circle-plus" size={14} />Add a group</button>}
         <button type="button" title="Compare something the simple check does not offer: an override value, a part attribute, an activity number, a review loop’s status, a row’s review step or state (e.g. _state, _stage) …"
           onClick={() => add({ left: { kind: 'field', key: '' }, op: 'filled' })} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--color-muted)] hover:text-[var(--color-accent)]"><Icon name="circle-plus" size={14} />Add a detailed check</button>
       </div>
